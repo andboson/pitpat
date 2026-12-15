@@ -146,7 +146,9 @@ func (c *Client) get(ctx context.Context, rawURL, token string, limit int64) ([]
 		return nil, fmt.Errorf("%w: build request", ErrUnreachable)
 	}
 
-	req.Header.Set("Authorization", "OAuth "+token)
+	if token != "" { // image CDN links are signed and must not get the token
+		req.Header.Set("Authorization", "OAuth "+token)
+	}
 
 	resp, err := c.do(req)
 	if err != nil {
