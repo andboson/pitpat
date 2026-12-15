@@ -165,15 +165,6 @@ func (c *Cache) Prefetch(ctx context.Context, ids []string) <-chan struct{} {
 	return done
 }
 
-func (c *Cache) has(id string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	_, ok := c.entries[id]
-
-	return ok
-}
-
 func (c *Cache) path(id string) string { return filepath.Join(c.dir, id+ext) }
 
 // read returns a cached image and marks it used; a file that has gone from disk is forgotten.

@@ -38,6 +38,42 @@ func newCache(t *testing.T, dir string, maxBytes int64) (*Cache, *fakeNet) {
 	return c, n
 }
 
+func (c *Cache) has(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	_, ok := c.entries[id]
+
+	return ok
+}
+
+func Test_Cache_hitUpdatesMtime(t *testing.T) {
+	c, _ := newCache(t, t.TempDir(), 100)
+
+	_, err := c.Get(t.Context(), "a")
+	require.NoError(t, err)
+
+	old := time.Now().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(c.path("a"), old, old))
+
+	_, err = c.Get(t.Context(), "a")
+	require.NoError(t, err)
+
+	info, err := os.Stat(c.path("a"))
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now(), info.ModTime(), time.Minute)
+}
+
+func Test_Cache_storeReplacingAnEntryKeepsTotalRight(t *testing.T) {
+	c, _ := newCache(t, t.TempDir(), 100)
+
+	require.NoError(t, c.store("a", make([]byte, 10)))
+	require.NoError(t, c.store("a", make([]byte, 25)))
+
+	require.Equal(t, int64(25), c.total)
+	require.Len(t, c.entries, 1)
+}
+
 func Test_Cache_evictsLeastRecentlyUsed(t *testing.T) {
 	c, _ := newCache(t, t.TempDir(), 30)
 

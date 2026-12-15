@@ -385,6 +385,10 @@ func Test_ImageBytes(t *testing.T) {
 			cdnAuth.Store(r.Header.Get("Authorization"))
 
 			_, _ = w.Write([]byte("jpegbytes"))
+		case "/cdn/403.jpg":
+			w.WriteHeader(http.StatusForbidden)
+		case "/403":
+			_, _ = w.Write([]byte(`{"thumb_2048_url":"` + srv.URL + `/cdn/403.jpg"}`))
 		case "/7": // exists but has no image
 			_, _ = w.Write([]byte(`{"id":"7"}`))
 		default:
@@ -405,4 +409,8 @@ func Test_ImageBytes(t *testing.T) {
 
 	_, err = c.ImageBytes(t.Context(), testToken, "7")
 	require.ErrorIs(t, err, ErrNoImagery)
+
+	_, err = c.ImageBytes(t.Context(), testToken, "403")
+	require.ErrorIs(t, err, ErrUnreachable)
+	require.NotErrorIs(t, err, ErrInvalidToken)
 }
