@@ -195,6 +195,7 @@ func Test_Place(t *testing.T) {
 		rec := e.get(t, "/api/place?lat=1&lon=1", nil)
 
 		require.Equal(t, http.StatusTooManyRequests, rec.Code)
+		require.Equal(t, "3", rec.Header().Get("Retry-After"))
 		require.JSONEq(t, `{"error":"busy"}`, rec.Body.String())
 	})
 

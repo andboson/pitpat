@@ -56,12 +56,18 @@ const clock = (sec) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+let metricsKey = '';
+
 function renderMetrics() {
+  // Only touch the DOM when a shown value changes, not on every animation frame.
+  const key = `${units}|${speedKmh}|${Math.round(walked)}|${Math.floor(movedMs / 1000)}`;
+  if (key === metricsKey) return;
+  metricsKey = key;
   const imp = units === 'imperial';
   const speed = imp ? speedKmh / KM_PER_MILE : speedKmh;
   mm('m-speed').textContent = `${speed.toFixed(1)} ${imp ? 'mph' : 'km/h'}`;
   // Pace from the live speed; a stopped belt has none.
-  mm('m-pace').textContent = speedKmh > 0 ? `${clock((3600 / speed))} /${imp ? 'mi' : 'km'}` : '--';
+  mm('m-pace').textContent = speedKmh > 0 ? `${clock(3600 / speed)} /${imp ? 'mi' : 'km'}` : '--';
   if (imp) mm('m-dist').textContent = `${(walked / 1000 / KM_PER_MILE).toFixed(2)} mi`;
   else mm('m-dist').textContent = walked < 1000 ? `${Math.round(walked)} m` : `${(walked / 1000).toFixed(2)} km`;
   const sec = Math.floor(movedMs / 1000);
@@ -89,14 +95,16 @@ unitsBtn.addEventListener('click', async () => {
 // Mini-map: OSM tiles, the walked trail and a dot for the walker, centred on the dot.
 let mini = null;
 let trailLen = -1;
+let lastPos = null;
 const TRAIL = 'trail';
 
 function startMini(first) {
   mini?.remove();
   trailLen = -1;
+  lastPos = null;
   mini = new maplibregl.Map({
     container: 'minimap',
-    attributionControl: { compact: true },
+    attributionControl: { compact: false },
     interactive: false,
     center: [first.lon, first.lat],
     zoom: 16,
@@ -133,8 +141,12 @@ function position(i) {
 function renderMini(i) {
   if (!mini) return;
   const pos = position(i);
-  mini.dot.setLngLat(pos);
-  mini.jumpTo({ center: pos });
+  // Re-render the map only when the walker moved, not on every animation frame.
+  if (!lastPos || lastPos[0] !== pos[0] || lastPos[1] !== pos[1]) {
+    lastPos = pos;
+    mini.dot.setLngLat(pos);
+    mini.jumpTo({ center: pos });
+  }
   if (trailLen !== i && mini.isStyleLoaded()) {
     trailLen = i;
     mini.getSource(TRAIL)?.setData({ type: 'LineString', coordinates: steps.slice(0, i + 1).map((s) => [s.lon, s.lat]) });

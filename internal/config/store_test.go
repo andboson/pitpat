@@ -56,6 +56,6 @@ func Test_Store_SetUnits(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, Config{MapillaryToken: "tok", Units: UnitsImperial}, onDisk)
 
-	require.Error(t, s.SetUnits("furlongs"))
+	require.ErrorIs(t, s.SetUnits("furlongs"), ErrUnknownUnits)
 	require.Equal(t, UnitsImperial, s.Get().Units)
 }
