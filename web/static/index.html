@@ -138,7 +138,6 @@
       banner.hidden = !(state in banners);
     });
 
-    // The live metrics return with the walk overlay; for now the start screen only needs the connection state.
     // EventSource retries by itself; the first state event of the new stream clears this.
     events.onerror = () => {
       banner.textContent = 'Lost contact with pitpat';

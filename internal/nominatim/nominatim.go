@@ -138,12 +138,12 @@ func (c *Client) wait(ctx context.Context) error {
 func toPlace(name, lat, lon string, bbox []string) (Place, bool) {
 	p := Place{Name: name}
 
-	var err1, err2 error
+	var latErr, lonErr error
 
-	p.Lat, err1 = strconv.ParseFloat(lat, 64)
-	p.Lon, err2 = strconv.ParseFloat(lon, 64)
+	p.Lat, latErr = strconv.ParseFloat(lat, 64)
+	p.Lon, lonErr = strconv.ParseFloat(lon, 64)
 
-	if err1 != nil || err2 != nil {
+	if latErr != nil || lonErr != nil {
 		return Place{}, false
 	}
 

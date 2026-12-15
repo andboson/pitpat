@@ -2,6 +2,7 @@ package server
 
 import (
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -86,4 +87,28 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 	require.Contains(t, start, "OpenStreetMap")
 	require.Contains(t, start, "CC BY-SA")
 	require.NotContains(t, start, "nominatim.openstreetmap.org")
+}
+
+func Test_Handler_pinsScriptType(t *testing.T) {
+	// Windows takes its types from the registry, which calls scripts application/javascript.
+	for _, ext := range []string{".js", ".mjs"} {
+		require.NoError(t, mime.AddExtensionType(ext, "application/javascript"))
+		t.Cleanup(func() { _ = mime.AddExtensionType(ext, "text/javascript; charset=utf-8") })
+	}
+
+	h := testHandler(NewEvents())
+
+	for _, path := range []string{"/start.js", "/vendor/maplibre-gl/maplibre-gl.mjs"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+
+		require.Equal(t, http.StatusOK, rec.Code, path)
+		require.Equal(t, "text/javascript; charset=utf-8", rec.Header().Get("Content-Type"), path)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing.js", nil))
+
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	require.NotContains(t, rec.Header().Get("Content-Type"), "javascript")
 }

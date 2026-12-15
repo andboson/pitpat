@@ -21,6 +21,7 @@ const (
 var (
 	ErrNoTile    = errors.New("no mapillary tile there")
 	ErrNoImagery = errors.New("no mapillary imagery near that point")
+	ErrRejected  = errors.New("mapillary rejected the request")
 
 	errNotFound = errors.New("not found")
 )
@@ -141,7 +142,7 @@ func closest(images []Image, q NearestQuery, match func(Image) bool) (Image, boo
 	return best, found
 }
 
-// get returns the body of a 200 response, at most limit bytes.
+// get returns the body of a 200 response, or ErrUnreachable when it is over limit bytes.
 func (c *Client) get(ctx context.Context, rawURL, token string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -157,22 +158,51 @@ func (c *Client) get(ctx context.Context, rawURL, token string, limit int64) ([]
 
 	defer func() { _ = resp.Body.Close() }()
 
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return nil, errNotFound
-	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
-		return nil, ErrInvalidToken
-	default:
-		return nil, fmt.Errorf("%w: status %d", ErrUnreachable, resp.StatusCode)
+	if err := statusError(resp); err != nil {
+		return nil, err
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("%w: read body: %w", ErrUnreachable, err)
 	}
 
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w: response over %d bytes", ErrUnreachable, limit)
+	}
+
 	return body, nil
+}
+
+// statusError maps a non-200 response to the error the caller sees, or nil for a 200.
+func statusError(resp *http.Response) error {
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusNotFound:
+		return errNotFound
+	case http.StatusBadRequest:
+		return badRequest(resp.Body)
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return ErrInvalidToken
+	default:
+		return fmt.Errorf("%w: status %d", ErrUnreachable, resp.StatusCode)
+	}
+}
+
+// badRequest tells a 400 that blames the token (Graph API's OAuthException) from one that blames the request.
+func badRequest(body io.Reader) error {
+	var res struct {
+		Error struct{ Type string }
+	}
+
+	_ = json.NewDecoder(io.LimitReader(body, 4<<10)).Decode(&res)
+
+	if res.Error.Type == "OAuthException" {
+		return ErrInvalidToken
+	}
+
+	return fmt.Errorf("%w: status 400", ErrRejected)
 }
 
 // distanceM is the flat-earth distance in meters, accurate at the few-hundred-meter scale used here.

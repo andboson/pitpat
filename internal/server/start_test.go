@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -22,6 +23,7 @@ const secretToken = "MLY|secret-token"
 // startEnv is a handler wired to fake Nominatim and Mapillary servers.
 type startEnv struct {
 	h        http.Handler
+	geo      *nominatim.Client
 	geoCalls *atomic.Int32
 	mlyCalls *atomic.Int32
 }
@@ -46,11 +48,11 @@ func newStartEnv(t *testing.T, token string, geo, mly http.HandlerFunc) startEnv
 	cfg := config.Default()
 	cfg.MapillaryToken = token
 
+	geoClient := &nominatim.Client{HTTP: geoSrv.Client(), BaseURL: geoSrv.URL, UserAgent: "pitpat/test"}
 	h := Handler(NewEvents(), config.NewStore("", cfg),
-		&mapillary.Client{HTTP: mlySrv.Client(), BaseURL: mlySrv.URL, TileURL: mlySrv.URL},
-		&nominatim.Client{HTTP: geoSrv.Client(), BaseURL: geoSrv.URL, UserAgent: "pitpat/test"})
+		&mapillary.Client{HTTP: mlySrv.Client(), BaseURL: mlySrv.URL, TileURL: mlySrv.URL}, geoClient)
 
-	return startEnv{h: h, geoCalls: &geoCalls, mlyCalls: &mlyCalls}
+	return startEnv{h: h, geo: geoClient, geoCalls: &geoCalls, mlyCalls: &mlyCalls}
 }
 
 func (e startEnv) get(t *testing.T, target string, mutate func(*http.Request)) *httptest.ResponseRecorder {
@@ -67,6 +69,20 @@ func (e startEnv) get(t *testing.T, target string, mutate func(*http.Request)) *
 	e.h.ServeHTTP(rec, req)
 
 	return rec
+}
+
+// captureLogs routes slog to the returned buffer for the rest of the test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+
+	var logs bytes.Buffer
+
+	old := slog.Default()
+
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	return &logs
 }
 
 func unused(t *testing.T) http.HandlerFunc {
@@ -112,6 +128,26 @@ func Test_Places(t *testing.T) {
 
 		require.Equal(t, http.StatusBadGateway, rec.Code)
 		require.JSONEq(t, `{"error":"unreachable"}`, rec.Body.String())
+	})
+
+	t.Run("a search that would queue too long is a 429 with Retry-After", func(t *testing.T) {
+		e := newStartEnv(t, "", status(http.StatusOK), unused(t))
+
+		// Abandoned searches still hold their slots, so four of them fill the queue without any waiting.
+		gone, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		for range 4 {
+			_, _ = e.geo.Search(gone, "x")
+		}
+
+		before := e.geoCalls.Load()
+		rec := e.get(t, "/api/places?q=x", nil)
+
+		require.Equal(t, http.StatusTooManyRequests, rec.Code)
+		require.Equal(t, "3", rec.Header().Get("Retry-After"))
+		require.JSONEq(t, `{"error":"busy"}`, rec.Body.String())
+		require.Equal(t, before, e.geoCalls.Load(), "a refused search is never sent")
 	})
 
 	t.Run("an empty query never reaches Nominatim", func(t *testing.T) {
@@ -173,12 +209,7 @@ func Test_Tiles(t *testing.T) {
 	})
 
 	t.Run("failures are logged without the token or the tile URL", func(t *testing.T) {
-		var logs bytes.Buffer
-
-		old := slog.Default()
-
-		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
-		t.Cleanup(func() { slog.SetDefault(old) })
+		logs := captureLogs(t)
 
 		e := newStartEnv(t, secretToken, unused(t), status(http.StatusInternalServerError))
 		rec := e.get(t, "/api/tiles/6/1/1", nil)
@@ -287,5 +318,91 @@ func Test_StartRoutes_rejectForeignRequests(t *testing.T) {
 				require.Zero(t, e.geoCalls.Load()+e.mlyCalls.Load())
 			})
 		}
+	}
+}
+
+func Test_Routes_abandonedRequestIsQuiet(t *testing.T) {
+	for _, route := range []string{"/api/places?q=x", "/api/tiles/6/1/1", "/api/images/nearest?lat=1&lon=1"} {
+		t.Run(strings.SplitN(route, "?", 2)[0], func(t *testing.T) {
+			logs := captureLogs(t)
+			e := newStartEnv(t, secretToken, status(http.StatusOK), status(http.StatusOK))
+
+			gone, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			rec := e.get(t, route, func(r *http.Request) { *r = *r.WithContext(gone) })
+
+			require.Equal(t, 499, rec.Code)
+			require.Empty(t, logs.String())
+		})
+	}
+}
+
+func Test_parseNearest(t *testing.T) {
+	for query, wantOK := range map[string]bool{
+		"lat=0&lon=0":                       true,
+		"lat=90&lon=180":                    true,
+		"lat=-90&lon=-180":                  true,
+		"lat=91&lon=0":                      false,
+		"lat=-91&lon=0":                     false,
+		"lat=0&lon=181":                     false,
+		"lat=0&lon=-181":                    false,
+		"lat=NaN&lon=0":                     false,
+		"lat=0&lon=NaN":                     false,
+		"lat=Inf&lon=0":                     false,
+		"lat=x&lon=0":                       false,
+		"lat=0":                             false,
+		"lat=0&lon=0&radius=1":              true,
+		"lat=0&lon=0&radius=300":            true,
+		"lat=0&lon=0&radius=0":              false,
+		"lat=0&lon=0&radius=301":            false,
+		"lat=0&lon=0&radius=x":              false,
+		"lat=0&lon=0&sequence=abc&radius=5": true,
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/images/nearest?"+query, nil)
+		_, ok := parseNearest(r)
+
+		require.Equal(t, wantOK, ok, query)
+	}
+
+	q, _ := parseNearest(httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+		"/api/images/nearest?lat=1.5&lon=-2.5&sequence=abc", nil))
+
+	require.InDelta(t, 1.5, q.Lat, 0)
+	require.InDelta(t, -2.5, q.Lon, 0)
+	require.InDelta(t, defaultRadiusM, q.RadiusM, 0)
+	require.Equal(t, "abc", q.Sequence)
+}
+
+func Test_parseTile(t *testing.T) {
+	for _, tc := range []struct {
+		z, x, y string
+		ok      bool
+	}{
+		{"0", "0", "0", true},
+		{"0", "1", "0", false},
+		{"0", "0", "1", false},
+		{"14", "16383", "16383", true},
+		{"14", "16384", "0", false},
+		{"14", "0", "16384", false},
+		{"15", "0", "0", false},
+		{"-1", "0", "0", false},
+		{"3", "-1", "0", false},
+		{"3", "0", "-1", false},
+		{"3", "7", "7", true},
+		{"3", "8", "7", false},
+		{"3", "7", "8", false},
+		{"z", "0", "0", false},
+		{"3", "x", "0", false},
+		{"3", "0", "y", false},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		r.SetPathValue("z", tc.z)
+		r.SetPathValue("x", tc.x)
+		r.SetPathValue("y", tc.y)
+
+		_, ok := parseTile(r)
+
+		require.Equal(t, tc.ok, ok, "%s/%s/%s", tc.z, tc.x, tc.y)
 	}
 }

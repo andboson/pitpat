@@ -3,6 +3,7 @@ package server
 
 import (
 	"net/http"
+	"path"
 
 	"github.com/andboson/pitpat/internal/config"
 	"github.com/andboson/pitpat/internal/mapillary"
@@ -23,7 +24,21 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 	mux.HandleFunc("GET /api/places", localOnly(st.places))
 	mux.HandleFunc("GET /api/tiles/{z}/{x}/{y}", localOnly(st.tile))
 	mux.HandleFunc("GET /api/images/nearest", localOnly(st.nearest))
-	mux.Handle("GET /", http.FileServerFS(web.Static))
+	mux.Handle("GET /", staticFiles())
 
 	return mux
+}
+
+// staticFiles serves the embedded UI, pinning the script type: the OS's own type table (the Windows registry)
+// may call .js application/javascript, which browsers refuse for ES modules on some setups.
+func staticFiles() http.Handler {
+	files := http.FileServerFS(web.Static)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ext := path.Ext(r.URL.Path); ext == ".js" || ext == ".mjs" {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		}
+
+		files.ServeHTTP(w, r)
+	})
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"math"
@@ -19,6 +20,8 @@ const (
 	// Bounds on the nearest-image search radius in meters; the page sends one that matches its zoom.
 	defaultRadiusM = 50
 	maxRadiusM     = 300
+	// statusClientClosed is nginx's code for a request the client abandoned; net/http has no name for it.
+	statusClientClosed = 499
 )
 
 // start serves the start screen: place search, coverage tiles and the nearest-image lookup.
@@ -41,6 +44,8 @@ func (s start) places(w http.ResponseWriter, r *http.Request) {
 	places, err := s.geo.Search(r.Context(), q)
 
 	switch {
+	case errors.Is(err, context.Canceled):
+		w.WriteHeader(statusClientClosed)
 	case errors.Is(err, nominatim.ErrBusy):
 		w.Header().Set("Retry-After", "3")
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "busy"})
@@ -123,6 +128,13 @@ func (s start) token(w http.ResponseWriter) (string, bool) {
 
 // mapillaryFailed answers a failed Mapillary call; err never carries the token or the request URL.
 func (start) mapillaryFailed(w http.ResponseWriter, msg string, err error) {
+	if errors.Is(err, context.Canceled) {
+		// The browser gave up on the request (a tile aborted by a pan); nothing failed.
+		w.WriteHeader(statusClientClosed)
+
+		return
+	}
+
 	if errors.Is(err, mapillary.ErrInvalidToken) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 
@@ -135,15 +147,15 @@ func (start) mapillaryFailed(w http.ResponseWriter, msg string, err error) {
 
 func parseNearest(r *http.Request) (mapillary.NearestQuery, bool) {
 	v := r.URL.Query()
-	lat, err1 := strconv.ParseFloat(v.Get("lat"), 64)
-	lon, err2 := strconv.ParseFloat(v.Get("lon"), 64)
-	radius, err3 := defaultRadiusM, error(nil)
+	lat, latErr := strconv.ParseFloat(v.Get("lat"), 64)
+	lon, lonErr := strconv.ParseFloat(v.Get("lon"), 64)
+	radius, radiusErr := defaultRadiusM, error(nil)
 
 	if raw := v.Get("radius"); raw != "" {
-		radius, err3 = strconv.Atoi(raw)
+		radius, radiusErr = strconv.Atoi(raw)
 	}
 
-	if err1 != nil || err2 != nil || err3 != nil || math.Abs(lat) > 90 || math.Abs(lon) > 180 ||
+	if latErr != nil || lonErr != nil || radiusErr != nil || !within(lat, 90) || !within(lon, 180) ||
 		radius < 1 || radius > maxRadiusM {
 		return mapillary.NearestQuery{}, false
 	}
@@ -154,6 +166,9 @@ func parseNearest(r *http.Request) (mapillary.NearestQuery, bool) {
 		Sequence: v.Get("sequence"),
 	}, true
 }
+
+// within reports whether |v| <= limit; unlike a > check it also rejects NaN.
+func within(v, limit float64) bool { return math.Abs(v) <= limit }
 
 func parseTile(r *http.Request) (mapillary.TileID, bool) {
 	var n [3]int

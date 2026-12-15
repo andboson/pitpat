@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -50,6 +51,33 @@ func Test_Client_Tile(t *testing.T) {
 		_, err := c.Tile(t.Context(), "tok", TileID{})
 
 		require.ErrorIs(t, err, ErrInvalidToken)
+	})
+
+	t.Run("a 400 about the token is ErrInvalidToken", func(t *testing.T) {
+		c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+
+			_, _ = w.Write([]byte(`{"error":{"message":"Invalid OAuth access token.","type":"OAuthException","code":190}}`))
+		})
+
+		_, err := c.Tile(t.Context(), "tok", TileID{})
+
+		require.ErrorIs(t, err, ErrInvalidToken)
+	})
+
+	t.Run("any other 400 is ErrRejected, not a bad token", func(t *testing.T) {
+		for _, body := range []string{"", "<html>", `{"error":{"type":"GraphMethodException"}}`} {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+
+				_, _ = w.Write([]byte(body))
+			})
+
+			_, err := c.Tile(t.Context(), "tok", TileID{})
+
+			require.ErrorIs(t, err, ErrRejected, body)
+			require.NotErrorIs(t, err, ErrInvalidToken, body)
+		}
 	})
 
 	t.Run("a transport failure is ErrUnreachable and its error never holds the token or URL", func(t *testing.T) {
@@ -139,6 +167,14 @@ func Test_Client_NearestImage(t *testing.T) {
 		_, err := status(http.StatusUnauthorized).NearestImage(t.Context(), "tok", NearestQuery{Point: click, RadiusM: 50, Sequence: ""})
 		require.ErrorIs(t, err, ErrInvalidToken)
 
+		_, err = status(http.StatusBadRequest).NearestImage(t.Context(), "tok", NearestQuery{Point: click, RadiusM: 50, Sequence: ""})
+		require.ErrorIs(t, err, ErrRejected)
+		require.NotErrorIs(t, err, ErrInvalidToken)
+
+		_, err = status(http.StatusNotFound).NearestImage(t.Context(), "tok", NearestQuery{Point: click, RadiusM: 50, Sequence: ""})
+		require.ErrorIs(t, err, ErrUnreachable)
+		require.NotErrorIs(t, err, ErrNoTile)
+
 		_, err = status(http.StatusBadGateway).NearestImage(t.Context(), "tok", NearestQuery{Point: click, RadiusM: 50, Sequence: ""})
 		require.ErrorIs(t, err, ErrUnreachable)
 
@@ -154,4 +190,57 @@ func Test_Client_NearestImage(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrUnreachable)
 	})
+}
+
+func Test_nearest_radius(t *testing.T) {
+	// 0.0005 degrees of longitude at 48.8588 N is about 36.6 m.
+	images := []Image{
+		{ID: "near", Sequence: "a", Lat: 48.8588, Lon: 2.3005},
+		{ID: "far", Sequence: "b", Lat: 48.8588, Lon: 2.3015},
+	}
+	q := NearestQuery{Point: Point{Lat: 48.8588, Lon: 2.3}, RadiusM: 30}
+
+	_, err := nearest(images, q)
+	require.ErrorIs(t, err, ErrNoImagery, "nothing within 30 m")
+
+	q.RadiusM = 40
+	img, err := nearest(images, q)
+	require.NoError(t, err)
+	require.Equal(t, "near", img.ID)
+
+	q.RadiusM, q.Sequence = 40, "b"
+	img, err = nearest(images, q)
+	require.NoError(t, err)
+	require.Equal(t, "near", img.ID, "a sequence image beyond the radius doesn't count")
+
+	q.RadiusM = 120
+	img, err = nearest(images, q)
+	require.NoError(t, err)
+	require.Equal(t, "far", img.ID, "the clicked sequence wins once it is in range")
+}
+
+func Test_Client_get_sizeLimit(t *testing.T) {
+	serve := func(body string) *Client {
+		return newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+	}
+
+	ok := serve("abcd")
+	got, err := ok.get(t.Context(), ok.BaseURL, "tok", 4)
+	require.NoError(t, err)
+	require.Equal(t, "abcd", string(got), "a body of exactly the limit is fine")
+
+	over := serve("abcde")
+	_, err = over.get(t.Context(), over.BaseURL, "tok", 4)
+	require.ErrorIs(t, err, ErrUnreachable)
+	require.NotContains(t, err.Error(), "abcde")
+}
+
+func Test_Client_Tile_overLimitIsAnError(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", maxTileBytes+1)))
+	})
+
+	_, err := c.Tile(t.Context(), "tok", TileID{})
+
+	require.ErrorIs(t, err, ErrUnreachable)
 }
