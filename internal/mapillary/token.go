@@ -21,7 +21,7 @@ var (
 	ErrUnreachable  = errors.New("couldn't reach mapillary")
 )
 
-// Client is a Mapillary API client; HTTP and BaseURL are injectable for tests.
+// Client is a Mapillary API client; HTTP and BaseURL are injectable for tests. A nil HTTP means NewClient's default.
 type Client struct {
 	HTTP    *http.Client
 	BaseURL string
@@ -50,7 +50,12 @@ func (c *Client) ValidateToken(ctx context.Context, token string) error {
 	// The header, not an access_token query parameter, keeps the token out of URLs and error messages.
 	req.Header.Set("Authorization", "OAuth "+token)
 
-	resp, err := c.HTTP.Do(req)
+	hc := c.HTTP
+	if hc == nil {
+		hc = NewClient().HTTP
+	}
+
+	resp, err := hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}

@@ -26,9 +26,7 @@ func (s settings) status(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"mapillaryTokenSet": s.store.Get().MapillaryToken != ""})
 }
 
-// saveToken answers PUT /api/settings/token with {"token": "..."}. It validates the token with Mapillary, then
-// saves it. 204 on success; 400 {"error":"invalid_token"} when Mapillary rejects it; 502 {"error":"unreachable"}
-// when Mapillary can't be reached. Nothing is saved on an error.
+// saveToken answers PUT /api/settings/token: it validates the token with Mapillary, then saves it.
 func (s settings) saveToken(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Token string `json:"token"`

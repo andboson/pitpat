@@ -72,6 +72,13 @@ func Test_Client_ValidateToken(t *testing.T) {
 		}
 	})
 
+	t.Run("a zero HTTP client falls back to the default instead of panicking", func(t *testing.T) {
+		srv := httptest.NewServer(status(http.StatusOK))
+		t.Cleanup(srv.Close)
+
+		require.NoError(t, (&Client{BaseURL: srv.URL}).ValidateToken(t.Context(), "tok"))
+	})
+
 	t.Run("an unusable base URL is unreachable", func(t *testing.T) {
 		err := (&Client{HTTP: &http.Client{}, BaseURL: "http://bad\x7fhost"}).ValidateToken(t.Context(), "tok")
 
