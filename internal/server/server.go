@@ -23,10 +23,13 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 
 	k := &walks{start: st, events: events, prefetch: images.Prefetch}
 
+	events.OnSpeed(k.speed)
+
 	mux.Handle("GET /api/events", events)
 	mux.HandleFunc("POST /api/walk", localOnly(k.begin))
 	mux.HandleFunc("GET /api/walk/path", localOnly(k.path))
 	mux.HandleFunc("POST /api/walk/choice", localOnly(k.choose))
+	mux.HandleFunc("POST /api/walk/end", localOnly(k.end))
 	mux.HandleFunc("GET /api/settings", localOnly(s.status))
 	mux.HandleFunc("PUT /api/settings/token", localOnly(s.saveToken))
 	mux.HandleFunc("PUT /api/settings/units", localOnly(s.saveUnits))

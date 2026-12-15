@@ -37,6 +37,9 @@ type Events struct {
 	state   []byte // latest "state" event, pre-encoded
 	metrics []byte // latest "metrics" event, nil until the first frame
 	total   uint32 // distanceM of that event
+	walk    []byte // latest "walk" event, nil until a walk starts
+
+	onSpeed func(kmh float64) // called for every frame
 }
 
 // NewEvents returns an Events with no browsers and the treadmill disconnected.
@@ -46,6 +49,14 @@ func NewEvents() *Events {
 		subs:  make(map[chan []byte]struct{}),
 		state: encode("state", treadmill.Disconnected.String()),
 	}
+}
+
+// OnSpeed has f called with the speed of every frame; safe to call while Run is running.
+func (e *Events) OnSpeed(f func(kmh float64)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.onSpeed = f
 }
 
 // Run publishes what arrives on frames and states until ctx ends, then closes every stream.
@@ -69,6 +80,14 @@ func (e *Events) Run(ctx context.Context, frames <-chan treadmill.Frame, states 
 				DistanceM: total,
 				ElapsedMs: f.Elapsed.Milliseconds(),
 			}))
+
+			e.mu.Lock()
+			onSpeed := e.onSpeed
+			e.mu.Unlock()
+
+			if onSpeed != nil {
+				onSpeed(f.SpeedKmh)
+			}
 		}
 	}
 }
@@ -122,6 +141,10 @@ func (e *Events) subscribe() (chan []byte, [][]byte) {
 		snapshot = append(snapshot, e.metrics)
 	}
 
+	if e.walk != nil {
+		snapshot = append(snapshot, e.walk)
+	}
+
 	return ch, snapshot
 }
 
@@ -146,6 +169,15 @@ func (e *Events) setState(msg []byte) {
 
 	e.state = msg
 	e.broadcast(msg)
+}
+
+// setWalk remembers the walk's phase as the latest "walk" event and sends it to every browser.
+func (e *Events) setWalk(p walk.Phase) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.walk = encode("walk", p.String())
+	e.broadcast(e.walk)
 }
 
 // setMetrics remembers msg as the latest "metrics" event and sends it to every browser.

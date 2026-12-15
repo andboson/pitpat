@@ -47,6 +47,17 @@ events.addEventListener('metrics', (e) => {
   lastElapsed = m.elapsedMs;
 });
 
+// The server ends the walk after 5 minutes stopped or on End; either way the player goes back to the start screen.
+events.addEventListener('walk', (e) => {
+  if (JSON.parse(e.data) !== 'ended' || player.hidden) return;
+  session++;
+  player.hidden = true;
+  notice.textContent = 'Walk ended.';
+});
+document.getElementById('hud-end').addEventListener('click', () => {
+  fetch('/api/walk/end', { method: 'POST' }).catch(() => { notice.textContent = 'Could not reach pitpat, is it still running?'; });
+});
+
 const KM_PER_MILE = 1.609344;
 const unitsBtn = document.getElementById('hud-units');
 const mm = (id) => document.getElementById(id);

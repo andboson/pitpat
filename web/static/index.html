@@ -45,6 +45,7 @@
     #hud-stats div { display: grid; }
     #hud-stats dt { font-size: .7rem; text-transform: uppercase; opacity: .7; }
     #hud-stats dd { margin: 0; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+    #hud-end { justify-self: start; padding: .25rem .75rem; font: inherit; cursor: pointer; }
     #hud-units { justify-self: start; padding: .25rem .75rem; font: inherit; cursor: pointer; }
     #hud-place { margin: 0; padding: .3rem .6rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .85rem; }
     #hud-place:empty { display: none; }
@@ -98,6 +99,7 @@
         <div><dt>Time</dt><dd id="m-time">--</dd></div>
       </dl>
       <button type="button" id="hud-units" aria-label="Switch units"></button>
+      <button type="button" id="hud-end">End walk</button>
       <p id="hud-place" role="status"></p>
       <div id="minimap"></div>
     </div>
