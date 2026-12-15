@@ -7,15 +7,16 @@ One Go binary that serves a browser UI on localhost and, later, reads a PitPat t
 | Path | Owns |
 |---|---|
 | `cmd/pitpat` | Wiring only: flags, config load, listener, HTTP server, graceful shutdown, opening the browser. |
-| `internal/config` | `config.json` in the OS config dir (Mapillary token, units, cache cap): load with defaults, atomic 0600 save. |
-| `internal/server` | The HTTP handler: `/` serves the embedded UI; `GET /api/events` is the SSE stream. `Events` fans the treadmill's frames and states out to every browser (`state` events carry the state name, `metrics` events `{speedKmh, distanceM, elapsedMs}`, metric units) and replays the latest of each to a new browser. |
+| `internal/config` | `config.json` in the OS config dir (Mapillary token, units, cache cap): load with defaults, atomic 0600 save. `Store` is the running app's copy, safe to read while a request replaces the token; `Store.SetToken` is the only write path. |
+| `internal/mapillary` | The Mapillary API client. `Client.ValidateToken` makes one authenticated request and tells a rejected token (`ErrInvalidToken`) from an outage (`ErrUnreachable`); the HTTP client and base URL are injectable. |
+| `internal/server` | The HTTP handler: `/` serves the embedded UI; `GET /api/events` is the SSE stream. `Events` fans the treadmill's frames and states out to every browser (`state` events carry the state name, `metrics` events `{speedKmh, distanceM, elapsedMs}`, metric units) and replays the latest of each to a new browser. `GET /api/settings` says whether a Mapillary token is set (never the value); `PUT /api/settings/token` validates a pasted token with Mapillary, then saves it. Both accept only a loopback `Host` and a same-origin `Origin`, so another site can't drive them, which also means they refuse a non-loopback `-addr` reached by its LAN name. |
 | `internal/walk` | Walk progress. `Distance` sums changes in the treadmill's distance counter, never its absolute value (a counter reset adds 0 and rebaselines). |
 | `internal/treadmill` | BLE scan for `PitPat*`, subscribe to notifications (read-only), frame decoding, reconnect loop; exposes `Frames()` and `States()`. The Bluetooth stack sits behind the `Radio` interface so the loop is tested without hardware. |
 | `internal/browser` | Building the URL and opening the default browser per OS. |
 | `web` | The UI files in `web/static`, embedded into the binary and exposed as `web.Static`. |
 | `tools` | `pitpat_log.py`, the prototype that captured `testdata/frames.csv`. Not used by the Go app. |
 
-Planned packages (see PLAN.md's work breakdown): `mapillary` (client, navigation), `gpx`; `walk` gains the lifecycle.
+Planned (see PLAN.md's work breakdown): `mapillary` gains coverage and navigation, `gpx`; `walk` gains the lifecycle.
 
 ## Data flow
 

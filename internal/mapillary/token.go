@@ -1,0 +1,64 @@
+// Package mapillary talks to the Mapillary API.
+package mapillary
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+// DefaultBaseURL is Mapillary's Graph API.
+const DefaultBaseURL = "https://graph.mapillary.com"
+
+// ValidateToken's two failure kinds, so callers can tell a bad token from an outage.
+var (
+	ErrInvalidToken = errors.New("mapillary rejected the token")
+	ErrUnreachable  = errors.New("couldn't reach mapillary")
+)
+
+// Client is a Mapillary API client; HTTP and BaseURL are injectable for tests.
+type Client struct {
+	HTTP    *http.Client
+	BaseURL string
+}
+
+// NewClient returns a client for the real Mapillary API.
+func NewClient() *Client {
+	return &Client{HTTP: &http.Client{Timeout: 10 * time.Second}, BaseURL: DefaultBaseURL}
+}
+
+// ValidateToken makes one minimal authenticated request: a one-image search in a tiny box.
+// It returns ErrInvalidToken when Mapillary rejects the token, ErrUnreachable for anything else that fails.
+func (c *Client) ValidateToken(ctx context.Context, token string) error {
+	const probe = "/images?fields=id&limit=1&bbox=-0.0005,51.5,0.0005,51.5005"
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+probe, nil)
+	if err != nil {
+		return fmt.Errorf("%w: build request: %w", ErrUnreachable, err)
+	}
+
+	// The header, not an access_token query parameter, keeps the token out of URLs and error messages.
+	req.Header.Set("Authorization", "OAuth "+token)
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+
+	switch {
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		return nil
+	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusUnauthorized,
+		resp.StatusCode == http.StatusForbidden:
+		return ErrInvalidToken
+	default:
+		return fmt.Errorf("%w: status %d", ErrUnreachable, resp.StatusCode)
+	}
+}

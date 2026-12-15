@@ -125,7 +125,7 @@ func (s *stream) nextState(t *testing.T) string {
 
 func Test_Events_streamsFramesAndStates(t *testing.T) {
 	ev, src, _ := startEvents(t)
-	srv := httptest.NewServer(Handler(ev))
+	srv := httptest.NewServer(testHandler(ev))
 	t.Cleanup(srv.Close)
 
 	s := connect(t, srv.URL)
@@ -147,7 +147,7 @@ func Test_Events_streamsFramesAndStates(t *testing.T) {
 
 func Test_Events_lateClientGetsLatestAndEveryoneGetsLaterEvents(t *testing.T) {
 	ev, src, _ := startEvents(t)
-	srv := httptest.NewServer(Handler(ev))
+	srv := httptest.NewServer(testHandler(ev))
 	t.Cleanup(srv.Close)
 
 	src.states <- treadmill.Connected
@@ -183,7 +183,7 @@ func Test_Events_shutdownCompletesWithOpenStream(t *testing.T) {
 	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	srv := &http.Server{Handler: Handler(ev), ReadHeaderTimeout: time.Second}
+	srv := &http.Server{Handler: testHandler(ev), ReadHeaderTimeout: time.Second}
 
 	go func() { _ = srv.Serve(ln) }()
 
@@ -314,7 +314,7 @@ func Test_Events_endsStreamOfBrowserDroppedAsTooSlow(t *testing.T) {
 
 func Test_Events_clientGoneReleasesHandler(t *testing.T) {
 	ev, _, _ := startEvents(t)
-	srv := httptest.NewServer(Handler(ev))
+	srv := httptest.NewServer(testHandler(ev))
 	t.Cleanup(srv.Close)
 
 	s := connect(t, srv.URL)

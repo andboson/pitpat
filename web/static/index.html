@@ -14,11 +14,35 @@
     #metrics.stale { opacity: .35; }
     #metrics span { display: block; font-size: 3rem; font-variant-numeric: tabular-nums; }
     #metrics small { color: #aaa; }
+    [hidden] { display: none !important; }
+    a { color: #7cb7ff; }
+    #setup { max-width: 32rem; padding: 1rem; }
+    #setup input { width: 100%; box-sizing: border-box; padding: .5rem; margin: .5rem 0; font: inherit; }
+    #setup button, #settings-open { padding: .4rem 1rem; font: inherit; }
+    #token-error { color: #fca5a5; min-height: 1.5em; }
+    #settings-open { position: fixed; top: .75rem; right: .75rem; }
   </style>
 </head>
 <body>
   <div id="banner" role="status" hidden></div>
-  <main>
+  <section id="setup" hidden>
+    <h1>pitpat</h1>
+    <p id="setup-intro">pitpat needs a Mapillary token to show street photos.</p>
+    <p id="setup-saved" hidden>A token is saved. Paste a new one to replace it.</p>
+    <p>
+      <a href="https://www.mapillary.com/dashboard/developers" target="_blank" rel="noopener">Create a Mapillary token</a>
+      (register an application, then copy its client token).
+    </p>
+    <form id="token-form">
+      <label for="token">Mapillary token</label>
+      <input id="token" name="token" type="text" autocomplete="off" spellcheck="false" required>
+      <button type="submit">Save</button>
+      <button type="button" id="token-cancel" hidden>Cancel</button>
+    </form>
+    <p id="token-error" role="alert"></p>
+  </section>
+  <button type="button" id="settings-open" hidden>Settings</button>
+  <main id="app" hidden>
     <h1>pitpat</h1>
     <div id="metrics" class="stale">
       <div><span id="speed">0.0</span><small>km/h</small></div>
@@ -34,6 +58,52 @@
     const banner = document.getElementById('banner');
     const metrics = document.getElementById('metrics');
     const pad = (n) => String(n).padStart(2, '0');
+    const setup = document.getElementById('setup');
+    const app = document.getElementById('app');
+    const settingsOpen = document.getElementById('settings-open');
+    const cancel = document.getElementById('token-cancel');
+    const tokenInput = document.getElementById('token');
+    const tokenError = document.getElementById('token-error');
+    const errors = {
+      invalid_token: 'Mapillary rejected that token. Check it and try again.',
+      unreachable: "Couldn't reach Mapillary, check your connection and try again.",
+    };
+
+    // The server only says whether a token is set; the page never holds the stored value.
+    function show(tokenSet, editing) {
+      const form = !tokenSet || editing;
+      setup.hidden = !form;
+      app.hidden = form;
+      settingsOpen.hidden = form;
+      cancel.hidden = !tokenSet;
+      document.getElementById('setup-intro').hidden = tokenSet;
+      document.getElementById('setup-saved').hidden = !tokenSet;
+      tokenError.textContent = '';
+      tokenInput.value = '';
+    }
+
+    settingsOpen.addEventListener('click', () => show(true, true));
+    cancel.addEventListener('click', () => show(true, false));
+
+    document.getElementById('token-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      tokenError.textContent = '';
+      try {
+        const res = await fetch('/api/settings/token', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: tokenInput.value }),
+        });
+        if (res.ok) return show(true, false);
+        const body = await res.json().catch(() => ({}));
+        tokenError.textContent = errors[body.error] ?? 'Could not save the token.';
+      } catch {
+        tokenError.textContent = 'Could not reach pitpat, is it still running?';
+      }
+    });
+
+    fetch('/api/settings').then((r) => r.json()).then((s) => show(s.mapillaryTokenSet, false));
+
     const events = new EventSource('/api/events');
 
     events.addEventListener('state', (e) => {
