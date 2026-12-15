@@ -9,6 +9,7 @@ import (
 	"github.com/andboson/pitpat/internal/imgcache"
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/nominatim"
+	"github.com/andboson/pitpat/internal/walk"
 	"github.com/andboson/pitpat/web"
 )
 
@@ -16,12 +17,12 @@ import (
 // prefetching, so call it after the server has shut down.
 //
 //nolint:revive // argument-limit: one dependency per feature, wired once in main
-func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache) (http.Handler, func()) {
+func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache, saved *walk.History) (http.Handler, func()) {
 	mux := http.NewServeMux()
 	s := settings{store: store, mly: mly}
 	st := start{store: store, mly: mly, geo: geo, images: images}
 
-	k := &walks{start: st, events: events, prefetch: images.Prefetch}
+	k := &walks{start: st, events: events, prefetch: images.Prefetch, history: saved}
 
 	events.OnSpeed(k.speed)
 
@@ -30,6 +31,8 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 	mux.HandleFunc("GET /api/walk/path", localOnly(k.path))
 	mux.HandleFunc("POST /api/walk/choice", localOnly(k.choose))
 	mux.HandleFunc("POST /api/walk/end", localOnly(k.end))
+	mux.HandleFunc("GET /api/walks", localOnly(k.list))
+	mux.HandleFunc("GET /api/walks/{id}", localOnly(k.download))
 	mux.HandleFunc("GET /api/settings", localOnly(s.status))
 	mux.HandleFunc("PUT /api/settings/token", localOnly(s.saveToken))
 	mux.HandleFunc("PUT /api/settings/units", localOnly(s.saveUnits))

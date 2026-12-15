@@ -61,6 +61,8 @@ type Session struct {
 	end        bool
 	prefetched int               // images of the path already handed to prefetch
 	fetching   []<-chan struct{} // prefetches Close waits for
+
+	track tracker // has its own lock
 }
 
 // Config is what a walk starts from.
