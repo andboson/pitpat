@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/andboson/pitpat/internal/browser"
 	"github.com/andboson/pitpat/internal/config"
 	"github.com/andboson/pitpat/internal/server"
+	"github.com/andboson/pitpat/internal/treadmill"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -48,6 +50,19 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	tm := treadmill.New(treadmill.NewBLE())
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() { tm.Run(ctx) })
+	wg.Go(func() { logTreadmill(ctx, tm) })
+
+	// Wait for Run so it closes the Bluetooth link before the process exits.
+	defer func() {
+		stop()
+		wg.Wait()
+	}()
 
 	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", *addr)
 	if err != nil {
@@ -86,4 +101,21 @@ func run() error {
 	}
 
 	return nil
+}
+
+// logTreadmill logs each state change and frame until ctx ends.
+func logTreadmill(ctx context.Context, tm *treadmill.Client) {
+	state := treadmill.Disconnected
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case state = <-tm.States():
+			slog.Info("treadmill", "state", state)
+		case f := <-tm.Frames():
+			slog.Info("treadmill frame", "state", state, "speed_kmh", f.SpeedKmh,
+				"distance_m", f.DistanceM, "elapsed", f.Elapsed)
+		}
+	}
 }

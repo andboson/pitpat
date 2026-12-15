@@ -9,11 +9,12 @@ One Go binary that serves a browser UI on localhost and, later, reads a PitPat t
 | `cmd/pitpat` | Wiring only: flags, config load, listener, HTTP server, graceful shutdown, opening the browser. |
 | `internal/config` | `config.json` in the OS config dir (Mapillary token, units, cache cap): load with defaults, atomic 0600 save. |
 | `internal/server` | The HTTP handler (`/` serves the embedded UI; `/api/*` joins it as features land). |
+| `internal/treadmill` | BLE scan for `PitPat*`, subscribe to notifications (read-only), frame decoding, reconnect loop; exposes `Frames()` and `States()`. The Bluetooth stack sits behind the `Radio` interface so the loop is tested without hardware. |
 | `internal/browser` | Building the URL and opening the default browser per OS. |
 | `web` | The UI files in `web/static`, embedded into the binary and exposed as `web.Static`. |
 | `tools` | `pitpat_log.py`, the prototype that captured `testdata/frames.csv`. Not used by the Go app. |
 
-Planned packages (see PLAN.md's work breakdown): `treadmill` (BLE scan, frame decode, reconnect), `mapillary` (client, navigation), `walk` (distance deltas, lifecycle), `gpx`.
+Planned packages (see PLAN.md's work breakdown): `mapillary` (client, navigation), `walk` (distance deltas, lifecycle), `gpx`.
 
 ## Data flow
 
