@@ -151,10 +151,14 @@ func (h *History) write(name string, data []byte) error {
 	tmp := path + ".tmp"
 
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		_ = os.Remove(tmp)
+
 		return fmt.Errorf("write %s: %w", name, err)
 	}
 
 	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+
 		return fmt.Errorf("replace %s: %w", name, err)
 	}
 

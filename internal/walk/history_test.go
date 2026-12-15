@@ -89,3 +89,14 @@ func Test_NewSummary_noMovingTime(t *testing.T) {
 	_, err := json.MarshalIndent(s, "", "  ")
 	require.NoError(t, err)
 }
+
+func Test_History_write_failedRenameLeavesNoTempFile(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "index.json"), 0o700))
+
+	err := NewHistory(dir).write("index.json", []byte("x"))
+	require.Error(t, err)
+
+	_, statErr := os.Stat(filepath.Join(dir, "index.json.tmp"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+}
