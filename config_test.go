@@ -20,9 +20,11 @@ func Test_loadConfig_createsDefaultsWhenMissing(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return // no Unix permission bits
 	}
+
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	require.Equal(t, fs.FileMode(0o600), info.Mode().Perm(), "config holds the token")
+
 	dirInfo, err := os.Stat(filepath.Dir(path))
 	require.NoError(t, err)
 	require.Equal(t, fs.FileMode(0o700), dirInfo.Mode().Perm())

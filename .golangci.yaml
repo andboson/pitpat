@@ -1,0 +1,47 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - cyclop
+    - err113
+    - errorlint
+    - funcorder
+    - gocritic
+    - godot
+    - gosec
+    - misspell
+    - modernize
+    - nlreturn
+    - noctx
+    - perfsprint
+    - revive
+    - testifylint
+    - usestdlibvars
+    - wrapcheck
+    - wsl_v5
+  settings:
+    cyclop:
+      max-complexity: 9
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [4]
+        - name: exported
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # Tests may use dynamic errors and skip wrapping.
+      - path: _test\.go
+        linters: [err113, wrapcheck, gosec]
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/andboson/pitpat

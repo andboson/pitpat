@@ -4,3 +4,5 @@ __pycache__/
 !testdata/*.csv
 /pitpat
 *.exe
+bin/
+coverage.out

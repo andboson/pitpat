@@ -1,22 +1,26 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os/exec"
 	"runtime"
 )
 
-func openBrowser(link string) error {
+//nolint:gosec // G204: link is our own loopback URL, and no shell is involved.
+func openBrowser(ctx context.Context, link string) error {
 	var cmd *exec.Cmd
+
 	switch runtime.GOOS {
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", link)
+		cmd = exec.CommandContext(ctx, "rundll32", "url.dll,FileProtocolHandler", link)
 	case "darwin":
-		cmd = exec.Command("open", link)
+		cmd = exec.CommandContext(ctx, "open", link)
 	default:
-		cmd = exec.Command("xdg-open", link)
+		cmd = exec.CommandContext(ctx, "xdg-open", link)
 	}
+
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("open browser: %w", err)
 	}
@@ -33,6 +37,7 @@ func browserURL(addr net.Addr) string {
 	if err != nil {
 		return "http://" + addr.String() + "/"
 	}
+
 	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
 		host = "127.0.0.1"
 	}
