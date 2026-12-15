@@ -39,8 +39,8 @@ type Image struct {
 	Sequence string  `json:"sequence"`
 	Lat      float64 `json:"lat"`
 	Lon      float64 `json:"lon"`
-	// CompassAngle is the camera heading in degrees clockwise from north.
-	CompassAngle float64 `json:"compass_angle"`
+	// CompassAngle is the camera heading in degrees clockwise from north; nil when Mapillary has none.
+	CompassAngle *float64 `json:"compass_angle,omitempty"`
 }
 
 // Tile fetches one vector tile of the public coverage layer (sequence lines and images). Tiles take the token in

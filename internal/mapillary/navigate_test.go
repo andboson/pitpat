@@ -166,13 +166,13 @@ func Test_Walker(t *testing.T) {
 		walk{t, w, p}.to(4, "")     // A1..A4
 		walk{t, w, p}.to(1, "seqC") // C1
 		walk{t, w, p}.to(2, "")     // C2, C3: the dead end
-		walk{t, w, p}.to(3, "")     // turn around: C2, C1, A4
+		walk{t, w, p}.to(3, "")     // turn around: C2, C1, then C0, the unvisited way behind where seqC was entered
 
-		require.Equal(t, []string{"A0", "A1", "A2", "A3", "A4", "C1", "C2", "C3", "C2", "C1", "A4"}, ids(p))
+		require.Equal(t, []string{"A0", "A1", "A2", "A3", "A4", "C1", "C2", "C3", "C2", "C1", "C0"}, ids(p))
 
 		walk{t, w, p}.to(1, "")
 
-		require.Equal(t, "A5", p.Images[len(p.Images)-1].ID, "an unvisited branch, not seqC again")
+		require.Equal(t, "A5", p.Images[len(p.Images)-1].ID, "an unvisited branch from C0, not seqC again")
 	})
 
 	t.Run("reversed marks images walked against capture order", func(t *testing.T) {
@@ -190,7 +190,7 @@ func Test_Walker(t *testing.T) {
 		}
 
 		require.Equal(t, []bool{false, false, false, false, false, false, false, false, true, true, true}, got)
-		require.InDelta(t, 307, p.Images[5].CompassAngle, 0.001)
+		require.InDelta(t, 307, *p.Images[5].CompassAngle, 0.001)
 	})
 
 	t.Run("no other branch anywhere is ErrEndOfPath, and it does not loop", func(t *testing.T) {
@@ -280,6 +280,58 @@ func Test_Walker_Fixtures(t *testing.T) {
 				require.Equal(t, tc.want, p.Images[2].ID)
 			})
 		}
+	})
+
+	t.Run("a start mid-sequence offers the way behind it at a later dead end", func(t *testing.T) {
+		var net []apiImage
+
+		for i := range 5 {
+			heading := 0.0
+			a := apiImage{ID: fmt.Sprintf("M%d", i), Sequence: "seqM", CompassAngle: &heading}
+			a.Geometry.Coordinates = [2]float64{0, 51.5 + float64(i)*2e-4}
+			net = append(net, a)
+		}
+
+		var near int
+
+		h := networkHandler(net)
+		w := newTestClient(t, func(rw http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/images" && !r.URL.Query().Has("image_ids") {
+				near++
+			}
+
+			h(rw, r)
+		}).NewWalker(testToken)
+		p, _ := w.Start(ctx, "M2")
+
+		walk{t, w, p}.to(5, "")
+
+		require.Equal(t, 3, near, "one ImagesNear per distinct image: M2, M3, M4")
+
+		require.Equal(t, []string{"M2", "M3", "M4", "M3", "M2", "M1"}, ids(p))
+		require.True(t, p.Images[5].Reversed)
+	})
+
+	t.Run("a missing heading is not sent as north", func(t *testing.T) {
+		b, err := json.Marshal(Image{ID: "x"})
+
+		require.NoError(t, err)
+		require.NotContains(t, string(b), "compass_angle")
+	})
+
+	t.Run("image ids are escaped in the query", func(t *testing.T) {
+		var raw string
+
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			raw = r.URL.RawQuery
+
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		})
+
+		_, err := c.imagesByID(ctx, testToken, []string{"a&b", "c"})
+
+		require.NoError(t, err)
+		require.Contains(t, raw, "image_ids=a%26b%2Cc")
 	})
 
 	t.Run("a long sequence is fetched in batches and kept in capture order", func(t *testing.T) {

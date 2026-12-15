@@ -26,9 +26,9 @@ var (
 
 // apiImage is one image record of the Graph API.
 type apiImage struct {
-	ID           string  `json:"id"`
-	Sequence     string  `json:"sequence"`
-	CompassAngle float64 `json:"compass_angle"`
+	ID           string   `json:"id"`
+	Sequence     string   `json:"sequence"`
+	CompassAngle *float64 `json:"compass_angle"`
 	Geometry     struct {
 		Coordinates [2]float64 `json:"coordinates"`
 	} `json:"geometry"`
@@ -126,7 +126,7 @@ func (c *Client) imagesInOrder(ctx context.Context, token string, ids []string) 
 
 // imagesByID fetches metadata for up to idBatch images, in no particular order.
 func (c *Client) imagesByID(ctx context.Context, token string, ids []string) ([]Image, error) {
-	u := fmt.Sprintf("%s/images?fields=%s&limit=%d&image_ids=%s", c.BaseURL, imageFields, idBatch, strings.Join(ids, ","))
+	u := fmt.Sprintf("%s/images?fields=%s&limit=%d&image_ids=%s", c.BaseURL, imageFields, idBatch, url.QueryEscape(strings.Join(ids, ",")))
 
 	b, err := c.get(ctx, u, token, maxJSONBytes)
 	if err != nil {
@@ -185,11 +185,12 @@ type Walker struct {
 	c     *Client
 	token string
 	seqs  map[string]sequence
+	near  map[string][]Image // ImagesNear results per image id
 }
 
 // NewWalker returns a Walker that calls the API with token.
 func (c *Client) NewWalker(token string) *Walker {
-	return &Walker{c: c, token: token, seqs: map[string]sequence{}}
+	return &Walker{c: c, token: token, seqs: map[string]sequence{}, near: map[string][]Image{}}
 }
 
 // Start begins a path at the image with the given id.
@@ -216,7 +217,8 @@ func (w *Walker) Extend(ctx context.Context, p *Path, lengthM float64) error {
 // Next appends and returns the next image. It stays on the current sequence unless a branch is clearly closer to
 // the direction of travel (previous image to current image); branch, when set, is the sequence id to take instead.
 // At a dead end it turns around: the following calls retrace the path to the last junction that still has an
-// unvisited way on and take it; while retrace steps are pending, branch is ignored. With none left it returns ErrEndOfPath and leaves the path as it was.
+// unvisited way on and take it; while retrace steps are pending, branch is ignored. With none left it returns
+// ErrEndOfPath: Images is unchanged, but the exhausted junctions are forgotten.
 func (w *Walker) Next(ctx context.Context, p *Path, branch string) (PathImage, error) {
 	if len(p.pending) > 0 {
 		next := p.pending[0]
@@ -241,7 +243,7 @@ func (w *Walker) Next(ctx context.Context, p *Path, branch string) (PathImage, e
 		return PathImage{}, fmt.Errorf("%w: %q", ErrNoBranch, branch)
 	}
 
-	if sequences(cands) > 1 {
+	if len(cands) > 1 {
 		p.junctions = append(p.junctions, last)
 	}
 
@@ -280,16 +282,6 @@ type candidate struct {
 	diff     float64 // degrees off the direction of travel
 }
 
-// sequences counts the distinct sequences the candidates lie on; more than one makes a junction.
-func sequences(cands []candidate) int {
-	seen := map[string]bool{}
-	for _, c := range cands {
-		seen[c.img.Sequence] = true
-	}
-
-	return len(seen)
-}
-
 // pick takes the candidate asked for by branch, else the one closest to straight ahead.
 func pick(cands []candidate, branch string) (candidate, bool) {
 	score := func(c candidate) float64 {
@@ -323,9 +315,9 @@ func (w *Walker) candidates(ctx context.Context, p *Path, idx int) ([]candidate,
 	cur := p.Images[idx].Image
 	here := Point{Lat: cur.Lat, Lon: cur.Lon}
 
-	travel := travelBearing(p, idx)
+	travel, known := travelBearing(p, idx)
 
-	near, err := w.c.ImagesNear(ctx, w.token, here, junctionRadiusM)
+	near, err := w.imagesNear(ctx, cur)
 	if err != nil {
 		return nil, err
 	}
@@ -346,9 +338,10 @@ func (w *Walker) candidates(ctx context.Context, p *Path, idx int) ([]candidate,
 		for _, d := range []int{-1, 1} {
 			if j := i + d; j >= 0 && j < len(sq.images) && !p.visited[sq.images[j].ID] {
 				im := sq.images[j]
+
 				out = append(out, candidate{
 					img: im, reversed: d < 0, same: id == cur.Sequence,
-					diff: angleDiff(travel, bearing(here, Point{Lat: im.Lat, Lon: im.Lon})),
+					diff: offHeading(travel, known, here, im),
 				})
 			}
 		}
@@ -360,16 +353,46 @@ func (w *Walker) candidates(ctx context.Context, p *Path, idx int) ([]candidate,
 	return out, nil
 }
 
-// travelBearing is the direction of travel into the image at idx; the camera heading for the first image.
-func travelBearing(p *Path, idx int) float64 {
+// offHeading is how far im lies off the direction of travel; without a heading every way is equally straight.
+func offHeading(travel float64, known bool, here Point, im Image) float64 {
+	if !known {
+		return 0
+	}
+
+	return angleDiff(travel, bearing(here, Point{Lat: im.Lat, Lon: im.Lon}))
+}
+
+// imagesNear is Client.ImagesNear within junctionRadiusM of cur, asked once per image.
+func (w *Walker) imagesNear(ctx context.Context, cur Image) ([]Image, error) {
+	if near, ok := w.near[cur.ID]; ok {
+		return near, nil
+	}
+
+	near, err := w.c.ImagesNear(ctx, w.token, Point{Lat: cur.Lat, Lon: cur.Lon}, junctionRadiusM)
+	if err != nil {
+		return nil, err
+	}
+
+	w.near[cur.ID] = near
+
+	return near, nil
+}
+
+// travelBearing is the direction of travel into the image at idx; the camera heading for the first image, which
+// may be unknown.
+func travelBearing(p *Path, idx int) (float64, bool) {
 	cur := p.Images[idx]
 	if idx == 0 {
-		return cur.CompassAngle
+		if cur.CompassAngle == nil {
+			return 0, false
+		}
+
+		return *cur.CompassAngle, true
 	}
 
 	prev := p.Images[idx-1]
 
-	return bearing(Point{Lat: prev.Lat, Lon: prev.Lon}, Point{Lat: cur.Lat, Lon: cur.Lon})
+	return bearing(Point{Lat: prev.Lat, Lon: prev.Lon}, Point{Lat: cur.Lat, Lon: cur.Lon}), true
 }
 
 // anchors maps each sequence among the near images to its image closest to cur; cur anchors its own sequence.
