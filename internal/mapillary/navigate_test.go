@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -362,4 +364,53 @@ func Test_Walker_Fixtures(t *testing.T) {
 		require.Equal(t, long[249].ID, got[249].ID)
 		require.Equal(t, []int{100, 100, 50}, batches)
 	})
+}
+
+func Test_ImageBytes(t *testing.T) {
+	var cdnAuth atomic.Value
+
+	var srv *httptest.Server
+
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/42":
+			if r.Header.Get("Authorization") != "OAuth "+testToken || r.URL.Query().Get("fields") != "thumb_2048_url" {
+				w.WriteHeader(http.StatusForbidden)
+
+				return
+			}
+
+			_, _ = w.Write([]byte(`{"thumb_2048_url":"` + srv.URL + `/cdn/42.jpg","id":"42"}`))
+		case "/cdn/42.jpg":
+			cdnAuth.Store(r.Header.Get("Authorization"))
+
+			_, _ = w.Write([]byte("jpegbytes"))
+		case "/cdn/403.jpg":
+			w.WriteHeader(http.StatusForbidden)
+		case "/403":
+			_, _ = w.Write([]byte(`{"thumb_2048_url":"` + srv.URL + `/cdn/403.jpg"}`))
+		case "/7": // exists but has no image
+			_, _ = w.Write([]byte(`{"id":"7"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c := &Client{HTTP: srv.Client(), BaseURL: srv.URL}
+
+	data, err := c.ImageBytes(t.Context(), testToken, "42")
+	require.NoError(t, err)
+	require.Equal(t, "jpegbytes", string(data))
+	require.Empty(t, cdnAuth.Load(), "the CDN must not see the token")
+
+	_, err = c.ImageBytes(t.Context(), testToken, "99")
+	require.ErrorIs(t, err, ErrNoImagery)
+
+	_, err = c.ImageBytes(t.Context(), testToken, "7")
+	require.ErrorIs(t, err, ErrNoImagery)
+
+	_, err = c.ImageBytes(t.Context(), testToken, "403")
+	require.ErrorIs(t, err, ErrUnreachable)
+	require.NotErrorIs(t, err, ErrInvalidToken)
 }

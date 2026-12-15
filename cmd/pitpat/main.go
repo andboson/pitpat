@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/andboson/pitpat/internal/browser"
 	"github.com/andboson/pitpat/internal/config"
+	"github.com/andboson/pitpat/internal/imgcache"
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/nominatim"
 	"github.com/andboson/pitpat/internal/server"
@@ -81,7 +83,14 @@ func run() error {
 	slog.Info("serving", "url", link, "version", version)
 
 	userAgent := "pitpat/" + version + " (virtual walking app; https://github.com/andboson/pitpat)"
-	srv := &http.Server{Handler: server.Handler(events, store, mapillary.NewClient(), nominatim.NewClient(userAgent)), ReadHeaderTimeout: 5 * time.Second}
+	mly := mapillary.NewClient()
+
+	images, err := openImageCache(store, mly)
+	if err != nil {
+		return err
+	}
+
+	srv := &http.Server{Handler: server.Handler(events, store, mly, nominatim.NewClient(userAgent), images), ReadHeaderTimeout: 5 * time.Second}
 	shutdownDone := make(chan error, 1)
 
 	go func() {
@@ -110,4 +119,23 @@ func run() error {
 	}
 
 	return nil
+}
+
+// openImageCache opens the image cache in the OS cache dir, capped by the config.
+func openImageCache(store *config.Store, mly *mapillary.Client) (*imgcache.Cache, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return nil, fmt.Errorf("find cache dir: %w", err)
+	}
+
+	fetch := func(ctx context.Context, id string) ([]byte, error) {
+		return mly.ImageBytes(ctx, store.Get().MapillaryToken, id)
+	}
+
+	c, err := imgcache.New(filepath.Join(base, "pitpat"), int64(store.Get().CacheMaxMB)<<20, fetch)
+	if err != nil {
+		return nil, fmt.Errorf("open image cache: %w", err)
+	}
+
+	return c, nil
 }

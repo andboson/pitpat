@@ -447,3 +447,37 @@ func angleDiff(a, b float64) float64 {
 
 	return d
 }
+
+const maxImageBytes = 20 << 20
+
+// ImageBytes downloads an image at Mapillary's 2048px size, or ErrNoImagery when it does not exist.
+func (c *Client) ImageBytes(ctx context.Context, token, id string) ([]byte, error) {
+	body, err := c.get(ctx, fmt.Sprintf("%s/%s?fields=thumb_2048_url", c.BaseURL, url.PathEscape(id)), token, maxJSONBytes)
+	if errors.Is(err, errNotFound) {
+		return nil, ErrNoImagery
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var meta struct {
+		URL string `json:"thumb_2048_url"`
+	}
+
+	if err := json.Unmarshal(body, &meta); err != nil || meta.URL == "" {
+		return nil, ErrNoImagery
+	}
+
+	// The CDN link is already signed: the token stays with the Graph API.
+	data, err := c.get(ctx, meta.URL, "", maxImageBytes)
+	if errors.Is(err, errNotFound) {
+		return nil, ErrNoImagery
+	}
+
+	if errors.Is(err, ErrInvalidToken) { // the CDN never saw the token, so the token isn't to blame
+		return nil, fmt.Errorf("%w: image link refused", ErrUnreachable)
+	}
+
+	return data, err
+}

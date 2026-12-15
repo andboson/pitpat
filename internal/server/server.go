@@ -6,17 +6,20 @@ import (
 	"path"
 
 	"github.com/andboson/pitpat/internal/config"
+	"github.com/andboson/pitpat/internal/imgcache"
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/nominatim"
 	"github.com/andboson/pitpat/web"
 )
 
 // Handler serves the embedded web UI, the live event stream at /api/events, the token settings at /api/settings and
-// the start screen's place search, coverage tiles and nearest-image lookup.
-func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client) http.Handler {
+// the start screen's place search, coverage tiles and nearest-image lookup, and the cached Mapillary images at /img/{id}.
+//
+//nolint:revive // argument-limit: one dependency per feature, wired once in main
+func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache) http.Handler {
 	mux := http.NewServeMux()
 	s := settings{store: store, mly: mly}
-	st := start{store: store, mly: mly, geo: geo}
+	st := start{store: store, mly: mly, geo: geo, images: images}
 
 	mux.Handle("GET /api/events", events)
 	mux.HandleFunc("GET /api/settings", localOnly(s.status))
@@ -24,6 +27,7 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 	mux.HandleFunc("GET /api/places", localOnly(st.places))
 	mux.HandleFunc("GET /api/tiles/{z}/{x}/{y}", localOnly(st.tile))
 	mux.HandleFunc("GET /api/images/nearest", localOnly(st.nearest))
+	mux.HandleFunc("GET /img/{id}", localOnly(st.image))
 	mux.Handle("GET /", staticFiles())
 
 	return mux
