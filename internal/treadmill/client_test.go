@@ -23,10 +23,11 @@ var goodFrame = func() []byte {
 	return b
 }()
 
-// link is one fake connection: its notify callback and a channel to drop it.
+// link is one fake connection: its notify callback, a channel to drop it and a count of Close calls.
 type link struct {
 	notify chan func([]byte)
 	drop   chan struct{}
+	closed atomic.Int32
 }
 
 // expectConnect makes radio's next Connect succeed and returns the link it hands out.
@@ -35,7 +36,11 @@ func expectConnect(ctrl *gomock.Controller, radio *MockRadio) *link {
 
 	sess := NewMockSession(ctrl)
 	sess.EXPECT().Done().Return((<-chan struct{})(l.drop)).AnyTimes()
-	sess.EXPECT().Close().Return(nil).AnyTimes()
+	sess.EXPECT().Close().DoAndReturn(func() error {
+		l.closed.Add(1)
+
+		return nil
+	}).AnyTimes()
 
 	radio.EXPECT().Connect(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, notify func([]byte)) (Session, error) {
@@ -84,6 +89,7 @@ func Test_Client_reconnectsAfterDrop(t *testing.T) {
 
 		close(first.drop) // the link drops: straight to scanning, no Disconnected in between
 		require.Equal(t, Scanning, recvState(t, c))
+		require.EqualValues(t, 1, first.closed.Load(), "a dropped session is closed once")
 
 		time.Sleep(retryEvery)
 		require.Equal(t, Connected, recvState(t, c))
@@ -331,4 +337,76 @@ func Test_Client_reportsDisconnectedWhenConnectBlocksUntilCancelled(t *testing.T
 		cancel() // Ctrl-C is prompt: Run returns while Connect is blocked
 		synctest.Wait()
 	})
+}
+
+func Test_Client_closesSessionWhenCancelledWhileConnected(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		radio := NewMockRadio(ctrl)
+		l := expectConnect(ctrl, radio)
+		c := New(radio)
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		done := make(chan struct{})
+
+		go func() {
+			c.Run(ctx)
+			close(done)
+		}()
+
+		require.Equal(t, Scanning, recvState(t, c))
+		require.Equal(t, Connected, recvState(t, c))
+
+		cancel()
+		synctest.Wait()
+
+		select {
+		case <-done:
+		default:
+			t.Fatal("Run did not return after cancel")
+		}
+
+		require.EqualValues(t, 1, l.closed.Load(), "Close runs once, and only a cancel can trigger it here")
+	})
+}
+
+func Test_Client_staysQuietWhenCancelledDuringFailedConnect(t *testing.T) {
+	var logs bytes.Buffer
+
+	prev := slog.Default()
+
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		radio := NewMockRadio(gomock.NewController(t))
+		radio.EXPECT().Connect(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(context.Context, func([]byte)) (Session, error) {
+				cancel() // Ctrl-C lands while the connect is in flight, which then fails
+
+				return nil, errors.New("scan: " + ctx.Err().Error())
+			}).Times(1)
+
+		c := New(radio)
+
+		done := make(chan struct{})
+
+		go func() {
+			c.Run(ctx)
+			close(done)
+		}()
+
+		synctest.Wait()
+
+		select {
+		case <-done:
+		default:
+			t.Fatal("Run did not return after cancel")
+		}
+	})
+
+	require.NotContains(t, logs.String(), "treadmill unavailable", "shutdown is not an outage")
 }

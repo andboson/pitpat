@@ -58,7 +58,7 @@ func (b *BLE) Connect(ctx context.Context, notify func([]byte)) (Session, error)
 
 			return d, nil
 		},
-		func(d bluetooth.Device) { _ = d.Disconnect() })
+		func(d bluetooth.Device) { b.discard(addr, d.Disconnect) })
 	if err != nil {
 		return nil, err
 	}
@@ -75,8 +75,23 @@ func (b *BLE) Connect(ctx context.Context, notify func([]byte)) (Session, error)
 	return sess, nil
 }
 
+// discard drops a connection nobody is waiting for any more, unless a live session already holds that
+// address: BlueZ has one device object per address, so disconnecting would end the live session too.
+func (b *BLE) discard(addr bluetooth.Address, disconnect func() error) {
+	if s := b.current.Load(); s != nil && s.addr == addr {
+		select {
+		case <-s.done:
+		default:
+			return
+		}
+	}
+
+	_ = disconnect()
+}
+
 // untilDone runs call, which takes no context, and returns early with ctx's error if ctx ends first.
-// The error is prefixed "connect:" once. A call that finishes after that is undone with discard, so no connection outlives the caller.
+// A cancelled call gets the "connect:" prefix here, because the caller won't add it a second time.
+// A call that succeeds after that is undone with discard, so no connection outlives the caller.
 func untilDone[T any](ctx context.Context, call func() (T, error), discard func(T)) (T, error) {
 	type result struct {
 		v   T
@@ -95,7 +110,7 @@ func untilDone[T any](ctx context.Context, call func() (T, error), discard func(
 		return r.v, r.err
 	case <-ctx.Done():
 		go func() {
-			if r := <-done; r.err == nil {
+			if r := <-done; r.err == nil { // a failed call has no connection, and r.v is the zero value
 				discard(r.v)
 			}
 		}()

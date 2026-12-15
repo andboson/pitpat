@@ -17,7 +17,8 @@ const (
 	// which would keep Run from ever reporting Disconnected.
 	connectTimeout = 15 * time.Second
 	// unreachableAfter is how long failed connects keep reporting Scanning before the client reports Disconnected.
-	// The maintainer didn't pick it; 30 seconds is a default.
+	// Long enough to ride out a few retries and a treadmill that is still waking, short enough that a UI
+	// banner appears while someone is still looking at the screen.
 	unreachableAfter = 30 * time.Second
 )
 
