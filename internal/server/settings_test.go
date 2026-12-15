@@ -192,7 +192,8 @@ func Test_Settings_saveToken(t *testing.T) {
 
 func Test_Settings_rejectsForeignRequests(t *testing.T) {
 	tests := map[string]func(*http.Request){
-		"foreign Origin": func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		"foreign Origin":                func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		"https Origin on the same host": func(r *http.Request) { r.Header.Set("Origin", "https://127.0.0.1:8080") },
 		"Origin on another port": func(r *http.Request) {
 			r.Header.Set("Origin", "http://127.0.0.1:9999")
 		},
@@ -223,7 +224,7 @@ func Test_Settings_rejectsForeignRequests(t *testing.T) {
 	})
 
 	t.Run("localhost and ::1 are accepted", func(t *testing.T) {
-		for _, host := range []string{"localhost:8080", "[::1]:8080"} {
+		for _, host := range []string{"localhost:8080", "[::1]:8080", "[::1]"} {
 			e := newSettingsEnv(t, "", http.StatusOK)
 
 			rec := e.do(t, http.MethodPut, `{"token":"tok"}`, func(r *http.Request) {

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // DefaultBaseURL is Mapillary's Graph API.
@@ -33,6 +35,11 @@ func NewClient() *Client {
 // ValidateToken makes one minimal authenticated request: a one-image search in a tiny box.
 // It returns ErrInvalidToken when Mapillary rejects the token, ErrUnreachable for anything else that fails.
 func (c *Client) ValidateToken(ctx context.Context, token string) error {
+	// A control character can't go in a header, so no token containing one can be valid.
+	if strings.ContainsFunc(token, unicode.IsControl) {
+		return ErrInvalidToken
+	}
+
 	const probe = "/images?fields=id&limit=1&bbox=-0.0005,51.5,0.0005,51.5005"
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+probe, nil)

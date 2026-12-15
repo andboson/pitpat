@@ -21,6 +21,7 @@
     #setup button, #settings-open { padding: .4rem 1rem; font: inherit; }
     #token-error { color: #fca5a5; min-height: 1.5em; }
     #settings-open { position: fixed; top: .75rem; right: .75rem; }
+    #settings-note { position: fixed; bottom: .75rem; left: 0; right: 0; text-align: center; color: #fcd34d; }
   </style>
 </head>
 <body>
@@ -42,6 +43,7 @@
     <p id="token-error" role="alert"></p>
   </section>
   <button type="button" id="settings-open" hidden>Settings</button>
+  <p id="settings-note" role="status" hidden>Settings are unavailable right now. Live metrics still work. If you opened pitpat by a network address, use http://localhost instead.</p>
   <main id="app" hidden>
     <h1>pitpat</h1>
     <div id="metrics" class="stale">
@@ -102,7 +104,15 @@
       }
     });
 
-    fetch('/api/settings').then((r) => r.json()).then((s) => show(s.mapillaryTokenSet, false));
+    // When the status call fails, keep the live page and say settings are unavailable; only a server that says
+    // no token is set gets the setup page.
+    fetch('/api/settings')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((s) => show(s.mapillaryTokenSet, false))
+      .catch(() => {
+        app.hidden = false;
+        document.getElementById('settings-note').hidden = false;
+      });
 
     const events = new EventSource('/api/events');
 

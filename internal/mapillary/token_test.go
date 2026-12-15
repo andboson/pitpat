@@ -1,10 +1,11 @@
 package mapillary
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -16,7 +17,7 @@ func Test_Client_ValidateToken(t *testing.T) {
 		srv := httptest.NewServer(h)
 		t.Cleanup(srv.Close)
 
-		return &Client{HTTP: &http.Client{Timeout: 200 * time.Millisecond}, BaseURL: srv.URL}
+		return &Client{HTTP: &http.Client{}, BaseURL: srv.URL}
 	}
 	status := func(code int) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
@@ -55,12 +56,25 @@ func Test_Client_ValidateToken(t *testing.T) {
 		})
 	}
 
-	t.Run("timeout is unreachable", func(t *testing.T) {
-		// The handler returns once the client gives up and hangs up.
-		err := serve(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }).
-			ValidateToken(t.Context(), "tok")
+	t.Run("a cancelled request is unreachable", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		err := serve(t, status(http.StatusOK)).ValidateToken(ctx, "tok")
 
 		require.ErrorIs(t, err, ErrUnreachable)
+	})
+
+	t.Run("a token with a control character is invalid and never sent", func(t *testing.T) {
+		var calls atomic.Int32
+
+		c := serve(t, func(w http.ResponseWriter, _ *http.Request) { calls.Add(1); w.WriteHeader(http.StatusOK) })
+
+		err := c.ValidateToken(t.Context(), "bad\ntoken")
+
+		require.ErrorIs(t, err, ErrInvalidToken)
+		require.NotErrorIs(t, err, ErrUnreachable)
+		require.Zero(t, calls.Load())
 	})
 
 	t.Run("connection failure is unreachable and does not leak the token", func(t *testing.T) {

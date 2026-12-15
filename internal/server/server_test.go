@@ -34,7 +34,7 @@ func Test_Handler_servesEmbeddedIndex(t *testing.T) {
 	// The setup page: shown by the page's script when /api/settings says no token is set.
 	for _, part := range []string{
 		`href="https://www.mapillary.com/dashboard/developers"`, `id="token"`, `<button type="submit">Save</button>`,
-		`id="settings-open"`, "/api/settings",
+		`id="settings-open"`, `id="settings-note"`, "/api/settings",
 	} {
 		require.Contains(t, string(body), part)
 	}
