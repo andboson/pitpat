@@ -1,4 +1,4 @@
-package main
+package browser
 
 import (
 	"net"
@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Test_browserURL(t *testing.T) {
+func Test_URL(t *testing.T) {
 	tests := []struct {
 		addr net.Addr
 		want string
@@ -20,7 +20,7 @@ func Test_browserURL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.addr.String(), func(t *testing.T) {
-			require.Equal(t, tt.want, browserURL(tt.addr))
+			require.Equal(t, tt.want, URL(tt.addr))
 		})
 	}
 }

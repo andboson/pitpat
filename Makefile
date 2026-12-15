@@ -23,10 +23,10 @@ test: ## Run tests with the race detector and print coverage
 	go tool cover -func=coverage.out | tail -1
 
 build: ## Build bin/pitpat for this OS
-	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/pitpat .
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/pitpat ./cmd/pitpat
 
 run: ## Run without opening a browser
-	go run . -no-browser
+	go run ./cmd/pitpat -no-browser
 
 audit: ## Verify modules and check for known vulnerabilities
 	go mod verify

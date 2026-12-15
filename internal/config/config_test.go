@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"io/fs"
@@ -10,12 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Test_loadConfig_createsDefaultsWhenMissing(t *testing.T) {
+func Test_Load_createsDefaultsWhenMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pitpat", "config.json")
 
-	cfg, err := loadConfig(path)
+	cfg, err := Load(path)
 	require.NoError(t, err)
-	require.Equal(t, defaultConfig(), cfg)
+	require.Equal(t, Default(), cfg)
 
 	if runtime.GOOS == "windows" {
 		return // no Unix permission bits
@@ -30,31 +30,31 @@ func Test_loadConfig_createsDefaultsWhenMissing(t *testing.T) {
 	require.Equal(t, fs.FileMode(0o700), dirInfo.Mode().Perm())
 }
 
-func Test_loadConfig_rereadsSavedFile(t *testing.T) {
+func Test_Load_rereadsSavedFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	want := config{MapillaryToken: "tok", Units: unitsImperial, CacheMaxMB: 500}
-	require.NoError(t, want.save(path))
+	want := Config{MapillaryToken: "tok", Units: UnitsImperial, CacheMaxMB: 500}
+	require.NoError(t, want.Save(path))
 
-	got, err := loadConfig(path)
+	got, err := Load(path)
 	require.NoError(t, err)
 	require.Equal(t, want, got)
 }
 
-func Test_loadConfig_fillsMissingFieldsWithDefaults(t *testing.T) {
+func Test_Load_fillsMissingFieldsWithDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	require.NoError(t, os.WriteFile(path, []byte(`{"mapillary_token":"tok"}`), 0o600))
 
-	got, err := loadConfig(path)
+	got, err := Load(path)
 	require.NoError(t, err)
 	require.Equal(t, "tok", got.MapillaryToken)
-	require.Equal(t, defaultConfig().Units, got.Units)
-	require.Equal(t, defaultConfig().CacheMaxMB, got.CacheMaxMB)
+	require.Equal(t, Default().Units, got.Units)
+	require.Equal(t, Default().CacheMaxMB, got.CacheMaxMB)
 }
 
-func Test_loadConfig_rejectsBrokenJSON(t *testing.T) {
+func Test_Load_rejectsBrokenJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	require.NoError(t, os.WriteFile(path, []byte(`{`), 0o600))
 
-	_, err := loadConfig(path)
+	_, err := Load(path)
 	require.Error(t, err)
 }

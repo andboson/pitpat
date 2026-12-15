@@ -1,4 +1,5 @@
-package main
+// Package browser opens the UI in the default web browser.
+package browser
 
 import (
 	"context"
@@ -8,8 +9,10 @@ import (
 	"runtime"
 )
 
+// Open starts the default browser at link without waiting for it.
+//
 //nolint:gosec // G204: link is our own loopback URL, and no shell is involved.
-func openBrowser(ctx context.Context, link string) error {
+func Open(ctx context.Context, link string) error {
 	var cmd *exec.Cmd
 
 	switch runtime.GOOS {
@@ -30,9 +33,9 @@ func openBrowser(ctx context.Context, link string) error {
 	return nil
 }
 
-// browserURL turns a listen address into a URL a browser can open:
+// URL turns a listen address into a URL a browser can open:
 // a wildcard host (":8080", "0.0.0.0", "::") becomes 127.0.0.1.
-func browserURL(addr net.Addr) string {
+func URL(addr net.Addr) string {
 	host, port, err := net.SplitHostPort(addr.String())
 	if err != nil {
 		return "http://" + addr.String() + "/"
