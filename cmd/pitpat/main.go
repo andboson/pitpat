@@ -17,6 +17,7 @@ import (
 	"github.com/andboson/pitpat/internal/browser"
 	"github.com/andboson/pitpat/internal/config"
 	"github.com/andboson/pitpat/internal/server"
+	"github.com/andboson/pitpat/internal/treadmill"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -48,6 +49,11 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	tm := treadmill.New(treadmill.NewBLE())
+
+	go tm.Run(ctx)
+	go logTreadmill(ctx, tm)
 
 	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", *addr)
 	if err != nil {
@@ -86,4 +92,21 @@ func run() error {
 	}
 
 	return nil
+}
+
+// logTreadmill logs each state change and frame until ctx ends.
+func logTreadmill(ctx context.Context, tm *treadmill.Client) {
+	state := treadmill.Disconnected
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case state = <-tm.States():
+			slog.Info("treadmill", "state", state)
+		case f := <-tm.Frames():
+			slog.Info("treadmill frame", "state", state, "speed_kmh", f.SpeedKmh,
+				"distance_m", f.DistanceM, "elapsed", f.Elapsed)
+		}
+	}
 }
