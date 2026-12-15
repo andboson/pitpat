@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +23,7 @@ type source struct {
 	states chan treadmill.State
 }
 
-func startEvents(t *testing.T) (*Events, source) {
+func startEvents(t *testing.T) (*Events, source, context.CancelFunc) {
 	t.Helper()
 
 	src := source{frames: make(chan treadmill.Frame), states: make(chan treadmill.State)}
@@ -40,7 +42,14 @@ func startEvents(t *testing.T) (*Events, source) {
 		<-done
 	})
 
-	return ev, src
+	return ev, src, cancel
+}
+
+func (e *Events) subscribers() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return len(e.subs)
 }
 
 // stream is one open /api/events request.
@@ -73,13 +82,14 @@ func (s *stream) next(t *testing.T) (string, string) {
 	for s.sc.Scan() {
 		line := s.sc.Text()
 
-		switch {
-		case line == "":
+		if line == "" {
 			return name, data
-		case len(line) > 7 && line[:7] == "event: ":
-			name = line[7:]
-		case len(line) > 6 && line[:6] == "data: ":
-			data = line[6:]
+		}
+
+		if v, ok := strings.CutPrefix(line, "event: "); ok {
+			name = v
+		} else if v, ok := strings.CutPrefix(line, "data: "); ok {
+			data = v
 		}
 	}
 
@@ -113,7 +123,7 @@ func (s *stream) nextState(t *testing.T) string {
 }
 
 func Test_Events_streamsFramesAndStates(t *testing.T) {
-	ev, src := startEvents(t)
+	ev, src, _ := startEvents(t)
 	srv := httptest.NewServer(Handler(ev))
 	t.Cleanup(srv.Close)
 
@@ -135,7 +145,7 @@ func Test_Events_streamsFramesAndStates(t *testing.T) {
 }
 
 func Test_Events_lateClientGetsLatestAndEveryoneGetsLaterEvents(t *testing.T) {
-	ev, src := startEvents(t)
+	ev, src, _ := startEvents(t)
 	srv := httptest.NewServer(Handler(ev))
 	t.Cleanup(srv.Close)
 
@@ -167,20 +177,9 @@ func Test_Events_lateClientGetsLatestAndEveryoneGetsLaterEvents(t *testing.T) {
 }
 
 func Test_Events_shutdownCompletesWithOpenStream(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
+	ev, _, stopRun := startEvents(t)
 
-	src := source{frames: make(chan treadmill.Frame), states: make(chan treadmill.State)}
-	ev := NewEvents()
-	runDone := make(chan struct{})
-
-	go func() {
-		defer close(runDone)
-
-		ev.Run(ctx, src.frames, src.states)
-	}()
-
-	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0")
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
 	srv := &http.Server{Handler: Handler(ev), ReadHeaderTimeout: time.Second}
@@ -190,8 +189,7 @@ func Test_Events_shutdownCompletesWithOpenStream(t *testing.T) {
 	s := connect(t, "http://"+ln.Addr().String())
 	require.Equal(t, "disconnected", s.nextState(t))
 
-	cancel() // what the signal handler does in main
-	<-runDone
+	stopRun() // what the signal handler does in main
 
 	shutdownCtx, stop := context.WithTimeout(t.Context(), 3*time.Second)
 	t.Cleanup(stop)
@@ -199,8 +197,64 @@ func Test_Events_shutdownCompletesWithOpenStream(t *testing.T) {
 	require.NoError(t, srv.Shutdown(shutdownCtx))
 }
 
+func Test_Events_dropsSubscriberThatFallsBehind(t *testing.T) {
+	ev := NewEvents()
+	ch, _ := ev.subscribe() // never read while events arrive, like a browser that stopped reading
+
+	for range subscriberBuffer {
+		ev.setMetrics([]byte("m"))
+	}
+
+	require.Equal(t, 1, ev.subscribers(), "a full buffer is still fine")
+
+	ev.setMetrics([]byte("one too many"))
+
+	require.Zero(t, ev.subscribers())
+
+	var got int
+	for range ch { // the buffered events are still delivered, then the stream ends
+		got++
+	}
+
+	require.Equal(t, subscriberBuffer, got)
+}
+
+// stuckWriter is a browser whose connection never drains: a write blocks until the write deadline.
+type stuckWriter struct {
+	httptest.ResponseRecorder
+
+	deadline time.Time
+}
+
+func (w *stuckWriter) SetWriteDeadline(d time.Time) error {
+	w.deadline = d
+
+	return nil
+}
+
+func (w *stuckWriter) Write([]byte) (int, error) {
+	if w.deadline.IsZero() { // no deadline set: stay stuck long enough for the test to notice
+		w.deadline = time.Now().Add(5 * time.Second)
+	}
+
+	time.Sleep(time.Until(w.deadline))
+
+	return 0, os.ErrDeadlineExceeded
+}
+
+func Test_Events_sendGivesUpOnStuckBrowser(t *testing.T) {
+	ev := NewEvents()
+	ev.writeTimeout = 50 * time.Millisecond
+	w := &stuckWriter{}
+
+	start := time.Now()
+
+	require.False(t, ev.send(w, http.NewResponseController(w), []byte("x")))
+	require.Less(t, time.Since(start), 3*time.Second)
+}
+
 func Test_Events_clientGoneReleasesHandler(t *testing.T) {
-	ev, _ := startEvents(t)
+	ev, _, _ := startEvents(t)
 	srv := httptest.NewServer(Handler(ev))
 	t.Cleanup(srv.Close)
 

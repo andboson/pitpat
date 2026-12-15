@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/andboson/pitpat/internal/treadmill"
 	"github.com/andboson/pitpat/internal/walk"
@@ -14,6 +15,9 @@ import (
 
 // subscriberBuffer is how many events a browser may fall behind before it is dropped and must reconnect.
 const subscriberBuffer = 16
+
+// writeTimeout is how long one write to a browser may block before the browser is given up on.
+const writeTimeout = 10 * time.Second
 
 // metrics is the payload of a "metrics" event. Units are metric.
 type metrics struct {
@@ -26,7 +30,8 @@ type metrics struct {
 // Server-Sent Events: "state" events carry the state name, "metrics" events a metrics object.
 // A new browser first gets the latest state and metrics.
 type Events struct {
-	done chan struct{}
+	done         chan struct{}
+	writeTimeout time.Duration
 
 	mu      sync.Mutex
 	subs    map[chan []byte]struct{}
@@ -37,9 +42,10 @@ type Events struct {
 // NewEvents returns an Events with no browsers and the treadmill disconnected.
 func NewEvents() *Events {
 	return &Events{
-		done:  make(chan struct{}),
-		subs:  make(map[chan []byte]struct{}),
-		state: encode("state", treadmill.Disconnected.String()),
+		done:         make(chan struct{}),
+		writeTimeout: writeTimeout,
+		subs:         make(map[chan []byte]struct{}),
+		state:        encode("state", treadmill.Disconnected.String()),
 	}
 }
 
@@ -55,13 +61,13 @@ func (e *Events) Run(ctx context.Context, frames <-chan treadmill.Frame, states 
 			return
 		case s := <-states:
 			slog.Info("treadmill", "state", s)
-			e.publish(encode("state", s.String()), false)
+			e.setState(encode("state", s.String()))
 		case f := <-frames:
-			e.publish(encode("metrics", metrics{
+			e.setMetrics(encode("metrics", metrics{
 				SpeedKmh:  f.SpeedKmh,
 				DistanceM: dist.Add(f.DistanceM),
 				ElapsedMs: f.Elapsed.Milliseconds(),
-			}), true)
+			}))
 		}
 	}
 }
@@ -76,7 +82,7 @@ func (e *Events) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rc := http.NewResponseController(w)
 
-	if !send(w, rc, snapshot...) {
+	if !e.send(w, rc, snapshot...) {
 		return
 	}
 
@@ -87,7 +93,7 @@ func (e *Events) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-e.done:
 			return
 		case msg, ok := <-ch:
-			if !ok || !send(w, rc, msg) { // closed: too slow, EventSource reconnects and gets a snapshot
+			if !ok || !e.send(w, rc, msg) { // closed: too slow, EventSource reconnects and gets a snapshot
 				return
 			}
 		}
@@ -117,24 +123,26 @@ func (e *Events) unsubscribe(ch chan []byte) {
 	delete(e.subs, ch)
 }
 
-func (e *Events) subscribers() int {
+// setState remembers msg as the latest "state" event and sends it to every browser.
+func (e *Events) setState(msg []byte) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	return len(e.subs)
+	e.state = msg
+	e.broadcast(msg)
 }
 
-// publish remembers msg as the latest state or metrics and sends it to every browser.
-func (e *Events) publish(msg []byte, isMetrics bool) {
+// setMetrics remembers msg as the latest "metrics" event and sends it to every browser.
+func (e *Events) setMetrics(msg []byte) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	if isMetrics {
-		e.metrics = msg
-	} else {
-		e.state = msg
-	}
+	e.metrics = msg
+	e.broadcast(msg)
+}
 
+// broadcast sends msg to every browser, dropping any that is full. The caller holds e.mu.
+func (e *Events) broadcast(msg []byte) {
 	for ch := range e.subs {
 		select {
 		case ch <- msg:
@@ -146,8 +154,11 @@ func (e *Events) publish(msg []byte, isMetrics bool) {
 }
 
 // send writes events and flushes them, reporting whether the browser is still there.
-func send(w http.ResponseWriter, rc *http.ResponseController, msgs ...[]byte) bool {
+// A browser that stops reading would block the write forever and hold up Shutdown, so each write has a deadline.
+func (e *Events) send(w http.ResponseWriter, rc *http.ResponseController, msgs ...[]byte) bool {
 	for _, m := range msgs {
+		_ = rc.SetWriteDeadline(time.Now().Add(e.writeTimeout)) // unsupported writers just keep no deadline
+
 		if _, err := w.Write(m); err != nil {
 			return false
 		}
