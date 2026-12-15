@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pitpat walk history</title>
+  <style>
+    body { margin: 0; padding: 1.5rem; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+    a { color: #7cb7ff; }
+    table { border-collapse: collapse; margin-top: 1rem; }
+    th, td { padding: .4rem 1rem; text-align: left; font-variant-numeric: tabular-nums; }
+    th { font-size: .75rem; text-transform: uppercase; opacity: .7; }
+    tbody tr { border-top: 1px solid #333; }
+  </style>
+</head>
+<body>
+  <p><a href="/">Back to the start screen</a></p>
+  <h1>Walk history</h1>
+  <p id="empty" hidden>No walks saved yet.</p>
+  <p id="error" role="alert" hidden>Could not load the history, is pitpat still running?</p>
+  <table id="walks" hidden>
+    <thead><tr><th>Date</th><th>Start</th><th>Distance</th><th>Time</th><th>Avg speed</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <script>
+    const KM_PER_MILE = 1.609344;
+    const pad = (n) => String(n).padStart(2, '0');
+
+    async function load() {
+      const [settings, history] = await Promise.all([
+        fetch('/api/settings').then((r) => r.json()).catch(() => ({})),
+        fetch('/api/walks').then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))),
+      ]);
+      const imp = settings.units === 'imperial';
+      document.getElementById('empty').hidden = history.walks.length > 0;
+      document.getElementById('walks').hidden = history.walks.length === 0;
+      const body = document.querySelector('#walks tbody');
+      for (const w of history.walks) {
+        const sec = Math.round(w.movingS);
+        const km = w.distanceM / 1000;
+        const cells = [
+          new Date(w.start).toLocaleString(),
+          w.place || `${w.lat.toFixed(5)}, ${w.lon.toFixed(5)}`,
+          imp ? `${(km / KM_PER_MILE).toFixed(2)} mi` : `${km.toFixed(2)} km`,
+          `${Math.floor(sec / 3600)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`,
+          imp ? `${(w.avgKmh / KM_PER_MILE).toFixed(1)} mph` : `${w.avgKmh.toFixed(1)} km/h`,
+        ];
+        const tr = body.insertRow();
+        for (const text of cells) tr.insertCell().textContent = text;
+        const a = document.createElement('a');
+        a.href = `/api/walks/${encodeURIComponent(w.id)}`;
+        a.download = `${w.id}.gpx`;
+        a.textContent = 'GPX';
+        tr.insertCell().append(a);
+      }
+    }
+
+    load().catch(() => { document.getElementById('error').hidden = false; });
+  </script>
+</body>
+</html>

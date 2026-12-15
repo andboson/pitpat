@@ -54,6 +54,7 @@ events.addEventListener('walk', (e) => {
   player.hidden = true;
   notice.textContent = 'Walk ended.';
 });
+events.addEventListener('walksave', () => { notice.textContent = 'Walk ended, but it could not be saved.'; });
 document.getElementById('hud-end').addEventListener('click', () => {
   fetch('/api/walk/end', { method: 'POST' }).catch(() => { notice.textContent = 'Could not reach pitpat, is it still running?'; });
 });

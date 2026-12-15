@@ -23,6 +23,7 @@ import (
 	"github.com/andboson/pitpat/internal/nominatim"
 	"github.com/andboson/pitpat/internal/server"
 	"github.com/andboson/pitpat/internal/treadmill"
+	"github.com/andboson/pitpat/internal/walk"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -90,7 +91,8 @@ func run() error {
 		return err
 	}
 
-	handler, closeWalk := server.Handler(events, store, mly, nominatim.NewClient(userAgent), images)
+	handler, closeWalk := server.Handler(events, store, mly, nominatim.NewClient(userAgent), images,
+		walk.NewHistory(filepath.Join(filepath.Dir(path), "walks")))
 	defer closeWalk()
 
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}

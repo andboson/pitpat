@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,8 +24,11 @@ import (
 
 // walkEnv is a handler over a road going north (A0-A5, 20 m apart) with a fork east at A2 when branch is set.
 type walkEnv struct {
-	h      http.Handler
-	events *Events
+	h          http.Handler
+	events     *Events
+	dir        string // the saved walks
+	geoDown    *atomic.Bool
+	closeWalks func() // waits for walks being saved
 }
 
 func newWalkEnv(t *testing.T, branch bool) walkEnv {
@@ -38,13 +44,29 @@ func newWalkEnv(t *testing.T, branch bool) walkEnv {
 	images, err := imgcache.New(t.TempDir(), 1<<20, func(context.Context, string) ([]byte, error) { return []byte("jpeg"), nil })
 	require.NoError(t, err)
 
+	down := new(atomic.Bool)
+	geoSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if down.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+
+			return
+		}
+
+		_, _ = w.Write([]byte(`{"display_name":"Test Park"}`))
+	}))
+	t.Cleanup(geoSrv.Close)
+
+	geo := nominatim.NewClient("test")
+	geo.BaseURL = geoSrv.URL
+	dir := filepath.Join(t.TempDir(), "walks")
+
 	ev := NewEvents()
 	h, closeWalks := Handler(ev, config.NewStore("", config.Config{MapillaryToken: "tok"}), mapillarytest.Client(t, net...),
-		nominatim.NewClient("test"), images)
+		geo, images, walk.NewHistory(dir))
 
 	t.Cleanup(closeWalks) // before the cache's temp dir goes: prefetching writes there
 
-	return walkEnv{h: h, events: ev}
+	return walkEnv{h: h, events: ev, dir: dir, geoDown: down, closeWalks: closeWalks}
 }
 
 // call is one request to the handler.
@@ -165,6 +187,8 @@ func Test_Walk(t *testing.T) {
 				{http.MethodPost, "/api/walk", `{"imageId":"A0"}`},
 				{http.MethodGet, "/api/walk/path", ""},
 				{http.MethodPost, "/api/walk/choice", `{"index":2,"branch":"seqB"}`},
+				{http.MethodGet, "/api/walks", ""},
+				{http.MethodGet, "/api/walks/20261215-100000", ""},
 			} {
 				t.Run(name+" "+rt.target, func(t *testing.T) {
 					require.Equal(t, http.StatusForbidden, e.do(t, call{rt.method, rt.target, rt.body, mutate}).Code)
@@ -198,12 +222,12 @@ func Test_Walk_lifecycle(t *testing.T) {
 		e := newWalkEnv(t, false)
 		e.do(t, begin)
 
-		e.events.onSpeed(1.5)
+		e.events.onSpeed(1.5, 0)
 
 		for range int(walk.StopTimeout/time.Second) + 1 { // readings a second apart, as the treadmill sends them
 			now = now.Add(time.Second)
 
-			e.events.onSpeed(0)
+			e.events.onSpeed(0, 0)
 		}
 
 		require.Equal(t, http.StatusNotFound, e.do(t, path).Code)
@@ -214,14 +238,144 @@ func Test_Walk_lifecycle(t *testing.T) {
 
 	t.Run("treadmill readings pause a live walk without ending it, and are ignored with no walk", func(t *testing.T) {
 		e := newWalkEnv(t, false)
-		e.events.onSpeed(1.5) // no walk yet
+		e.events.onSpeed(1.5, 0) // no walk yet
 
 		e.do(t, begin)
-		e.events.onSpeed(1.5)
-		e.events.onSpeed(0)
+		e.events.onSpeed(1.5, 0)
+		e.events.onSpeed(0, 0)
 		require.Equal(t, http.StatusOK, e.do(t, path).Code, "paused, still live")
 
-		e.events.onSpeed(0) // not 5 minutes later
+		e.events.onSpeed(0, 0) // not 5 minutes later
 		require.Equal(t, http.StatusOK, e.do(t, path).Code)
+	})
+}
+
+// walked has the treadmill walk m metres in 20 s of its own time, starting at start.
+func (e walkEnv) walked(m uint32, start time.Time) {
+	base := e.events.Distance()
+	clock = func() time.Time { return start }
+
+	e.events.onSpeed(1.5, 0)
+	e.events.setDistance(base + m)
+
+	clock = func() time.Time { return start.Add(20 * time.Second) }
+
+	e.events.onSpeed(1.5, 20*time.Second)
+}
+
+type savedWalks struct {
+	Walks []walk.Summary `json:"walks"`
+}
+
+func (e walkEnv) saved(t *testing.T) []walk.Summary {
+	t.Helper()
+	e.closeWalks() // saving runs in the background
+
+	rec := e.do(t, call{method: http.MethodGet, target: "/api/walks"})
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var got savedWalks
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+
+	return got.Walks
+}
+
+func Test_Walk_saving(t *testing.T) {
+	t0 := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	begin := call{method: http.MethodPost, target: "/api/walk", body: `{"imageId":"A0"}`}
+	end := call{method: http.MethodPost, target: "/api/walk/end"}
+
+	t.Cleanup(func() { clock = time.Now })
+
+	t.Run("a walk that moved is saved as GPX and listed, and the file downloads", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		e.do(t, begin)
+		e.walked(30, t0)
+		require.Equal(t, http.StatusNoContent, e.do(t, end).Code)
+
+		all := e.saved(t)
+		require.Len(t, all, 1)
+		require.Equal(t, "Test Park", all[0].Place)
+		require.InDelta(t, 30, all[0].DistanceM, 0)
+		require.InDelta(t, 20, all[0].MovingS, 0)
+		require.InDelta(t, 5.4, all[0].AvgKmh, 1e-9)
+
+		rec := e.do(t, call{method: http.MethodGet, target: "/api/walks/" + all[0].ID})
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Contains(t, rec.Header().Get("Content-Disposition"), all[0].ID+".gpx")
+		require.Equal(t, 2, strings.Count(rec.Body.String(), "<trkpt"))
+		require.FileExists(t, filepath.Join(e.dir, all[0].ID+".gpx"))
+	})
+
+	t.Run("a walk that ended at 0 m writes nothing", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		e.do(t, begin)
+		e.walked(0, t0)
+		e.do(t, end)
+
+		require.Equal(t, http.StatusOK, e.do(t, call{method: http.MethodGet, target: "/api/walks"}).Code)
+		require.JSONEq(t, `{"walks":[]}`, e.do(t, call{method: http.MethodGet, target: "/api/walks"}).Body.String())
+		require.Empty(t, e.saved(t))
+		require.NoDirExists(t, e.dir)
+	})
+
+	t.Run("two walks on one day make two files", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+
+		for _, start := range []time.Time{t0, t0.Add(3 * time.Hour)} {
+			e.do(t, begin)
+			e.walked(30, start)
+			e.do(t, end)
+		}
+
+		all := e.saved(t)
+		require.Len(t, all, 2)
+		require.NotEqual(t, all[0].ID, all[1].ID)
+		require.True(t, all[0].Start.After(all[1].Start), "newest first")
+	})
+
+	t.Run("a start place lookup that fails still saves the walk", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		e.geoDown.Store(true)
+		e.do(t, begin)
+		e.walked(30, t0)
+		e.do(t, end)
+
+		all := e.saved(t)
+		require.Len(t, all, 1)
+		require.Empty(t, all[0].Place)
+		require.NotZero(t, all[0].Lat)
+	})
+
+	t.Run("a failed save is told to the browsers", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		require.NoError(t, os.WriteFile(e.dir, []byte("in the way"), 0o600))
+
+		ch, _ := e.events.subscribe()
+
+		e.do(t, begin)
+		e.walked(30, t0)
+		e.do(t, end)
+		e.closeWalks()
+
+		var got []string
+		for len(ch) > 0 {
+			got = append(got, string(<-ch))
+		}
+
+		require.Contains(t, strings.Join(got, ""), "event: walksave\ndata: \"failed\"")
+	})
+
+	t.Run("the GPX route refuses ids that are not saved walks", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		e.do(t, begin)
+		e.walked(30, t0)
+		e.do(t, end)
+		e.saved(t)
+
+		for _, id := range []string{"nope", "..%2Findex", "..%2F..%2Fconfig", "index"} {
+			rec := e.do(t, call{method: http.MethodGet, target: "/api/walks/" + id})
+			require.Equal(t, http.StatusNotFound, rec.Code, id)
+		}
 	})
 }

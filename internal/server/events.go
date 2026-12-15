@@ -39,7 +39,7 @@ type Events struct {
 	total   uint32 // distanceM of that event
 	walk    []byte // latest "walk" event, nil until a walk starts
 
-	onSpeed func(kmh float64) // called for every frame
+	onSpeed func(kmh float64, elapsed time.Duration) // called for every frame
 }
 
 // NewEvents returns an Events with no browsers and the treadmill disconnected.
@@ -51,8 +51,8 @@ func NewEvents() *Events {
 	}
 }
 
-// OnSpeed has f called with the speed of every frame; safe to call while Run is running.
-func (e *Events) OnSpeed(f func(kmh float64)) {
+// OnSpeed has f called with the speed and elapsed time of every frame; safe to call while Run is running.
+func (e *Events) OnSpeed(f func(kmh float64, elapsed time.Duration)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -86,7 +86,7 @@ func (e *Events) Run(ctx context.Context, frames <-chan treadmill.Frame, states 
 			e.mu.Unlock()
 
 			if onSpeed != nil {
-				onSpeed(f.SpeedKmh)
+				onSpeed(f.SpeedKmh, f.Elapsed)
 			}
 		}
 	}
@@ -178,6 +178,14 @@ func (e *Events) setWalk(p walk.Phase) {
 
 	e.walk = encode("walk", p.String())
 	e.broadcast(e.walk)
+}
+
+// notify sends one event to every browser without remembering it: it is news, not state.
+func (e *Events) notify(name string, v any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.broadcast(encode(name, v))
 }
 
 // setMetrics remembers msg as the latest "metrics" event and sends it to every browser.

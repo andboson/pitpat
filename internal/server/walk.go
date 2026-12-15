@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -16,6 +17,9 @@ import (
 // maxBodyBytes caps the small JSON bodies the walk routes read.
 const maxBodyBytes = 4 << 10
 
+// placeTimeout is how long saving a walk waits for the name of its start.
+const placeTimeout = 5 * time.Second
+
 // clock tells the time to the walk lifecycle; tests replace it.
 var clock = time.Now
 
@@ -24,6 +28,7 @@ type walks struct {
 	start    start
 	events   *Events
 	prefetch walk.Prefetch
+	history  *walk.History
 
 	mu      sync.Mutex
 	current *walk.Session
@@ -81,8 +86,8 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 	k.current, k.life = sess, &walk.Lifecycle{}
 	k.mu.Unlock()
 
-	if old != nil {
-		old.Close()
+	if old != nil { // replaced while live: it still counts as a walk
+		k.closing.Go(func() { k.save(old) })
 	}
 
 	k.events.setWalk(walk.Waiting)
@@ -91,25 +96,31 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 }
 
 // speed feeds a treadmill reading to the live walk and ends it when the lifecycle says so.
-func (k *walks) speed(kmh float64) {
+func (k *walks) speed(kmh float64, elapsed time.Duration) {
 	k.mu.Lock()
-	life := k.life
+	life, sess := k.life, k.current
 	k.mu.Unlock()
 
 	if life == nil {
 		return
 	}
 
+	now := clock()
 	before := life.Phase()
-	if after := life.Speed(kmh, clock()); after == walk.Ended {
+	after := life.Speed(kmh, now)
+
+	if after != walk.Ended {
+		sess.Tick(now, kmh, elapsed)
+	}
+
+	if after == walk.Ended {
 		k.finish(life) // does not wait for the session to wind down: this runs on the events loop
 	} else if after != before {
 		k.events.setWalk(after)
 	}
 }
 
-// finish ends the walk life belongs to and tells the browsers; a replaced walk is left alone.
-// ponytail: nothing is saved yet; #11 adds the GPX write here.
+// finish ends the walk life belongs to, tells the browsers and saves it in the background; a replaced walk is left alone.
 func (k *walks) finish(life *walk.Lifecycle) {
 	k.mu.Lock()
 	sess := k.current
@@ -124,7 +135,72 @@ func (k *walks) finish(life *walk.Lifecycle) {
 	k.mu.Unlock()
 
 	k.events.setWalk(walk.Ended)
-	k.closing.Go(sess.Close)
+	k.closing.Go(func() { k.save(sess) })
+}
+
+// save writes the walk's GPX file and index entry, then closes the session. A walk that never moved is dropped. A
+// failure is logged and told to the browsers; the walk is over either way.
+func (k *walks) save(sess *walk.Session) {
+	defer sess.Close()
+
+	rec := sess.Record()
+	if rec.DistanceM <= 0 || len(rec.Points) == 0 {
+		return
+	}
+
+	// A slow or busy lookup leaves the place empty; the page shows the coordinates then.
+	ctx, cancel := context.WithTimeout(context.Background(), placeTimeout)
+	defer cancel()
+
+	place, err := k.start.geo.Reverse(ctx, rec.Points[0].Lat, rec.Points[0].Lon)
+	if err != nil {
+		slog.Warn("start place lookup failed, saving without it", "err", err)
+	}
+
+	if err := k.history.Add(walk.NewSummary(rec, place), rec.Points); err != nil {
+		slog.Error("couldn't save the walk", "err", err)
+		k.events.notify("walksave", "failed")
+	}
+}
+
+// list answers GET /api/walks: the saved walks, newest first.
+func (k *walks) list(w http.ResponseWriter, _ *http.Request) {
+	all, err := k.history.List()
+	if err != nil {
+		slog.Error("couldn't read the walk history", "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
+
+		return
+	}
+
+	if all == nil {
+		all = []walk.Summary{}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"walks": all})
+}
+
+// download answers GET /api/walks/{id}: the walk's GPX file.
+func (k *walks) download(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	data, err := k.history.GPX(id)
+	if errors.Is(err, walk.ErrNoWalk) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_walk"})
+
+		return
+	}
+
+	if err != nil {
+		slog.Error("couldn't read the walk", "id", id, "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
+
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/gpx+xml")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+id+`.gpx"`)
+	_, _ = w.Write(data)
 }
 
 // end answers POST /api/walk/end: end the live walk now.

@@ -1,0 +1,157 @@
+package walk
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/andboson/pitpat/internal/gpx"
+)
+
+// idLayout names a walk by its start, to the second, in local time; it has no characters a file name refuses.
+const idLayout = "20060102-150405"
+
+// ErrNoWalk is why GPX found no such saved walk.
+var ErrNoWalk = errors.New("no such walk")
+
+// Summary is one saved walk, as walks/index.json holds it.
+type Summary struct {
+	ID        string    `json:"id"` // the GPX file's name without .gpx
+	Start     time.Time `json:"start"`
+	Place     string    `json:"place"` // of the start; empty when the lookup failed
+	Lat       float64   `json:"lat"`   // of the start, for a page to show when Place is empty
+	Lon       float64   `json:"lon"`
+	DistanceM float64   `json:"distanceM"`
+	MovingS   float64   `json:"movingS"`
+	AvgKmh    float64   `json:"avgKmh"`
+}
+
+// NewSummary sums up r, which must have moved (DistanceM > 0) and have a track. Average speed is distance over
+// moving time, 0 when no time was counted.
+func NewSummary(r Record, place string) Summary {
+	s := Summary{
+		ID: r.Start.Format(idLayout), Start: r.Start, Place: place, Lat: r.Points[0].Lat, Lon: r.Points[0].Lon,
+		DistanceM: r.DistanceM, MovingS: r.Moved.Seconds(),
+	}
+
+	if s.MovingS > 0 {
+		s.AvgKmh = s.DistanceM / s.MovingS * 3.6
+	}
+
+	return s
+}
+
+// History is the saved walks in a directory: <id>.gpx files and index.json.
+type History struct {
+	dir string
+	mu  sync.Mutex // serializes read-modify-write of the index
+}
+
+// NewHistory returns the history kept in dir, which is created on the first save.
+func NewHistory(dir string) *History { return &History{dir: dir} }
+
+// List returns the saved walks, newest first. A missing index is an empty history.
+func (h *History) List() ([]Summary, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	all, err := h.load()
+	if err != nil {
+		return nil, err
+	}
+
+	slices.Reverse(all)
+
+	return all, nil
+}
+
+// Add writes the walk's GPX file and then appends its summary to the index, both atomically.
+func (h *History) Add(s Summary, pts []gpx.Point) error {
+	var buf bytes.Buffer
+	if err := gpx.Write(&buf, "pitpat walk "+s.Start.Format("2006-01-02 15:04"), pts); err != nil {
+		return fmt.Errorf("encode walk: %w", err)
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	all, err := h.load() // before writing anything: a broken index must not be replaced
+	if err != nil {
+		return err
+	}
+
+	if err := h.write(s.ID+".gpx", buf.Bytes()); err != nil {
+		return err
+	}
+
+	data, err := json.MarshalIndent(append(all, s), "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode walk index: %w", err)
+	}
+
+	return h.write("index.json", data)
+}
+
+// GPX returns the file of the saved walk id; an id the index doesn't hold (a path included) is ErrNoWalk.
+func (h *History) GPX(id string) ([]byte, error) {
+	all, err := h.List()
+	if err != nil {
+		return nil, err
+	}
+
+	if !slices.ContainsFunc(all, func(s Summary) bool { return s.ID == id }) {
+		return nil, ErrNoWalk
+	}
+
+	data, err := os.ReadFile(filepath.Join(h.dir, id+".gpx")) //nolint:gosec // G304: id is one the index holds, which Add built from a time.
+	if err != nil {
+		return nil, fmt.Errorf("read walk: %w", err)
+	}
+
+	return data, nil
+}
+
+func (h *History) load() ([]Summary, error) {
+	data, err := os.ReadFile(filepath.Join(h.dir, "index.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("read walk index: %w", err)
+	}
+
+	var all []Summary
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil, fmt.Errorf("parse walk index: %w", err)
+	}
+
+	return all, nil
+}
+
+// write replaces dir/name through a temp file and a rename, so a crash never leaves it half-written.
+func (h *History) write(name string, data []byte) error {
+	if err := os.MkdirAll(h.dir, 0o700); err != nil {
+		return fmt.Errorf("create walks dir: %w", err)
+	}
+
+	path := filepath.Join(h.dir, name)
+	tmp := path + ".tmp"
+
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("replace %s: %w", name, err)
+	}
+
+	return nil
+}
