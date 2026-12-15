@@ -12,8 +12,8 @@ import (
 	"unicode"
 )
 
-// DefaultBaseURL is Mapillary's Graph API.
-const DefaultBaseURL = "https://graph.mapillary.com"
+// defaultBaseURL is Mapillary's Graph API.
+const defaultBaseURL = "https://graph.mapillary.com"
 
 // ValidateToken's two failure kinds, so callers can tell a bad token from an outage.
 var (
@@ -29,7 +29,7 @@ type Client struct {
 
 // NewClient returns a client for the real Mapillary API.
 func NewClient() *Client {
-	return &Client{HTTP: &http.Client{Timeout: 10 * time.Second}, BaseURL: DefaultBaseURL}
+	return &Client{HTTP: &http.Client{Timeout: 10 * time.Second}, BaseURL: defaultBaseURL}
 }
 
 // ValidateToken makes one minimal authenticated request: a one-image search in a tiny box.

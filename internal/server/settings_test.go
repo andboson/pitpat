@@ -95,6 +95,7 @@ func Test_Settings_status(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.JSONEq(t, `{"mapillaryTokenSet":false}`, rec.Body.String())
+		require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 	})
 
 	t.Run("token reports true and never the value", func(t *testing.T) {
@@ -138,6 +139,7 @@ func Test_Settings_saveToken(t *testing.T) {
 
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.JSONEq(t, `{"error":"invalid_token"}`, rec.Body.String())
+		require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 		require.Empty(t, e.savedToken(t))
 		require.Empty(t, e.store.Get().MapillaryToken)
 	})
@@ -179,6 +181,16 @@ func Test_Settings_saveToken(t *testing.T) {
 		require.Zero(t, e.mlyCalls.Load())
 	})
 
+	t.Run("a body over the size limit is a bad request without calling Mapillary", func(t *testing.T) {
+		e := newSettingsEnv(t, "", http.StatusOK)
+
+		rec := e.do(t, http.MethodPut, `{"token":"`+strings.Repeat("a", maxTokenBody)+`"}`, nil)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.JSONEq(t, `{"error":"bad_request"}`, rec.Body.String())
+		require.Zero(t, e.mlyCalls.Load())
+	})
+
 	t.Run("a config that can't be written is a server error and keeps the old token", func(t *testing.T) {
 		e := newSettingsEnv(t, "old-token", http.StatusOK)
 		require.NoError(t, os.Mkdir(e.path+".tmp", 0o700)) // blocks Save's temp file
@@ -196,6 +208,15 @@ func Test_Settings_rejectsForeignRequests(t *testing.T) {
 		"https Origin on the same host": func(r *http.Request) { r.Header.Set("Origin", "https://127.0.0.1:8080") },
 		"Origin on another port": func(r *http.Request) {
 			r.Header.Set("Origin", "http://127.0.0.1:9999")
+		},
+		"null Origin": func(r *http.Request) { r.Header.Set("Origin", "null") },
+		"private IPv4 Host with port": func(r *http.Request) {
+			r.Host = "192.168.1.5:8080"
+			r.Header.Set("Origin", "http://192.168.1.5:8080")
+		},
+		"private IPv4 Host without port": func(r *http.Request) {
+			r.Host = "10.0.0.1"
+			r.Header.Set("Origin", "http://10.0.0.1")
 		},
 		"foreign Host (DNS rebinding)": func(r *http.Request) {
 			r.Host = "evil.example:8080"

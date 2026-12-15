@@ -56,6 +56,28 @@ func Test_Client_ValidateToken(t *testing.T) {
 		})
 	}
 
+	t.Run("only 2xx is success", func(t *testing.T) {
+		for code, want := range map[int]error{199: ErrUnreachable, 200: nil, 204: nil, 299: nil, 300: ErrUnreachable} {
+			c := &Client{HTTP: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: code, Body: http.NoBody}, nil
+			})}, BaseURL: "http://mapillary.test"}
+
+			err := c.ValidateToken(t.Context(), "tok")
+
+			if want == nil {
+				require.NoError(t, err, code)
+			} else {
+				require.ErrorIs(t, err, want, code)
+			}
+		}
+	})
+
+	t.Run("an unusable base URL is unreachable", func(t *testing.T) {
+		err := (&Client{HTTP: &http.Client{}, BaseURL: "http://bad\x7fhost"}).ValidateToken(t.Context(), "tok")
+
+		require.ErrorIs(t, err, ErrUnreachable)
+	})
+
 	t.Run("a cancelled request is unreachable", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -88,3 +110,7 @@ func Test_Client_ValidateToken(t *testing.T) {
 		require.NotContains(t, err.Error(), "secret-token")
 	})
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
