@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"io"
@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Test_newHandler_servesEmbeddedIndex(t *testing.T) {
-	srv := httptest.NewServer(newHandler())
+func Test_Handler_servesEmbeddedIndex(t *testing.T) {
+	srv := httptest.NewServer(Handler())
 	t.Cleanup(srv.Close)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/", nil)

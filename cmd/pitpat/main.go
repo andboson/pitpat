@@ -13,6 +13,10 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/andboson/pitpat/internal/browser"
+	"github.com/andboson/pitpat/internal/config"
+	"github.com/andboson/pitpat/internal/server"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -31,13 +35,13 @@ func run() error {
 
 	flag.Parse()
 
-	path, err := configPath()
+	path, err := config.Path()
 	if err != nil {
-		return err
+		return fmt.Errorf("load settings: %w", err)
 	}
 
-	if _, err := loadConfig(path); err != nil {
-		return err
+	if _, err := config.Load(path); err != nil {
+		return fmt.Errorf("load settings: %w", err)
 	}
 
 	slog.Info("config loaded", "path", path)
@@ -50,10 +54,10 @@ func run() error {
 		return fmt.Errorf("listen: %w", err)
 	}
 
-	link := browserURL(ln.Addr())
+	link := browser.URL(ln.Addr())
 	slog.Info("serving", "url", link, "version", version)
 
-	srv := &http.Server{Handler: newHandler(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: server.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	shutdownDone := make(chan error, 1)
 
 	go func() {
@@ -68,7 +72,7 @@ func run() error {
 
 	if !*noBrowser {
 		// WithoutCancel: the launcher may outlive a shutdown.
-		if err := openBrowser(context.WithoutCancel(ctx), link); err != nil {
+		if err := browser.Open(context.WithoutCancel(ctx), link); err != nil {
 			slog.Warn("couldn't open the browser, open the URL yourself", "url", link, "err", err)
 		}
 	}

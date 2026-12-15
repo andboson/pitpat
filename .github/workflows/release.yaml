@@ -37,7 +37,7 @@ jobs:
           OUT: pitpat-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/$OUT" .
+          go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/$OUT" ./cmd/pitpat
       - uses: actions/upload-artifact@v4
         with:
           name: pitpat-${{ matrix.goos }}-${{ matrix.goarch }}

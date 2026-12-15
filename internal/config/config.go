@@ -1,4 +1,5 @@
-package main
+// Package config loads and saves the app's settings file.
+package config
 
 import (
 	"encoding/json"
@@ -9,22 +10,26 @@ import (
 	"path/filepath"
 )
 
+// Units values for Config.Units.
 const (
-	unitsMetric   = "metric"
-	unitsImperial = "imperial"
+	UnitsMetric   = "metric"
+	UnitsImperial = "imperial"
 )
 
-type config struct {
+// Config is the content of config.json.
+type Config struct {
 	MapillaryToken string `json:"mapillary_token"`
 	Units          string `json:"units"`
 	CacheMaxMB     int    `json:"cache_max_mb"`
 }
 
-func defaultConfig() config {
-	return config{Units: unitsMetric, CacheMaxMB: 2048}
+// Default is the config written on first run.
+func Default() Config {
+	return Config{Units: UnitsMetric, CacheMaxMB: 2048}
 }
 
-func configPath() (string, error) {
+// Path is config.json in the OS user config dir.
+func Path() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("find user config dir: %w", err)
@@ -33,31 +38,32 @@ func configPath() (string, error) {
 	return filepath.Join(dir, "pitpat", "config.json"), nil
 }
 
-// loadConfig reads path, writing defaults there first if it doesn't exist.
-func loadConfig(path string) (config, error) {
+// Load reads path, writing defaults there first if it doesn't exist.
+func Load(path string) (Config, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // G304: path is the app's own config file.
 	if errors.Is(err, fs.ErrNotExist) {
-		cfg := defaultConfig()
-		if err := cfg.save(path); err != nil {
-			return config{}, err
+		cfg := Default()
+		if err := cfg.Save(path); err != nil {
+			return Config{}, err
 		}
 
 		return cfg, nil
 	}
 
 	if err != nil {
-		return config{}, fmt.Errorf("read config: %w", err)
+		return Config{}, fmt.Errorf("read config: %w", err)
 	}
 
-	cfg := defaultConfig()
+	cfg := Default()
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return config{}, fmt.Errorf("parse config %s: %w", path, err)
+		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
 	}
 
 	return cfg, nil
 }
 
-func (c config) save(path string) error {
+// Save writes c to path, creating its directory.
+func (c Config) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create config dir: %w", err)
 	}
