@@ -56,7 +56,10 @@ func run() error {
 	var wg sync.WaitGroup
 
 	wg.Go(func() { tm.Run(ctx) })
-	wg.Go(func() { logTreadmill(ctx, tm) })
+
+	events := server.NewEvents()
+
+	wg.Go(func() { events.Run(ctx, tm.Frames(), tm.States()) })
 
 	// Wait for Run so it closes the Bluetooth link before the process exits.
 	defer func() {
@@ -72,7 +75,7 @@ func run() error {
 	link := browser.URL(ln.Addr())
 	slog.Info("serving", "url", link, "version", version)
 
-	srv := &http.Server{Handler: server.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: server.Handler(events), ReadHeaderTimeout: 5 * time.Second}
 	shutdownDone := make(chan error, 1)
 
 	go func() {
@@ -101,21 +104,4 @@ func run() error {
 	}
 
 	return nil
-}
-
-// logTreadmill logs each state change and frame until ctx ends.
-func logTreadmill(ctx context.Context, tm *treadmill.Client) {
-	state := treadmill.Disconnected
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case state = <-tm.States():
-			slog.Info("treadmill", "state", state)
-		case f := <-tm.Frames():
-			slog.Info("treadmill frame", "state", state, "speed_kmh", f.SpeedKmh,
-				"distance_m", f.DistanceM, "elapsed", f.Elapsed)
-		}
-	}
 }

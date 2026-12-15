@@ -7,12 +7,58 @@
   <style>
     body { margin: 0; min-height: 100vh; display: grid; place-items: center;
            font-family: system-ui, sans-serif; background: #111; color: #eee; }
+    #banner { position: fixed; top: 0; left: 0; right: 0; padding: .75rem; text-align: center;
+              background: #b45309; color: #fff; }
+    #banner[hidden] { display: none; }
+    #metrics { display: flex; gap: 3rem; text-align: center; transition: opacity .3s; }
+    #metrics.stale { opacity: .35; }
+    #metrics span { display: block; font-size: 3rem; font-variant-numeric: tabular-nums; }
+    #metrics small { color: #aaa; }
   </style>
 </head>
 <body>
+  <div id="banner" role="status" hidden></div>
   <main>
     <h1>pitpat</h1>
-    <p>Treadmill virtual walk. Nothing to see yet.</p>
+    <div id="metrics" class="stale">
+      <div><span id="speed">0.0</span><small>km/h</small></div>
+      <div><span id="distance">0.00</span><small>km</small></div>
+      <div><span id="elapsed">0:00</span><small>time</small></div>
+    </div>
   </main>
+  <script>
+    const banners = {
+      scanning: 'Looking for treadmill…',
+      disconnected: "Treadmill unreachable, check Bluetooth and that it's on",
+    };
+    const banner = document.getElementById('banner');
+    const metrics = document.getElementById('metrics');
+    const pad = (n) => String(n).padStart(2, '0');
+    const events = new EventSource('/api/events');
+
+    events.addEventListener('state', (e) => {
+      const state = JSON.parse(e.data);
+      banner.textContent = banners[state] ?? '';
+      banner.hidden = !(state in banners);
+      metrics.classList.toggle('stale', state !== 'connected');
+    });
+
+    // EventSource retries by itself; the first state event of the new stream clears this.
+    events.onerror = () => {
+      banner.textContent = 'Lost contact with pitpat';
+      banner.hidden = false;
+      metrics.classList.add('stale');
+    };
+
+    events.addEventListener('metrics', (e) => {
+      const m = JSON.parse(e.data);
+      const s = Math.floor(m.elapsedMs / 1000);
+      document.getElementById('speed').textContent = m.speedKmh.toFixed(1);
+      document.getElementById('distance').textContent = (m.distanceM / 1000).toFixed(2);
+      document.getElementById('elapsed').textContent =
+        s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`
+                  : `${Math.floor(s / 60)}:${pad(s % 60)}`;
+    });
+  </script>
 </body>
 </html>
