@@ -188,3 +188,61 @@ func Test_Session_fromPastTheEnd(t *testing.T) {
 	require.Equal(t, 9, v.From, "clamped to the path length")
 	require.Empty(t, v.Steps)
 }
+
+func Test_Session_viewClampsNegativeFrom(t *testing.T) {
+	r := newRig(t, false)
+
+	v := r.view(t, -1)
+	require.Equal(t, 0, v.From)
+	require.Equal(t, "A0", v.Steps[0].ID)
+}
+
+// atJunction is a rig whose junction image sits at a whole 40 m, so the walker can stand exactly on it (the road's
+// own distances are floats, a hair over 40).
+func atJunction(t *testing.T) *rig {
+	t.Helper()
+
+	r := newRig(t, true)
+	v := r.view(t, 0)
+	require.NotNil(t, v.Junction)
+	require.Equal(t, 2, v.Junction.Index)
+
+	r.s.p.Images[2].CumM = 40
+
+	return r
+}
+
+func Test_Session_junctionBoundary(t *testing.T) {
+	t.Run("standing exactly on it is too late to choose", func(t *testing.T) {
+		r := atJunction(t)
+		r.counter += 40
+
+		require.ErrorIs(t, r.s.Choose(2, "seqB"), ErrTooLate)
+	})
+
+	t.Run("one meter short, the choice still counts", func(t *testing.T) {
+		r := atJunction(t)
+		r.counter += 39
+
+		require.NoError(t, r.s.Choose(2, "seqB"))
+	})
+
+	t.Run("standing exactly on it, the walker has reached it", func(t *testing.T) {
+		r := atJunction(t)
+		r.counter += 40
+
+		v := r.view(t, 0)
+		require.Nil(t, v.Junction)
+		require.Contains(t, ids(v), "A3")
+	})
+}
+
+func Test_Session_pickSurvivesFailedExtend(t *testing.T) {
+	r := atJunction(t)
+	r.s.choices[2] = "seqZ" // Next rejects it, standing in for any failure of Next
+	r.counter += 45
+
+	_, err := r.s.View(t.Context(), 0)
+	require.ErrorIs(t, err, mapillary.ErrNoBranch)
+	require.Equal(t, "seqZ", r.s.choices[2], "the pick is kept for the retry")
+}

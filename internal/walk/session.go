@@ -196,13 +196,13 @@ func (s *Session) extend(ctx context.Context, walked float64) error {
 			return nil
 		}
 
-		delete(s.choices, last)
-
 		if _, err := s.w.Next(ctx, s.p, pick); errors.Is(err, mapillary.ErrEndOfPath) {
 			s.end = true
 		} else if err != nil {
-			return fmt.Errorf("extend path: %w", err)
+			return fmt.Errorf("extend path: %w", err) // the pick stays for the retry
 		}
+
+		delete(s.choices, last)
 	}
 
 	return nil
