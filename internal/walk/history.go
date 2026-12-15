@@ -72,7 +72,7 @@ func (h *History) List() ([]Summary, error) {
 	return all, nil
 }
 
-// Add writes the walk's GPX file and then appends its summary to the index, both atomically.
+// Add writes the walk's GPX file (under a unique id, suffixed when s.ID is taken) and then appends its summary to the index, both atomically.
 func (h *History) Add(s Summary, pts []gpx.Point) error {
 	var buf bytes.Buffer
 	if err := gpx.Write(&buf, "pitpat walk "+s.Start.Format("2006-01-02 15:04"), pts); err != nil {
@@ -85,6 +85,11 @@ func (h *History) Add(s Summary, pts []gpx.Point) error {
 	all, err := h.load() // before writing anything: a broken index must not be replaced
 	if err != nil {
 		return err
+	}
+
+	base := s.ID // same-second starts get -2, -3, ...
+	for n := 2; slices.ContainsFunc(all, func(o Summary) bool { return o.ID == s.ID }); n++ {
+		s.ID = fmt.Sprintf("%s-%d", base, n)
 	}
 
 	if err := h.write(s.ID+".gpx", buf.Bytes()); err != nil {

@@ -1,6 +1,7 @@
 package walk
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,6 +46,17 @@ func Test_History(t *testing.T) {
 		require.Contains(t, string(data), "<trkpt")
 	})
 
+	t.Run("walks starting in the same second get distinct ids", func(t *testing.T) {
+		h := NewHistory(t.TempDir())
+		require.NoError(t, h.Add(summary(t0), pts))
+		require.NoError(t, h.Add(summary(t0), pts))
+
+		all, err := h.List()
+		require.NoError(t, err)
+		require.Equal(t, []string{summary(t0).ID + "-2", summary(t0).ID}, []string{all[0].ID, all[1].ID})
+		require.FileExists(t, filepath.Join(h.dir, all[0].ID+".gpx"))
+	})
+
 	t.Run("an id that is not a saved walk is refused", func(t *testing.T) {
 		dir := t.TempDir()
 		h := NewHistory(dir)
@@ -67,4 +79,13 @@ func Test_History(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "{", string(data))
 	})
+}
+
+func Test_NewSummary_noMovingTime(t *testing.T) {
+	t0 := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	s := NewSummary(Record{Start: t0, DistanceM: 50, Points: []gpx.Point{{Lat: 1, Lon: 2, Time: t0}}}, "")
+
+	require.InDelta(t, 0, s.AvgKmh, 0)
+	_, err := json.MarshalIndent(s, "", "  ")
+	require.NoError(t, err)
 }

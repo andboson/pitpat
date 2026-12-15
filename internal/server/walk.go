@@ -109,13 +109,15 @@ func (k *walks) speed(kmh float64, elapsed time.Duration) {
 	before := life.Phase()
 	after := life.Speed(kmh, now)
 
-	if after != walk.Ended {
-		sess.Tick(now, kmh, elapsed)
-	}
-
 	if after == walk.Ended {
 		k.finish(life) // does not wait for the session to wind down: this runs on the events loop
-	} else if after != before {
+
+		return
+	}
+
+	sess.Tick(now, kmh, elapsed)
+
+	if after != before {
 		k.events.setWalk(after)
 	}
 }
