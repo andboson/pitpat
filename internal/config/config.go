@@ -59,6 +59,10 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
 	}
 
+	if cfg.Units != UnitsMetric && cfg.Units != UnitsImperial {
+		cfg.Units = Default().Units
+	}
+
 	return cfg, nil
 }
 

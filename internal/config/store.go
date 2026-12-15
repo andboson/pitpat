@@ -1,6 +1,10 @@
 package config
 
-import "sync"
+import (
+	"errors"
+	"fmt"
+	"sync"
+)
 
 // Store is the running app's config: safe to read while a request replaces the token.
 type Store struct {
@@ -29,6 +33,30 @@ func (s *Store) SetToken(token string) error {
 
 	next := s.cfg
 	next.MapillaryToken = token
+
+	if err := next.Save(s.path); err != nil {
+		return err
+	}
+
+	s.cfg = next
+
+	return nil
+}
+
+// ErrUnknownUnits is why SetUnits refused a value.
+var ErrUnknownUnits = errors.New("unknown units")
+
+// SetUnits saves the units choice (UnitsMetric or UnitsImperial) like SetToken; anything else is refused.
+func (s *Store) SetUnits(units string) error {
+	if units != UnitsMetric && units != UnitsImperial {
+		return fmt.Errorf("%w: %q", ErrUnknownUnits, units)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	next := s.cfg
+	next.Units = units
 
 	if err := next.Save(s.path); err != nil {
 		return err

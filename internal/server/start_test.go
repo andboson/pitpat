@@ -157,6 +157,55 @@ func Test_Places(t *testing.T) {
 	})
 }
 
+func Test_Place(t *testing.T) {
+	t.Run("returns the name and identifies the app to Nominatim", func(t *testing.T) {
+		var ua, lat, lon string
+
+		e := newStartEnv(t, "", func(w http.ResponseWriter, r *http.Request) {
+			ua, lat, lon = r.Header.Get("User-Agent"), r.URL.Query().Get("lat"), r.URL.Query().Get("lon")
+
+			_, _ = w.Write([]byte(`{"display_name":"Rua Augusta, Lisbon"}`))
+		}, unused(t))
+
+		rec := e.get(t, "/api/place?lat=38.7&lon=-9.1", nil)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.JSONEq(t, `{"name":"Rua Augusta, Lisbon"}`, rec.Body.String())
+		require.Equal(t, []string{"pitpat/test", "38.7", "-9.1"}, []string{ua, lat, lon})
+	})
+
+	t.Run("a bad position never reaches Nominatim", func(t *testing.T) {
+		e := newStartEnv(t, "", unused(t), unused(t))
+
+		for _, q := range []string{"", "lat=1", "lat=x&lon=1", "lat=91&lon=1", "lat=1&lon=181"} {
+			require.Equal(t, http.StatusBadRequest, e.get(t, "/api/place?"+q, nil).Code, q)
+		}
+	})
+
+	t.Run("a lookup that would queue too long is a 429", func(t *testing.T) {
+		e := newStartEnv(t, "", status(http.StatusOK), unused(t))
+
+		gone, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		for range 4 {
+			_, _ = e.geo.Reverse(gone, 1, 1)
+		}
+
+		rec := e.get(t, "/api/place?lat=1&lon=1", nil)
+
+		require.Equal(t, http.StatusTooManyRequests, rec.Code)
+		require.Equal(t, "3", rec.Header().Get("Retry-After"))
+		require.JSONEq(t, `{"error":"busy"}`, rec.Body.String())
+	})
+
+	t.Run("unreachable Nominatim is a 502", func(t *testing.T) {
+		e := newStartEnv(t, "", status(http.StatusServiceUnavailable), unused(t))
+
+		require.Equal(t, http.StatusBadGateway, e.get(t, "/api/place?lat=1&lon=1", nil).Code)
+	})
+}
+
 func Test_Tiles(t *testing.T) {
 	t.Run("proxies the tile with the token added server-side", func(t *testing.T) {
 		var gotPath, gotToken string
@@ -296,7 +345,7 @@ func Test_NearestImage(t *testing.T) {
 }
 
 func Test_StartRoutes_rejectForeignRequests(t *testing.T) {
-	routes := []string{"/api/places?q=x", "/api/tiles/6/1/1", "/api/images/nearest?lat=1&lon=1"}
+	routes := []string{"/api/places?q=x", "/api/place?lat=1&lon=1", "/api/tiles/6/1/1", "/api/images/nearest?lat=1&lon=1"}
 	foreign := map[string]func(*http.Request){
 		"foreign Origin": func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
 		"foreign Host (DNS rebinding)": func(r *http.Request) {
@@ -322,7 +371,7 @@ func Test_StartRoutes_rejectForeignRequests(t *testing.T) {
 }
 
 func Test_Routes_abandonedRequestIsQuiet(t *testing.T) {
-	for _, route := range []string{"/api/places?q=x", "/api/tiles/6/1/1", "/api/images/nearest?lat=1&lon=1"} {
+	for _, route := range []string{"/api/places?q=x", "/api/place?lat=1&lon=1", "/api/tiles/6/1/1", "/api/images/nearest?lat=1&lon=1"} {
 		t.Run(strings.SplitN(route, "?", 2)[0], func(t *testing.T) {
 			logs := captureLogs(t)
 			e := newStartEnv(t, secretToken, status(http.StatusOK), status(http.StatusOK))

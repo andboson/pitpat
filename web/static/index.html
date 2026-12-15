@@ -40,6 +40,15 @@
     #player-turns button { padding: .6rem 1.2rem; font: inherit; font-size: 1.1rem; border: 2px solid #fff; border-radius: .5rem; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; }
     #player-turns .default, #player-turns .picked { border-color: #05cb63; }
     #player-turns .picked { background: #05cb63; color: #000; }
+    #hud { position: absolute; top: .75rem; left: .75rem; width: 15rem; display: grid; gap: .4rem; }
+    #hud-stats { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem .75rem; margin: 0; padding: .5rem .75rem; border-radius: .5rem; background: rgba(0,0,0,.65); }
+    #hud-stats div { display: grid; }
+    #hud-stats dt { font-size: .7rem; text-transform: uppercase; opacity: .7; }
+    #hud-stats dd { margin: 0; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+    #hud-units { justify-self: start; padding: .25rem .75rem; font: inherit; cursor: pointer; }
+    #hud-place { margin: 0; padding: .3rem .6rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .85rem; }
+    #hud-place:empty { display: none; }
+    #minimap { width: 15rem; height: 11rem; border-radius: .5rem; overflow: hidden; }
     #player-credit { position: absolute; right: .5rem; bottom: .5rem; padding: .2rem .5rem; border-radius: .25rem; background: rgba(0,0,0,.6); font-size: .8rem; }
     #settings-note { position: fixed; bottom: 4rem; z-index: 10; left: 0; right: 0; text-align: center; color: #fcd34d; }
   </style>
@@ -81,6 +90,17 @@
     <img class="photo" alt="" aria-hidden="true">
     <p id="player-status" role="status" hidden></p>
     <div id="player-turns" role="group" aria-label="Which way?" hidden></div>
+    <div id="hud">
+      <dl id="hud-stats">
+        <div><dt>Speed</dt><dd id="m-speed">--</dd></div>
+        <div><dt>Pace</dt><dd id="m-pace">--</dd></div>
+        <div><dt>Distance</dt><dd id="m-dist">--</dd></div>
+        <div><dt>Time</dt><dd id="m-time">--</dd></div>
+      </dl>
+      <button type="button" id="hud-units" aria-label="Switch units"></button>
+      <p id="hud-place" role="status"></p>
+      <div id="minimap"></div>
+    </div>
     <p id="player-credit">Street imagery ©
       <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors,
       <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>

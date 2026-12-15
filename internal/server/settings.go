@@ -14,16 +14,17 @@ import (
 	"github.com/andboson/pitpat/internal/mapillary"
 )
 
-const maxTokenBody = 4 << 10
+const maxBody = 4 << 10
 
 type settings struct {
 	store *config.Store
 	mly   *mapillary.Client
 }
 
-// status answers GET /api/settings: whether a token is set, never its value.
+// status answers GET /api/settings: whether a token is set, never its value, and the units.
 func (s settings) status(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]bool{"mapillaryTokenSet": s.store.Get().MapillaryToken != ""})
+	cfg := s.store.Get()
+	writeJSON(w, http.StatusOK, map[string]any{"mapillaryTokenSet": cfg.MapillaryToken != "", "units": cfg.Units})
 }
 
 // saveToken answers PUT /api/settings/token: it validates the token with Mapillary, then saves it.
@@ -32,7 +33,7 @@ func (s settings) saveToken(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 	}
 
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTokenBody)).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return
@@ -60,6 +61,33 @@ func (s settings) saveToken(w http.ResponseWriter, r *http.Request) {
 
 	if err := s.store.SetToken(token); err != nil {
 		slog.Error("couldn't save the mapillary token", "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "save_failed"})
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// saveUnits answers PUT /api/settings/units: it saves "metric" or "imperial".
+func (s settings) saveUnits(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Units string `json:"units"`
+	}
+
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	}
+
+	switch err := s.store.SetUnits(body.Units); {
+	case errors.Is(err, config.ErrUnknownUnits):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	case err != nil:
+		slog.Error("couldn't save the units", "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "save_failed"})
 
 		return

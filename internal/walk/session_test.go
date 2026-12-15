@@ -86,6 +86,14 @@ func Test_Session_extendsAndPrefetches(t *testing.T) {
 	require.Equal(t, [][]string{{"A8", "A9", "A10", "A11", "A12"}}, r.prefetch[1:])
 }
 
+func Test_Session_stepCoordinates(t *testing.T) {
+	r := newRig(t, false)
+
+	got := r.view(t, 0).Steps[1]
+	require.InDelta(t, 51.5+20/mapillarytest.MetersPerDeg, got.Lat, 1e-9) // road runs north: lat grows, lon stays
+	require.InDelta(t, 0, got.Lon, 1e-9)
+}
+
 func Test_Session_junction(t *testing.T) {
 	t.Run("is reported with its options and holds the path while the walker is short of it", func(t *testing.T) {
 		r := newRig(t, true)

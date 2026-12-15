@@ -24,7 +24,7 @@ const (
 	maxBody    = 1 << 20
 )
 
-// Failures of Search.
+// Failures of Search and Reverse.
 var (
 	ErrBusy        = errors.New("too many searches, try again in a moment")
 	ErrUnreachable = errors.New("couldn't reach nominatim")
@@ -57,30 +57,6 @@ func NewClient(userAgent string) *Client {
 // Search returns places matching q, best first, or none. It waits its turn under the one-request-per-second limit
 // and returns ErrBusy instead when the wait would pass maxWait.
 func (c *Client) Search(ctx context.Context, q string) ([]Place, error) {
-	if err := c.wait(ctx); err != nil {
-		return nil, err
-	}
-
-	u := fmt.Sprintf("%s/search?format=jsonv2&limit=%d&q=%s", c.BaseURL, maxResults, url.QueryEscape(q))
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, fmt.Errorf("%w: build request: %w", ErrUnreachable, err)
-	}
-
-	req.Header.Set("User-Agent", c.UserAgent)
-
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
-	}
-
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: status %d", ErrUnreachable, resp.StatusCode)
-	}
-
 	var raw []struct {
 		Name string   `json:"display_name"`
 		Lat  string   `json:"lat"`
@@ -88,8 +64,8 @@ func (c *Client) Search(ctx context.Context, q string) ([]Place, error) {
 		BBox []string `json:"boundingbox"`
 	}
 
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&raw); err != nil {
-		return nil, fmt.Errorf("%w: decode: %w", ErrUnreachable, err)
+	if err := c.get(ctx, fmt.Sprintf("/search?format=jsonv2&limit=%d&q=%s", maxResults, url.QueryEscape(q)), &raw); err != nil {
+		return nil, err
 	}
 
 	places := make([]Place, 0, len(raw))
@@ -101,6 +77,53 @@ func (c *Client) Search(ctx context.Context, q string) ([]Place, error) {
 	}
 
 	return places, nil
+}
+
+// Reverse returns the name of the place at lat, lon, or "" when Nominatim knows none there. It shares Search's
+// spacing, so it returns ErrBusy the same way.
+func (c *Client) Reverse(ctx context.Context, lat, lon float64) (string, error) {
+	var raw struct {
+		Name string `json:"display_name"`
+	}
+
+	q := fmt.Sprintf("/reverse?format=jsonv2&zoom=16&lat=%s&lon=%s",
+		strconv.FormatFloat(lat, 'f', -1, 64), strconv.FormatFloat(lon, 'f', -1, 64))
+	if err := c.get(ctx, q, &raw); err != nil {
+		return "", err
+	}
+
+	return raw.Name, nil
+}
+
+// get waits its turn, then decodes the JSON answer to pathQuery into out.
+func (c *Client) get(ctx context.Context, pathQuery string, out any) error {
+	if err := c.wait(ctx); err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+pathQuery, nil)
+	if err != nil {
+		return fmt.Errorf("%w: build request: %w", ErrUnreachable, err)
+	}
+
+	req.Header.Set("User-Agent", c.UserAgent)
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%w: status %d", ErrUnreachable, resp.StatusCode)
+	}
+
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out); err != nil {
+		return fmt.Errorf("%w: decode: %w", ErrUnreachable, err)
+	}
+
+	return nil
 }
 
 // wait reserves the next free slot, at least minInterval after the previous one, and sleeps until it.

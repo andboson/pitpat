@@ -44,3 +44,18 @@ func Test_Store_SetToken(t *testing.T) {
 		wg.Wait()
 	})
 }
+
+func Test_Store_SetUnits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	s := NewStore(path, Config{MapillaryToken: "tok", Units: UnitsMetric})
+
+	require.NoError(t, s.SetUnits(UnitsImperial))
+	require.Equal(t, UnitsImperial, s.Get().Units)
+
+	onDisk, err := Load(path)
+	require.NoError(t, err)
+	require.Equal(t, Config{MapillaryToken: "tok", Units: UnitsImperial}, onDisk)
+
+	require.ErrorIs(t, s.SetUnits("furlongs"), ErrUnknownUnits)
+	require.Equal(t, UnitsImperial, s.Get().Units)
+}

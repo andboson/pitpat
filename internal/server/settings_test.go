@@ -83,6 +83,24 @@ func (e settingsEnv) do(t *testing.T, method, body string, mutate func(*http.Req
 	return rec
 }
 
+// putUnits sends PUT /api/settings/units with body.
+func (e settingsEnv) putUnits(t *testing.T, body string, mutate func(*http.Request)) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/settings/units", strings.NewReader(body))
+	req.Host = localHost
+	req.Header.Set("Origin", localOrigin)
+
+	if mutate != nil {
+		mutate(req)
+	}
+
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+
+	return rec
+}
+
 func (e settingsEnv) savedToken(t *testing.T) string {
 	t.Helper()
 
@@ -97,14 +115,14 @@ func Test_Settings_status(t *testing.T) {
 		rec := newSettingsEnv(t, "", http.StatusOK).do(t, http.MethodGet, "", nil)
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		require.JSONEq(t, `{"mapillaryTokenSet":false}`, rec.Body.String())
+		require.JSONEq(t, `{"mapillaryTokenSet":false,"units":"metric"}`, rec.Body.String())
 		require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 	})
 
 	t.Run("token reports true and never the value", func(t *testing.T) {
 		rec := newSettingsEnv(t, "stored-secret", http.StatusOK).do(t, http.MethodGet, "", nil)
 
-		require.JSONEq(t, `{"mapillaryTokenSet":true}`, rec.Body.String())
+		require.JSONEq(t, `{"mapillaryTokenSet":true,"units":"metric"}`, rec.Body.String())
 		require.NotContains(t, rec.Body.String(), "stored-secret")
 	})
 }
@@ -125,7 +143,7 @@ func Test_Settings_saveToken(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, rec.Code)
 		require.Equal(t, "new-token", e.savedToken(t))
 		require.Equal(t, "new-token", e.store.Get().MapillaryToken)
-		require.JSONEq(t, `{"mapillaryTokenSet":true}`,
+		require.JSONEq(t, `{"mapillaryTokenSet":true,"units":"metric"}`,
 			e.do(t, http.MethodGet, "", nil).Body.String())
 
 		if runtime.GOOS != "windows" {
@@ -187,7 +205,7 @@ func Test_Settings_saveToken(t *testing.T) {
 	t.Run("a body over the size limit is a bad request without calling Mapillary", func(t *testing.T) {
 		e := newSettingsEnv(t, "", http.StatusOK)
 
-		rec := e.do(t, http.MethodPut, `{"token":"`+strings.Repeat("a", maxTokenBody)+`"}`, nil)
+		rec := e.do(t, http.MethodPut, `{"token":"`+strings.Repeat("a", maxBody)+`"}`, nil)
 
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.JSONEq(t, `{"error":"bad_request"}`, rec.Body.String())
@@ -280,4 +298,54 @@ func Test_Settings_neverLogsTheToken(t *testing.T) {
 
 	require.NotEmpty(t, logs.String(), "the failed save should be logged")
 	require.NotContains(t, logs.String(), "super-secret-token")
+}
+
+func Test_Settings_saveUnits(t *testing.T) {
+	t.Run("saves through the store and a reloaded config returns it", func(t *testing.T) {
+		e := newSettingsEnv(t, "tok", http.StatusOK)
+
+		rec := e.putUnits(t, `{"units":"imperial"}`, nil)
+
+		require.Equal(t, http.StatusNoContent, rec.Code)
+
+		cfg, err := config.Load(e.path)
+		require.NoError(t, err)
+		require.Equal(t, config.UnitsImperial, cfg.Units)
+		require.Equal(t, "tok", cfg.MapillaryToken)
+		require.JSONEq(t, `{"mapillaryTokenSet":true,"units":"imperial"}`, e.do(t, http.MethodGet, "", nil).Body.String())
+	})
+
+	t.Run("invalid or malformed input is a bad request and saves nothing", func(t *testing.T) {
+		e := newSettingsEnv(t, "", http.StatusOK)
+
+		for _, body := range []string{`{"units":"furlongs"}`, `{"units":""}`, `{}`, `nope`} {
+			rec := e.putUnits(t, body, nil)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, body)
+		}
+
+		cfg, err := config.Load(e.path)
+		require.NoError(t, err)
+		require.Equal(t, config.UnitsMetric, cfg.Units)
+	})
+
+	t.Run("foreign requests are rejected", func(t *testing.T) {
+		e := newSettingsEnv(t, "", http.StatusOK)
+
+		rec := e.putUnits(t, `{"units":"imperial"}`,
+			func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") })
+
+		require.Equal(t, http.StatusForbidden, rec.Code)
+		require.Equal(t, config.UnitsMetric, e.store.Get().Units)
+	})
+
+	t.Run("a config that can't be written is a server error", func(t *testing.T) {
+		e := newSettingsEnv(t, "", http.StatusOK)
+		require.NoError(t, os.Mkdir(e.path+".tmp", 0o700))
+
+		rec := e.putUnits(t, `{"units":"imperial"}`, nil)
+
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.Equal(t, config.UnitsMetric, e.store.Get().Units)
+	})
 }

@@ -51,6 +51,15 @@ func Test_Load_fillsMissingFieldsWithDefaults(t *testing.T) {
 	require.Equal(t, Default().CacheMaxMB, got.CacheMaxMB)
 }
 
+func Test_Load_unknownUnitsFallBackToDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"units":"furlongs"}`), 0o600))
+
+	got, err := Load(path)
+	require.NoError(t, err)
+	require.Equal(t, Default().Units, got.Units)
+}
+
 func Test_Load_rejectsBrokenJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	require.NoError(t, os.WriteFile(path, []byte(`{`), 0o600))
