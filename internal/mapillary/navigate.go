@@ -216,7 +216,7 @@ func (w *Walker) Extend(ctx context.Context, p *Path, lengthM float64) error {
 // Next appends and returns the next image. It stays on the current sequence unless a branch is clearly closer to
 // the direction of travel (previous image to current image); branch, when set, is the sequence id to take instead.
 // At a dead end it turns around: the following calls retrace the path to the last junction that still has an
-// unvisited way on and take it. With none left it returns ErrEndOfPath and leaves the path as it was.
+// unvisited way on and take it; while retrace steps are pending, branch is ignored. With none left it returns ErrEndOfPath and leaves the path as it was.
 func (w *Walker) Next(ctx context.Context, p *Path, branch string) (PathImage, error) {
 	if len(p.pending) > 0 {
 		next := p.pending[0]

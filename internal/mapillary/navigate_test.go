@@ -2,6 +2,7 @@ package mapillary
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,14 +26,18 @@ func newNetworkClient(t *testing.T) *Client {
 	var all struct{ Data []apiImage }
 	require.NoError(t, json.Unmarshal(raw, &all))
 
-	return newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+	return newTestClient(t, networkHandler(all.Data))
+}
+
+func networkHandler(all []apiImage) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "OAuth "+testToken || r.URL.Query().Has("access_token") {
 			w.WriteHeader(http.StatusForbidden)
 
 			return
 		}
 
-		out := serveNetwork(all.Data, r)
+		out := serveNetwork(all, r)
 		if out == nil {
 			w.WriteHeader(http.StatusNotFound)
 
@@ -40,7 +45,7 @@ func newNetworkClient(t *testing.T) *Client {
 		}
 
 		_ = json.NewEncoder(w).Encode(out)
-	})
+	}
 }
 
 func serveNetwork(all []apiImage, r *http.Request) any {
@@ -198,13 +203,11 @@ func Test_Walker(t *testing.T) {
 		walk{t, w, p}.to(3, "") // back at A4
 		walk{t, w, p}.to(1, "seqB")
 		walk{t, w, p}.to(7, "") // B1..: to B8
-		_, _ = w.Next(ctx, p, "")
 
+		// every step visits a new image or retraces a finite path, so this ends; the test timeout catches a loop
 		var err error
-		for range 40 {
-			if _, err = w.Next(ctx, p, ""); err != nil {
-				break
-			}
+		for err == nil {
+			_, err = w.Next(ctx, p, "")
 		}
 
 		require.ErrorIs(t, err, ErrEndOfPath)
@@ -242,5 +245,69 @@ func Test_Walker(t *testing.T) {
 		for _, u := range seen {
 			require.NotContains(t, u.String(), "secret")
 		}
+	})
+}
+
+func Test_Walker_Fixtures(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("a branch only wins when clearly straighter than the current sequence", func(t *testing.T) {
+		// seqS bends off north by 5 or 20 degrees at S1; seqT carries straight on from T0, next to S1.
+		for _, tc := range []struct {
+			name       string
+			bendM, upM float64
+			want       string
+		}{
+			{"5 degrees straighter stays", 2.18, 24.9, "S2"},
+			{"20 degrees straighter switches", 8.55, 23.5, "T1"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				at := func(id, seq string, eastM, northM float64) apiImage {
+					a := apiImage{ID: id, Sequence: seq}
+					a.Geometry.Coordinates = [2]float64{eastM * 1.442e-5, 51.5 + northM*8.993e-6}
+
+					return a
+				}
+				net := []apiImage{
+					at("S0", "seqS", 0, 0), at("S1", "seqS", 0, 25), at("S2", "seqS", tc.bendM, 25+tc.upM),
+					at("T0", "seqT", 0.7, 25), at("T1", "seqT", 0, 50),
+				}
+				w := newTestClient(t, networkHandler(net)).NewWalker(testToken)
+				p, _ := w.Start(ctx, "S0")
+
+				walk{t, w, p}.to(2, "")
+
+				require.Equal(t, tc.want, p.Images[2].ID)
+			})
+		}
+	})
+
+	t.Run("a long sequence is fetched in batches and kept in capture order", func(t *testing.T) {
+		var long []apiImage
+
+		for i := range 250 {
+			a := apiImage{ID: fmt.Sprintf("L%03d", i), Sequence: "seqL"}
+			a.Geometry.Coordinates = [2]float64{0, 51.5 + float64(i)*1e-5}
+			long = append(long, a)
+		}
+
+		var batches []int
+
+		h := networkHandler(long)
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if q := r.URL.Query(); r.URL.Path == "/images" && q.Has("image_ids") {
+				batches = append(batches, len(strings.Split(q.Get("image_ids"), ",")))
+			}
+
+			h(w, r)
+		})
+
+		got, err := c.SequenceImages(ctx, testToken, "seqL")
+
+		require.NoError(t, err)
+		require.Len(t, got, 250)
+		require.Equal(t, long[0].ID, got[0].ID)
+		require.Equal(t, long[249].ID, got[249].ID)
+		require.Equal(t, []int{100, 100, 50}, batches)
 	})
 }
