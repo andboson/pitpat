@@ -17,6 +17,7 @@ import (
 
 	"github.com/andboson/pitpat/internal/browser"
 	"github.com/andboson/pitpat/internal/config"
+	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/server"
 	"github.com/andboson/pitpat/internal/treadmill"
 )
@@ -42,9 +43,12 @@ func run() error {
 		return fmt.Errorf("load settings: %w", err)
 	}
 
-	if _, err := config.Load(path); err != nil {
+	cfg, err := config.Load(path)
+	if err != nil {
 		return fmt.Errorf("load settings: %w", err)
 	}
+
+	store := config.NewStore(path, cfg)
 
 	slog.Info("config loaded", "path", path)
 
@@ -75,7 +79,7 @@ func run() error {
 	link := browser.URL(ln.Addr())
 	slog.Info("serving", "url", link, "version", version)
 
-	srv := &http.Server{Handler: server.Handler(events), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: server.Handler(events, store, mapillary.NewClient()), ReadHeaderTimeout: 5 * time.Second}
 	shutdownDone := make(chan error, 1)
 
 	go func() {

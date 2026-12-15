@@ -7,10 +7,18 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/andboson/pitpat/internal/config"
+	"github.com/andboson/pitpat/internal/mapillary"
 )
 
+// testHandler is Handler with a throwaway config and the real Mapillary client, for tests that only use /api/events.
+func testHandler(events *Events) http.Handler {
+	return Handler(events, config.NewStore("", config.Default()), mapillary.NewClient())
+}
+
 func Test_Handler_servesEmbeddedIndex(t *testing.T) {
-	srv := httptest.NewServer(Handler(NewEvents()))
+	srv := httptest.NewServer(testHandler(NewEvents()))
 	t.Cleanup(srv.Close)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/", nil)
@@ -23,4 +31,11 @@ func Test_Handler_servesEmbeddedIndex(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Contains(t, string(body), "<title>pitpat</title>")
+	// The setup page: shown by the page's script when /api/settings says no token is set.
+	for _, part := range []string{
+		`href="https://www.mapillary.com/dashboard/developers"`, `id="token"`, `<button type="submit">Save</button>`,
+		`id="settings-open"`, `id="settings-note"`, "/api/settings",
+	} {
+		require.Contains(t, string(body), part)
+	}
 }
