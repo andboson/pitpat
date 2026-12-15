@@ -27,6 +27,10 @@ func Test_Image(t *testing.T) {
 			_, _ = w.Write([]byte(`{"thumb_2048_url":"` + mly.URL + `/cdn"}`))
 		case "/cdn":
 			_, _ = w.Write([]byte("jpegbytes"))
+		case "/denied":
+			_, _ = w.Write([]byte(`{"thumb_2048_url":"` + mly.URL + `/cdn403"}`))
+		case "/cdn403":
+			w.WriteHeader(http.StatusForbidden)
 		case "/500":
 			w.WriteHeader(http.StatusInternalServerError)
 		default:
@@ -41,7 +45,7 @@ func Test_Image(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	h := Handler(NewEvents(), config.NewStore("", config.Default()), client, nominatim.NewClient("test"), cache)
+	h := Handler(NewEvents(), config.NewStore("", config.Config{MapillaryToken: "tok"}), client, nominatim.NewClient("test"), cache)
 
 	get := func(target string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
@@ -63,6 +67,25 @@ func Test_Image(t *testing.T) {
 
 	require.Equal(t, http.StatusNotFound, get("/img/99").Code)
 	require.Equal(t, http.StatusBadGateway, get("/img/500").Code)
+	require.Equal(t, http.StatusBadGateway, get("/img/denied").Code, "a refused CDN link isn't the user's token")
 	require.Equal(t, http.StatusBadRequest, get("/img/a.b").Code)
 	require.Equal(t, http.StatusBadRequest, get("/img/..%2Fx").Code)
+}
+
+func Test_Image_noToken(t *testing.T) {
+	cache, err := imgcache.New(t.TempDir(), 1<<20, func(context.Context, string) ([]byte, error) {
+		t.Error("fetched without a token")
+
+		return nil, nil
+	})
+	require.NoError(t, err)
+
+	h := Handler(NewEvents(), config.NewStore("", config.Default()), &mapillary.Client{}, nominatim.NewClient("test"), cache)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/img/42", nil)
+	req.Host = localHost
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusConflict, rec.Code)
+	require.JSONEq(t, `{"error":"no_token"}`, rec.Body.String())
 }

@@ -27,9 +27,10 @@ const (
 
 // start serves the start screen: place search, coverage tiles and the nearest-image lookup.
 type start struct {
-	store *config.Store
-	mly   *mapillary.Client
-	geo   *nominatim.Client
+	store  *config.Store
+	mly    *mapillary.Client
+	geo    *nominatim.Client
+	images *imgcache.Cache
 }
 
 // places answers GET /api/places?q=: Nominatim matches, through the server so the 1 request/s limit holds
@@ -128,7 +129,7 @@ func (s start) token(w http.ResponseWriter) (string, bool) {
 }
 
 // mapillaryFailed answers a failed Mapillary call; err never carries the token or the request URL.
-func (start) mapillaryFailed(w http.ResponseWriter, msg string, err error) {
+func (s start) mapillaryFailed(w http.ResponseWriter, msg string, err error) {
 	if errors.Is(err, context.Canceled) {
 		// The browser gave up on the request (a tile aborted by a pan); nothing failed.
 		w.WriteHeader(statusClientClosed)
@@ -192,25 +193,27 @@ func parseTile(r *http.Request) (mapillary.TileID, bool) {
 	return mapillary.TileID{Z: z, X: x, Y: y}, true
 }
 
-// serveImage answers GET /img/{id} from the disk cache, which fetches from Mapillary on a miss.
-func serveImage(images *imgcache.Cache) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		data, err := images.Get(r.Context(), r.PathValue("id"))
+// image answers GET /img/{id} from the disk cache, which fetches from Mapillary on a miss.
+func (s start) image(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.token(w); !ok {
+		return
+	}
 
-		switch {
-		case errors.Is(err, imgcache.ErrBadID):
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
-		case errors.Is(err, mapillary.ErrNoImagery):
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_imagery"})
-		case err != nil:
-			start{}.mapillaryFailed(w, "image fetch failed", err)
-		default:
-			w.Header().Set("Content-Type", "image/jpeg")
-			w.Header().Set("Cache-Control", "private, max-age=86400")
+	data, err := s.images.Get(r.Context(), r.PathValue("id"))
 
-			if _, err := w.Write(data); err != nil {
-				slog.Debug("couldn't write image", "err", err)
-			}
+	switch {
+	case errors.Is(err, imgcache.ErrBadID):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+	case errors.Is(err, mapillary.ErrNoImagery):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_imagery"})
+	case err != nil:
+		s.mapillaryFailed(w, "image fetch failed", err)
+	default:
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+
+		if _, err := w.Write(data); err != nil {
+			slog.Debug("couldn't write image", "err", err)
 		}
 	}
 }

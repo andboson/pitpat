@@ -19,7 +19,7 @@ import (
 func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache) http.Handler {
 	mux := http.NewServeMux()
 	s := settings{store: store, mly: mly}
-	st := start{store: store, mly: mly, geo: geo}
+	st := start{store: store, mly: mly, geo: geo, images: images}
 
 	mux.Handle("GET /api/events", events)
 	mux.HandleFunc("GET /api/settings", localOnly(s.status))
@@ -27,7 +27,7 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 	mux.HandleFunc("GET /api/places", localOnly(st.places))
 	mux.HandleFunc("GET /api/tiles/{z}/{x}/{y}", localOnly(st.tile))
 	mux.HandleFunc("GET /api/images/nearest", localOnly(st.nearest))
-	mux.HandleFunc("GET /img/{id}", localOnly(serveImage(images)))
+	mux.HandleFunc("GET /img/{id}", localOnly(st.image))
 	mux.Handle("GET /", staticFiles())
 
 	return mux

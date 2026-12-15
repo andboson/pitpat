@@ -475,5 +475,9 @@ func (c *Client) ImageBytes(ctx context.Context, token, id string) ([]byte, erro
 		return nil, ErrNoImagery
 	}
 
+	if errors.Is(err, ErrInvalidToken) { // the CDN never saw the token, so the token isn't to blame
+		return nil, fmt.Errorf("%w: image link refused", ErrUnreachable)
+	}
+
 	return data, err
 }

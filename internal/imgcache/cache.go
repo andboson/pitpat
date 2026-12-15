@@ -140,7 +140,7 @@ func (c *Cache) Prefetch(ctx context.Context, ids []string) <-chan struct{} {
 
 	feed:
 		for _, id := range ids {
-			if !validID.MatchString(id) || c.has(id) {
+			if !validID.MatchString(id) {
 				continue
 			}
 
