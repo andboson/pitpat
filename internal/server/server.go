@@ -29,6 +29,8 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 	mux.HandleFunc("POST /api/walk/choice", localOnly(k.choose))
 	mux.HandleFunc("GET /api/settings", localOnly(s.status))
 	mux.HandleFunc("PUT /api/settings/token", localOnly(s.saveToken))
+	mux.HandleFunc("PUT /api/settings/units", localOnly(s.saveUnits))
+	mux.HandleFunc("GET /api/place", localOnly(st.place))
 	mux.HandleFunc("GET /api/places", localOnly(st.places))
 	mux.HandleFunc("GET /api/tiles/{z}/{x}/{y}", localOnly(st.tile))
 	mux.HandleFunc("GET /api/images/nearest", localOnly(st.nearest))

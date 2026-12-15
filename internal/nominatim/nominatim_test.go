@@ -75,6 +75,74 @@ func Test_Client_Search(t *testing.T) {
 	})
 }
 
+func Test_Client_Reverse(t *testing.T) {
+	t.Run("returns the place name and sends the User-Agent", func(t *testing.T) {
+		var ua, path, lat, lon string
+
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			ua, path, lat, lon = r.Header.Get("User-Agent"), r.URL.Path, r.URL.Query().Get("lat"), r.URL.Query().Get("lon")
+
+			_, _ = w.Write([]byte(`{"display_name":"Rua Augusta, Lisbon"}`))
+		})
+
+		name, err := c.Reverse(t.Context(), 38.7, -9.1)
+
+		require.NoError(t, err)
+		require.Equal(t, "Rua Augusta, Lisbon", name)
+		require.Equal(t, []string{"pitpat/test (+https://example.test)", "/reverse", "38.7", "-9.1"}, []string{ua, path, lat, lon})
+	})
+
+	t.Run("nowhere is an empty name, not an error", func(t *testing.T) {
+		c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"error":"Unable to geocode"}`)) })
+
+		name, err := c.Reverse(t.Context(), 0, 0)
+
+		require.NoError(t, err)
+		require.Empty(t, name)
+	})
+
+	t.Run("a bad status is ErrUnreachable", func(t *testing.T) {
+		c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+
+		_, err := c.Reverse(t.Context(), 1, 1)
+
+		require.ErrorIs(t, err, ErrUnreachable)
+	})
+
+	t.Run("shares the spacing with Search and is refused when the wait is too long", func(t *testing.T) {
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/reverse" {
+				_, _ = w.Write([]byte(`{"display_name":"x"}`))
+
+				return
+			}
+
+			_, _ = w.Write([]byte(`[]`))
+		})
+
+		// Search takes the slot now, Reverse the next one a second later (real time: the fake server needs it).
+		_, err := c.Search(t.Context(), "a")
+		require.NoError(t, err)
+
+		start := time.Now()
+		_, err = c.Reverse(t.Context(), 1, 1)
+
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, time.Since(start), 900*time.Millisecond)
+
+		// Abandoned lookups still hold slots: fill the queue past maxWait.
+		gone, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		for range 4 {
+			_, _ = c.Reverse(gone, 1, 1)
+		}
+
+		_, err = c.Reverse(t.Context(), 1, 1)
+		require.ErrorIs(t, err, ErrBusy)
+	})
+}
+
 // Test_Client_wait runs on the fake clock, so the one-second spacing is checked without sleeping.
 func Test_Client_wait(t *testing.T) {
 	t.Run("concurrent callers get slots one second apart", func(t *testing.T) {

@@ -59,6 +59,33 @@ func (s start) places(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// place answers GET /api/place?lat=&lon=: the name of the place there, "" when Nominatim knows none.
+func (s start) place(w http.ResponseWriter, r *http.Request) {
+	lat, latErr := strconv.ParseFloat(r.URL.Query().Get("lat"), 64)
+	lon, lonErr := strconv.ParseFloat(r.URL.Query().Get("lon"), 64)
+
+	if latErr != nil || lonErr != nil || !within(lat, 90) || !within(lon, 180) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	}
+
+	name, err := s.geo.Reverse(r.Context(), lat, lon)
+
+	switch {
+	case errors.Is(err, context.Canceled):
+		w.WriteHeader(statusClientClosed)
+	case errors.Is(err, nominatim.ErrBusy):
+		w.Header().Set("Retry-After", "3")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "busy"})
+	case err != nil:
+		slog.Warn("place lookup failed", "err", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "unreachable"})
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"name": name})
+	}
+}
+
 // tile answers GET /api/tiles/{z}/{x}/{y}: a Mapillary coverage tile fetched with the saved token, so the
 // browser never sees it.
 func (s start) tile(w http.ResponseWriter, r *http.Request) {

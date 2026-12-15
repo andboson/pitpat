@@ -23,6 +23,8 @@ var (
 type Step struct {
 	ID   string  `json:"id"`
 	CumM float64 `json:"cumM"`
+	Lat  float64 `json:"lat"`
+	Lon  float64 `json:"lon"`
 }
 
 // Junction is the way-on choice at the path's last image, which the walker has not reached yet.
@@ -131,7 +133,7 @@ func (s *Session) View(ctx context.Context, from int) (View, error) {
 	steps := make([]Step, 0, len(s.p.Images)-from)
 
 	for _, im := range s.p.Images[from:] {
-		steps = append(steps, Step{ID: im.ID, CumM: im.CumM})
+		steps = append(steps, Step{ID: im.ID, CumM: im.CumM, Lat: im.Lat, Lon: im.Lon})
 	}
 
 	return View{Steps: steps, From: from, BaseM: s.base, Junction: s.waiting, End: s.end}, nil

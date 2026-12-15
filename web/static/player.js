@@ -1,6 +1,8 @@
 // The walk player: full-screen Mapillary photos paced by the treadmill's distance. The server owns the path
 // (/api/walk); this page shows the photo whose distance the walker has reached, zooms slowly into it until the
 // next one is due, cross-fades to that, and lets the walker pick a branch at junctions.
+import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
+
 const player = document.getElementById('player');
 const layers = [...player.querySelectorAll('.photo')];
 const status = document.getElementById('player-status');
@@ -28,10 +30,139 @@ let picked = null; // branch sequence chosen at the current junction
 let session = 0; // bumps on each start so a replaced walk's loops stop
 let polling = false;
 
+// The overlay's numbers. Time is moving time: the sum of the treadmill's elapsed-time increases, so a reset of its
+// own counter loses nothing and a stopped belt adds nothing.
+let units = 'metric';
+let speedKmh = 0;
+let movedMs = 0;
+let lastElapsed = null;
+
 const events = new EventSource('/api/events');
 events.addEventListener('metrics', (e) => {
-  walked = Math.max(walked, JSON.parse(e.data).distanceM - baseM);
+  const m = JSON.parse(e.data);
+  walked = Math.max(walked, m.distanceM - baseM);
+  speedKmh = m.speedKmh;
+  if (lastElapsed !== null) movedMs += m.elapsedMs >= lastElapsed ? m.elapsedMs - lastElapsed : m.elapsedMs;
+  lastElapsed = m.elapsedMs;
 });
+
+const KM_PER_MILE = 1.609344;
+const unitsBtn = document.getElementById('hud-units');
+const mm = (id) => document.getElementById(id);
+
+const clock = (sec) => {
+  const s = Math.round(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+function renderMetrics() {
+  const imp = units === 'imperial';
+  const speed = imp ? speedKmh / KM_PER_MILE : speedKmh;
+  mm('m-speed').textContent = `${speed.toFixed(1)} ${imp ? 'mph' : 'km/h'}`;
+  // Pace from the live speed; a stopped belt has none.
+  mm('m-pace').textContent = speedKmh > 0 ? `${clock((3600 / speed))} /${imp ? 'mi' : 'km'}` : '--';
+  if (imp) mm('m-dist').textContent = `${(walked / 1000 / KM_PER_MILE).toFixed(2)} mi`;
+  else mm('m-dist').textContent = walked < 1000 ? `${Math.round(walked)} m` : `${(walked / 1000).toFixed(2)} km`;
+  const sec = Math.floor(movedMs / 1000);
+  mm('m-time').textContent = sec >= 3600 ? `${Math.floor(sec / 3600)}:${clock(sec % 3600).padStart(5, '0')}` : clock(sec);
+  unitsBtn.textContent = imp ? 'mph · mi' : 'km/h · km';
+}
+
+fetch('/api/settings').then((r) => r.json()).then((s) => { if (s.units) units = s.units; }).catch(() => {});
+
+unitsBtn.addEventListener('click', async () => {
+  const prev = units;
+  units = units === 'metric' ? 'imperial' : 'metric';
+  const res = await fetch('/api/settings/units', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ units }),
+  }).catch(() => null);
+  if (!res?.ok) units = prev; // not saved: keep showing what a restart would
+});
+
+// Mini-map: OSM tiles, the walked trail and a dot for the walker, centred on the dot.
+let mini = null;
+let trailLen = -1;
+const TRAIL = 'trail';
+
+function startMini(first) {
+  mini?.remove();
+  trailLen = -1;
+  mini = new maplibregl.Map({
+    container: 'minimap',
+    attributionControl: { compact: true },
+    interactive: false,
+    center: [first.lon, first.lat],
+    zoom: 16,
+    style: {
+      version: 8,
+      sources: {
+        osm: {
+          type: 'raster', tileSize: 256, maxzoom: 19,
+          tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+          attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+        },
+        [TRAIL]: { type: 'geojson', data: { type: 'LineString', coordinates: [] } },
+      },
+      layers: [
+        { id: 'osm', type: 'raster', source: 'osm' },
+        { id: TRAIL, type: 'line', source: TRAIL, paint: { 'line-color': '#05cb63', 'line-width': 4 } },
+      ],
+    },
+  });
+  const dot = document.createElement('div');
+  dot.style.cssText = 'width:14px;height:14px;border-radius:50%;background:#2563eb;border:2px solid #fff';
+  mini.dot = new maplibregl.Marker({ element: dot }).setLngLat([first.lon, first.lat]).addTo(mini);
+}
+
+// The walker's position: between the last photo reached and the next, by distance.
+function position(i) {
+  const a = steps[i];
+  const b = steps[i + 1];
+  if (!b || b.cumM <= a.cumM) return [a.lon, a.lat];
+  const t = Math.min(1, Math.max(0, (walked - a.cumM) / (b.cumM - a.cumM)));
+  return [a.lon + (b.lon - a.lon) * t, a.lat + (b.lat - a.lat) * t];
+}
+
+function renderMini(i) {
+  if (!mini) return;
+  const pos = position(i);
+  mini.dot.setLngLat(pos);
+  mini.jumpTo({ center: pos });
+  if (trailLen !== i && mini.isStyleLoaded()) {
+    trailLen = i;
+    mini.getSource(TRAIL)?.setData({ type: 'LineString', coordinates: steps.slice(0, i + 1).map((s) => [s.lon, s.lat]) });
+  }
+  place(pos);
+}
+
+// Place name: looked up again only after 100 m of walking, a failed or refused lookup keeps the last name.
+const PLACE_EVERY_M = 100;
+let placeAt = null;
+let placing = false;
+
+const metersApart = ([lon1, lat1], [lon2, lat2]) => {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((lat2 - lat1) * rad) / 2) ** 2
+    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+};
+
+async function place(pos) {
+  if (placing || (placeAt && metersApart(placeAt, pos) < PLACE_EVERY_M)) return;
+  placing = true;
+  placeAt = pos;
+  const id = session;
+  try {
+    const res = await fetch(`/api/place?lat=${pos[1]}&lon=${pos[0]}`);
+    if (res.ok && id === session) {
+      const { name } = await res.json();
+      if (name) mm('hud-place').textContent = name;
+    }
+  } catch { /* keep the last name */ }
+  placing = false;
+}
 
 document.getElementById('start-walk').addEventListener('click', async () => {
   let res;
@@ -64,7 +195,12 @@ function begin(view) {
   // Counted from the metrics event that arrives after the walk starts: only the change matters, and the server
   // took its baseline at the same moment.
   baseM = view.baseM;
+  movedMs = 0;
+  lastElapsed = null;
+  placeAt = null;
+  mm('hud-place').textContent = '';
   player.hidden = false;
+  startMini(steps[0]);
   loop(session);
   poll(session);
 }
@@ -100,6 +236,8 @@ function loop(id) {
   if (i !== shown) show(i);
   zoom(i);
   hud(i);
+  renderMetrics();
+  renderMini(i);
   requestAnimationFrame(() => loop(id));
 }
 
