@@ -1,0 +1,256 @@
+{
+ "data": [
+  {
+   "id": "A0",
+   "sequence": "seqA",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.0,
+     51.5
+    ]
+   }
+  },
+  {
+   "id": "A1",
+   "sequence": "seqA",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.0,
+     51.5002246
+    ]
+   }
+  },
+  {
+   "id": "A2",
+   "sequence": "seqA",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.0,
+     51.5004492
+    ]
+   }
+  },
+  {
+   "id": "A3",
+   "sequence": "seqA",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.0,
+     51.5006737
+    ]
+   }
+  },
+  {
+   "id": "A4",
+   "sequence": "seqA",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.0,
+     51.5008983
+    ]
+   }
+  },
+  {
+   "id": "A5",
+   "sequence": "seqA",
+   "compass_angle": 45,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.0002597,
+     51.50106
+    ]
+   }
+  },
+  {
+   "id": "A6",
+   "sequence": "seqA",
+   "compass_angle": 45,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.0005051,
+     51.5012217
+    ]
+   }
+  },
+  {
+   "id": "A7",
+   "sequence": "seqA",
+   "compass_angle": 45,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.0007648,
+     51.5013744
+    ]
+   }
+  },
+  {
+   "id": "B0",
+   "sequence": "seqB",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.89e-05,
+     51.5009163
+    ]
+   }
+  },
+  {
+   "id": "B1",
+   "sequence": "seqB",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.89e-05,
+     51.5011409
+    ]
+   }
+  },
+  {
+   "id": "B2",
+   "sequence": "seqB",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.89e-05,
+     51.5013654
+    ]
+   }
+  },
+  {
+   "id": "B3",
+   "sequence": "seqB",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.89e-05,
+     51.50159
+    ]
+   }
+  },
+  {
+   "id": "B4",
+   "sequence": "seqB",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.89e-05,
+     51.5018146
+    ]
+   }
+  },
+  {
+   "id": "B5",
+   "sequence": "seqB",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.89e-05,
+     51.5020392
+    ]
+   }
+  },
+  {
+   "id": "B6",
+   "sequence": "seqB",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.89e-05,
+     51.5022637
+    ]
+   }
+  },
+  {
+   "id": "B7",
+   "sequence": "seqB",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.89e-05,
+     51.5024883
+    ]
+   }
+  },
+  {
+   "id": "B8",
+   "sequence": "seqB",
+   "compass_angle": 0,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     2.89e-05,
+     51.5027129
+    ]
+   }
+  },
+  {
+   "id": "C0",
+   "sequence": "seqC",
+   "compass_angle": 307,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -2.89e-05,
+     51.5008803
+    ]
+   }
+  },
+  {
+   "id": "C1",
+   "sequence": "seqC",
+   "compass_angle": 307,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -0.0002886,
+     51.5010331
+    ]
+   }
+  },
+  {
+   "id": "C2",
+   "sequence": "seqC",
+   "compass_angle": 307,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -0.0005484,
+     51.5011948
+    ]
+   }
+  },
+  {
+   "id": "C3",
+   "sequence": "seqC",
+   "compass_angle": 307,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -0.0008081,
+     51.5013475
+    ]
+   }
+  }
+ ]
+}

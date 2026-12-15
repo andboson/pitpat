@@ -15,6 +15,7 @@ const (
 	maxTileBytes = 8 << 20
 	maxJSONBytes = 4 << 20
 	metersPerDeg = 111_320.0
+	imageFields  = "id,sequence,geometry,compass_angle"
 )
 
 // Failures of Tile and NearestImage besides ErrInvalidToken and ErrUnreachable.
@@ -38,6 +39,8 @@ type Image struct {
 	Sequence string  `json:"sequence"`
 	Lat      float64 `json:"lat"`
 	Lon      float64 `json:"lon"`
+	// CompassAngle is the camera heading in degrees clockwise from north; nil when Mapillary has none.
+	CompassAngle *float64 `json:"compass_angle,omitempty"`
 }
 
 // Tile fetches one vector tile of the public coverage layer (sequence lines and images). Tiles take the token in
@@ -76,7 +79,7 @@ func (c *Client) NearestImage(ctx context.Context, token string, q NearestQuery)
 func (c *Client) imagesAround(ctx context.Context, token string, p Point, radiusM float64) ([]Image, error) {
 	dLat := radiusM / metersPerDeg
 	dLon := dLat / math.Max(math.Cos(p.Lat*math.Pi/180), 0.01)
-	u := fmt.Sprintf("%s/images?fields=id,sequence,geometry&limit=2000&bbox=%f,%f,%f,%f",
+	u := fmt.Sprintf("%s/images?fields="+imageFields+"&limit=2000&bbox=%f,%f,%f,%f",
 		c.BaseURL, p.Lon-dLon, p.Lat-dLat, p.Lon+dLon, p.Lat+dLat)
 
 	body, err := c.get(ctx, u, token, maxJSONBytes)
@@ -89,13 +92,7 @@ func (c *Client) imagesAround(ctx context.Context, token string, p Point, radius
 	}
 
 	var res struct {
-		Data []struct {
-			ID       string `json:"id"`
-			Sequence string `json:"sequence"`
-			Geometry struct {
-				Coordinates [2]float64 `json:"coordinates"`
-			} `json:"geometry"`
-		} `json:"data"`
+		Data []apiImage `json:"data"`
 	}
 
 	if err := json.Unmarshal(body, &res); err != nil {
@@ -104,7 +101,7 @@ func (c *Client) imagesAround(ctx context.Context, token string, p Point, radius
 
 	images := make([]Image, len(res.Data))
 	for i, d := range res.Data {
-		images[i] = Image{ID: d.ID, Sequence: d.Sequence, Lon: d.Geometry.Coordinates[0], Lat: d.Geometry.Coordinates[1]}
+		images[i] = d.image()
 	}
 
 	return images, nil
