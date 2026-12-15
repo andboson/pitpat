@@ -8,15 +8,16 @@ One Go binary that serves a browser UI on localhost and, later, reads a PitPat t
 |---|---|
 | `cmd/pitpat` | Wiring only: flags, config load, listener, HTTP server, graceful shutdown, opening the browser. |
 | `internal/config` | `config.json` in the OS config dir (Mapillary token, units, cache cap): load with defaults, atomic 0600 save. `Store` is the running app's copy, safe to read while a request replaces the token; `Store.SetToken` is the only write path. |
-| `internal/mapillary` | The Mapillary API client. `Client.ValidateToken` makes one authenticated request and tells a rejected token (`ErrInvalidToken`) from an outage (`ErrUnreachable`); the HTTP client and base URL are injectable. |
-| `internal/server` | The HTTP handler: `/` serves the embedded UI; `GET /api/events` is the SSE stream. `Events` fans the treadmill's frames and states out to every browser (`state` events carry the state name, `metrics` events `{speedKmh, distanceM, elapsedMs}`, metric units) and replays the latest of each to a new browser. `GET /api/settings` says whether a Mapillary token is set (never the value); `PUT /api/settings/token` validates a pasted token with Mapillary, then saves it. Both accept only a loopback `Host` and a same-origin `Origin`, so another site can't drive them, which also means they refuse a non-loopback `-addr` reached by its LAN name. |
+| `internal/mapillary` | The Mapillary API client. `Client.ValidateToken` makes one authenticated request and tells a rejected token (`ErrInvalidToken`) from an outage (`ErrUnreachable`). `Client.Tile` fetches a coverage vector tile and `Client.NearestImage` finds the image closest to a click (preferring a given sequence, `ErrNoImagery` when none is in range). Errors never carry the request URL, which holds the token for tiles. The HTTP client and base URLs are injectable. |
+| `internal/nominatim` | Place search against Nominatim. `Client.Search` sends an identifying `User-Agent` and spaces requests at least 1 second apart across all callers (waiting up to 3 seconds, then `ErrBusy`); the HTTP client and base URL are injectable. |
+| `internal/server` | The HTTP handler: `/` serves the embedded UI; `GET /api/events` is the SSE stream. `Events` fans the treadmill's frames and states out to every browser (`state` events carry the state name, `metrics` events `{speedKmh, distanceM, elapsedMs}`, metric units) and replays the latest of each to a new browser. `GET /api/settings` says whether a Mapillary token is set (never the value); `PUT /api/settings/token` validates a pasted token with Mapillary, then saves it. The start screen's routes use the token or Nominatim on the browser's behalf: `GET /api/places?q=` (place search), `GET /api/tiles/{z}/{x}/{y}` (Mapillary coverage tile proxy; the token is added here and never reaches the browser or the logs) and `GET /api/images/nearest?lat=&lon=&radius=&sequence=` (nearest image to a click, `404 no_imagery` when none). All of these routes accept only a loopback `Host` and a same-origin `Origin`, so another site can't drive them, which also means they refuse a non-loopback `-addr` reached by its LAN name. |
 | `internal/walk` | Walk progress. `Distance` sums changes in the treadmill's distance counter, never its absolute value (a counter reset adds 0 and rebaselines). |
 | `internal/treadmill` | BLE scan for `PitPat*`, subscribe to notifications (read-only), frame decoding, reconnect loop; exposes `Frames()` and `States()`. The Bluetooth stack sits behind the `Radio` interface so the loop is tested without hardware. |
 | `internal/browser` | Building the URL and opening the default browser per OS. |
-| `web` | The UI files in `web/static`, embedded into the binary and exposed as `web.Static`. |
+| `web` | The UI files in `web/static`, embedded into the binary and exposed as `web.Static`. `index.html` holds the setup page and the connection banner; `start.js` is the start screen (MapLibre GL map, place search, coverage lines, pick a start image). MapLibre GL JS (BSD-3, license kept) is vendored in `static/vendor/maplibre-gl`, so the app needs no CDN. |
 | `tools` | `pitpat_log.py`, the prototype that captured `testdata/frames.csv`. Not used by the Go app. |
 
-Planned (see PLAN.md's work breakdown): `mapillary` gains coverage and navigation, `gpx`; `walk` gains the lifecycle.
+Planned (see PLAN.md's work breakdown): `mapillary` gains navigation, `gpx`; `walk` gains the lifecycle.
 
 ## Data flow
 
@@ -25,7 +26,7 @@ treadmill ──BLE──> treadmill ──metrics──> walk ──SSE /api/ev
                                                   browser UI <──HTTP── server ──> Mapillary + image cache
 ```
 
-The browser talks to OSM tiles and Nominatim directly; everything else goes through the local server.
+The browser talks to OSM tiles directly; everything else, including Nominatim search and Mapillary tiles, goes through the local server so it can add the token, send the Nominatim User-Agent and enforce the 1 request/second limit.
 
 ## Where data lives
 

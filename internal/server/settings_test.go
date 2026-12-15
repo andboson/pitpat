@@ -18,6 +18,7 @@ import (
 
 	"github.com/andboson/pitpat/internal/config"
 	"github.com/andboson/pitpat/internal/mapillary"
+	"github.com/andboson/pitpat/internal/nominatim"
 )
 
 const (
@@ -52,7 +53,7 @@ func newSettingsEnv(t *testing.T, initialToken string, mapillaryStatus int) sett
 	store := config.NewStore(path, cfg)
 	mly := &mapillary.Client{HTTP: fake.Client(), BaseURL: fake.URL}
 
-	return settingsEnv{h: Handler(NewEvents(), store, mly), path: path, store: store, mlyCalls: &calls}
+	return settingsEnv{h: Handler(NewEvents(), store, mly, nominatim.NewClient("test")), path: path, store: store, mlyCalls: &calls}
 }
 
 func (e settingsEnv) do(t *testing.T, method, body string, mutate func(*http.Request)) *httptest.ResponseRecorder {

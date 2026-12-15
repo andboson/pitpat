@@ -10,11 +10,12 @@ import (
 
 	"github.com/andboson/pitpat/internal/config"
 	"github.com/andboson/pitpat/internal/mapillary"
+	"github.com/andboson/pitpat/internal/nominatim"
 )
 
 // testHandler is Handler with a throwaway config and the real Mapillary client, for tests that only use /api/events.
 func testHandler(events *Events) http.Handler {
-	return Handler(events, config.NewStore("", config.Default()), mapillary.NewClient())
+	return Handler(events, config.NewStore("", config.Default()), mapillary.NewClient(), nominatim.NewClient("test"))
 }
 
 func Test_Handler_servesEmbeddedIndex(t *testing.T) {
@@ -38,4 +39,51 @@ func Test_Handler_servesEmbeddedIndex(t *testing.T) {
 	} {
 		require.Contains(t, string(body), part)
 	}
+}
+
+func Test_Handler_servesStartScreenAssets(t *testing.T) {
+	srv := httptest.NewServer(testHandler(NewEvents()))
+	t.Cleanup(srv.Close)
+
+	get := func(path string) (string, string) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		require.Equal(t, http.StatusOK, resp.StatusCode, path)
+
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+
+		return string(body), resp.Header.Get("Content-Type")
+	}
+
+	index, _ := get("/")
+	// The start screen replaces the placeholder metrics readout; the banner stays.
+	for _, part := range []string{`id="map"`, `id="search-form"`, `id="start-choice"`, `id="banner"`, `src="start.js"`} {
+		require.Contains(t, index, part)
+	}
+
+	require.NotContains(t, index, `id="metrics"`)
+
+	// The map library is embedded with its license, so the app needs no CDN.
+	for path, wantType := range map[string]string{
+		"/vendor/maplibre-gl/maplibre-gl.mjs":        "text/javascript",
+		"/vendor/maplibre-gl/maplibre-gl-worker.mjs": "text/javascript",
+		"/vendor/maplibre-gl/maplibre-gl.css":        "text/css",
+		"/vendor/maplibre-gl/LICENSE.txt":            "text/plain",
+		"/start.js":                                  "text/javascript",
+	} {
+		body, ctype := get(path)
+
+		require.NotEmpty(t, body, path)
+		require.Contains(t, ctype, wantType, path)
+	}
+
+	start, _ := get("/start.js")
+	require.Contains(t, start, "/api/places")
+	require.Contains(t, start, "OpenStreetMap")
+	require.Contains(t, start, "CC BY-SA")
+	require.NotContains(t, start, "nominatim.openstreetmap.org")
 }

@@ -56,7 +56,7 @@ treadmill ──BLE──> Go: ble (scan, decode, reconnect)
 browser UI  <── http ── Go: server (embedded UI, /api/*, /img/* from cache)
    │                         │
    │                         └── mapillary client + disk cache (prefetch ahead)
-   └── OSM tiles, Nominatim search / reverse (direct from browser)
+   └── OSM tiles (direct from browser); Nominatim search, Mapillary tiles via the server
 ```
 
 Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserCacheDir`):
@@ -64,8 +64,10 @@ Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserC
 
 ## Third-party rules to respect
 
-- Mapillary: images are CC BY-SA; show attribution in the player.
-- Nominatim: max 1 request/second, identify the app; throttle reverse lookups.
+- Mapillary: images are CC BY-SA; show attribution in the player and next to the coverage layer on the map.
+  The browser never sees the token: coverage tiles and nearest-image lookups go through the server.
+- Nominatim: max 1 request/second, identify the app. The browser never calls it: search goes through the server,
+  which sends the User-Agent and enforces the limit across all tabs; throttle reverse lookups the same way.
 - OSM tiles: attribution on every map.
 
 ## Work breakdown
