@@ -77,10 +77,11 @@ func Test_Client_Search(t *testing.T) {
 
 func Test_Client_Reverse(t *testing.T) {
 	t.Run("returns the place name and sends the User-Agent", func(t *testing.T) {
-		var ua, path, lat, lon string
+		var ua, path, lat, lon, zoom, format string
 
 		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 			ua, path, lat, lon = r.Header.Get("User-Agent"), r.URL.Path, r.URL.Query().Get("lat"), r.URL.Query().Get("lon")
+			zoom, format = r.URL.Query().Get("zoom"), r.URL.Query().Get("format")
 
 			_, _ = w.Write([]byte(`{"display_name":"Rua Augusta, Lisbon"}`))
 		})
@@ -90,6 +91,7 @@ func Test_Client_Reverse(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "Rua Augusta, Lisbon", name)
 		require.Equal(t, []string{"pitpat/test (+https://example.test)", "/reverse", "38.7", "-9.1"}, []string{ua, path, lat, lon})
+		require.Equal(t, []string{"16", "jsonv2"}, []string{zoom, format})
 	})
 
 	t.Run("nowhere is an empty name, not an error", func(t *testing.T) {

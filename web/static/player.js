@@ -71,7 +71,10 @@ function renderMetrics() {
 
 fetch('/api/settings').then((r) => r.json()).then((s) => { if (s.units) units = s.units; }).catch(() => {});
 
+let savingUnits = false;
 unitsBtn.addEventListener('click', async () => {
+  if (savingUnits) return; // one save at a time, so the UI and the saved choice can't drift apart
+  savingUnits = true;
   const prev = units;
   units = units === 'metric' ? 'imperial' : 'metric';
   const res = await fetch('/api/settings/units', {
@@ -80,6 +83,7 @@ unitsBtn.addEventListener('click', async () => {
     body: JSON.stringify({ units }),
   }).catch(() => null);
   if (!res?.ok) units = prev; // not saved: keep showing what a restart would
+  savingUnits = false;
 });
 
 // Mini-map: OSM tiles, the walked trail and a dot for the walker, centred on the dot.
@@ -142,6 +146,8 @@ function renderMini(i) {
 const PLACE_EVERY_M = 100;
 let placeAt = null;
 let placing = false;
+let placeNotBefore = 0; // after a failure: 429 waits Retry-After, anything else a few seconds
+const PLACE_RETRY_MS = 5000;
 
 const metersApart = ([lon1, lat1], [lon2, lat2]) => {
   const rad = Math.PI / 180;
@@ -151,7 +157,7 @@ const metersApart = ([lon1, lat1], [lon2, lat2]) => {
 };
 
 async function place(pos) {
-  if (placing || (placeAt && metersApart(placeAt, pos) < PLACE_EVERY_M)) return;
+  if (placing || Date.now() < placeNotBefore || (placeAt && metersApart(placeAt, pos) < PLACE_EVERY_M)) return;
   placing = true;
   const id = session;
   try {
@@ -160,8 +166,11 @@ async function place(pos) {
       const { name } = await res.json();
       placeAt = pos;
       if (name) mm('hud-place').textContent = name;
+    } else if (!res.ok) {
+      const secs = res.status === 429 ? Number(res.headers.get('Retry-After')) : 0;
+      placeNotBefore = Date.now() + (secs > 0 ? secs * 1000 : PLACE_RETRY_MS);
     }
-  } catch { /* keep the last name */ }
+  } catch { placeNotBefore = Date.now() + PLACE_RETRY_MS; /* keep the last name */ }
   placing = false;
 }
 
