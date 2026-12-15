@@ -49,7 +49,9 @@ func (b *BLE) Connect(ctx context.Context, notify func([]byte)) (Session, error)
 		return nil, err
 	}
 
-	dev, err := b.adapter.Connect(addr, bluetooth.ConnectionParams{})
+	dev, err := untilDone(ctx,
+		func() (bluetooth.Device, error) { return b.adapter.Connect(addr, bluetooth.ConnectionParams{}) },
+		func(d bluetooth.Device) { _ = d.Disconnect() })
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}
@@ -64,6 +66,37 @@ func (b *BLE) Connect(ctx context.Context, notify func([]byte)) (Session, error)
 	}
 
 	return sess, nil
+}
+
+// untilDone runs call, which takes no context, and returns early with ctx's error if ctx ends first.
+// A call that finishes after that is undone with discard, so no connection outlives the caller.
+func untilDone[T any](ctx context.Context, call func() (T, error), discard func(T)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+
+	done := make(chan result, 1)
+
+	go func() {
+		v, err := call()
+		done <- result{v, err}
+	}()
+
+	select {
+	case r := <-done:
+		return r.v, r.err
+	case <-ctx.Done():
+		go func() {
+			if r := <-done; r.err == nil {
+				discard(r.v)
+			}
+		}()
+
+		var zero T
+
+		return zero, fmt.Errorf("connect: %w", ctx.Err())
+	}
 }
 
 func (b *BLE) find(ctx context.Context) (bluetooth.Address, error) {

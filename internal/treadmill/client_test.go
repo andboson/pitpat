@@ -1,8 +1,12 @@
 package treadmill
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -182,7 +186,127 @@ func Test_Client_dropsUndecodableFrames(t *testing.T) {
 }
 
 func Test_State_String(t *testing.T) {
-	require.Equal(t, "scanning", Scanning.String())
-	require.Equal(t, "State(7)", State(7).String())
-	require.Equal(t, "State(-1)", State(-1).String())
+	tests := map[string]struct {
+		state State
+		want  string
+	}{
+		"disconnected": {Disconnected, "disconnected"},
+		"scanning":     {Scanning, "scanning"},
+		"connected":    {Connected, "connected"},
+		"too high":     {State(7), "State(7)"},
+		"negative":     {State(-1), "State(-1)"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tt.want, tt.state.String())
+		})
+	}
+}
+
+func Test_Client_dropsFramesWhenConsumerFallsBehind(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := New(NewMockRadio(gomock.NewController(t)))
+
+		for range cap(c.frames) + 4 {
+			c.notify(goodFrame) // would block forever if a full channel were not skipped
+		}
+
+		require.Len(t, c.Frames(), cap(c.frames))
+	})
+}
+
+func Test_Client_logsEachFailureReasonOnce(t *testing.T) {
+	var logs bytes.Buffer
+
+	prev := slog.Default()
+
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	synctest.Test(t, func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		radio := NewMockRadio(ctrl)
+		radio.EXPECT().Connect(gomock.Any(), gomock.Any()).Return(nil, errors.New("adapter")).Times(2)
+		l := expectConnect(ctrl, radio)
+		radio.EXPECT().Connect(gomock.Any(), gomock.Any()).Return(nil, errors.New("adapter")).Times(1)
+		radio.EXPECT().Connect(gomock.Any(), gomock.Any()).Return(nil, errors.New("off")).AnyTimes()
+		c := New(radio)
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		go c.Run(ctx)
+
+		time.Sleep(2 * retryEvery) // adapter fails twice, then the link comes up
+		synctest.Wait()
+		close(l.drop)
+		time.Sleep(3 * retryEvery) // adapter fails again, then off fails repeatedly
+		cancel()
+		synctest.Wait()
+	})
+
+	out := logs.String()
+	require.Equal(t, 2, strings.Count(out, "err=adapter"), "once per outage")
+	require.Equal(t, 1, strings.Count(out, "err=off"))
+}
+
+func Test_Client_reportsDisconnectedAfterUnreachableAndResetsOnConnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		radio := NewMockRadio(ctrl)
+		drop := make(chan struct{})
+		sess := NewMockSession(ctrl)
+		sess.EXPECT().Done().Return((<-chan struct{})(drop)).AnyTimes()
+		sess.EXPECT().Close().Return(nil).AnyTimes()
+
+		var up atomic.Bool
+
+		radio.EXPECT().Connect(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(context.Context, func([]byte)) (Session, error) {
+				if up.Load() {
+					return sess, nil
+				}
+
+				return nil, errors.New("off")
+			}).AnyTimes()
+
+		c := New(radio)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		go c.Run(ctx)
+
+		require.Equal(t, Scanning, recvState(t, c))
+
+		time.Sleep(unreachableAfter - time.Second)
+		synctest.Wait()
+		require.Empty(t, c.States(), "still scanning before the timeout")
+
+		time.Sleep(2 * time.Second)
+		require.Equal(t, Disconnected, recvState(t, c))
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		require.Empty(t, c.States(), "no flapping back to scanning while unreachable")
+
+		up.Store(true)
+		time.Sleep(retryEvery)
+		require.Equal(t, Connected, recvState(t, c))
+
+		// The timeout counts from the end of this link, not from the start of the run.
+		up.Store(false)
+		close(drop)
+		require.Equal(t, Disconnected, recvState(t, c))
+
+		time.Sleep(retryEvery)
+		require.Equal(t, Scanning, recvState(t, c))
+
+		time.Sleep(unreachableAfter - 2*retryEvery)
+		synctest.Wait()
+		require.Empty(t, c.States(), "still scanning before the timeout")
+
+		time.Sleep(retryEvery)
+		require.Equal(t, Disconnected, recvState(t, c))
+	})
 }

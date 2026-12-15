@@ -1,6 +1,7 @@
 package treadmill
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/csv"
 	"encoding/hex"
@@ -62,10 +63,10 @@ func Test_Decode_rejectsBadFrames(t *testing.T) {
 	good := make([]byte, 53)
 	good[0], good[1] = 0x66, 0x35
 
-	wrongHeader := append([]byte(nil), good...)
+	wrongHeader := bytes.Clone(good)
 	wrongHeader[0] = 0x00
 
-	wrongSecond := append([]byte(nil), good...)
+	wrongSecond := bytes.Clone(good)
 	wrongSecond[1] = 0x00
 
 	tests := map[string][]byte{

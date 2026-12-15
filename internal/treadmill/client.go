@@ -13,9 +13,16 @@ const (
 	retryEvery = 3 * time.Second
 	// staleAfter treats a link with no frames as dropped: not every stack reports a lost connection.
 	staleAfter = 10 * time.Second
+	// unreachableAfter is how long failed connects keep reporting Scanning before the client reports Disconnected.
+	// The maintainer didn't pick it; 30 seconds is a default.
+	unreachableAfter = 30 * time.Second
 )
 
 // State is where the treadmill link stands.
+//
+// A client that has never connected, or lost its link, reports Scanning while it retries. If
+// unreachableAfter passes without a successful connection (Bluetooth off, treadmill out of range) it
+// reports Disconnected and stays there until a connect succeeds, so a UI can tell an outage from a scan.
 type State int
 
 // The states a Client reports, in the order a healthy link goes through them.
@@ -77,24 +84,33 @@ func (c *Client) States() <-chan State { return c.states }
 func (c *Client) Run(ctx context.Context) {
 	var lastErr string
 
+	since := time.Now() // start, or the last time a link ended
+	offline := false
+
 	for {
-		c.setState(ctx, Scanning)
+		if !offline {
+			c.setState(ctx, Scanning)
+		}
 
 		sess, err := c.radio.Connect(ctx, c.notify)
 
 		switch {
 		case err == nil:
 			lastErr = ""
+			offline = false
 
 			c.hold(ctx, sess)
+
+			since = time.Now()
 		case ctx.Err() != nil:
 			return
 		default:
-			// The same failure (no adapter, Bluetooth off) every few seconds would only flood the log.
-			if msg := err.Error(); msg != lastErr {
-				slog.Warn("treadmill unavailable, retrying", "err", err)
+			lastErr = warnOnce(lastErr, err)
 
-				lastErr = msg
+			if time.Since(since) >= unreachableAfter {
+				offline = true
+
+				c.setState(ctx, Disconnected)
 			}
 		}
 
@@ -104,6 +120,18 @@ func (c *Client) Run(ctx context.Context) {
 		case <-time.After(retryEvery):
 		}
 	}
+}
+
+// warnOnce logs err unless its text is last, and returns the text to pass next time. The same failure
+// (no adapter, Bluetooth off) every few seconds would only flood the log.
+func warnOnce(last string, err error) string {
+	if msg := err.Error(); msg != last {
+		slog.Warn("treadmill unavailable, retrying", "err", err)
+
+		return msg
+	}
+
+	return last
 }
 
 // hold keeps a session until it drops, goes silent or ctx ends.
