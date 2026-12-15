@@ -205,7 +205,7 @@ func Test_Settings_saveToken(t *testing.T) {
 	t.Run("a body over the size limit is a bad request without calling Mapillary", func(t *testing.T) {
 		e := newSettingsEnv(t, "", http.StatusOK)
 
-		rec := e.do(t, http.MethodPut, `{"token":"`+strings.Repeat("a", maxTokenBody)+`"}`, nil)
+		rec := e.do(t, http.MethodPut, `{"token":"`+strings.Repeat("a", maxBody)+`"}`, nil)
 
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.JSONEq(t, `{"error":"bad_request"}`, rec.Body.String())

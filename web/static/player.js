@@ -31,7 +31,8 @@ let session = 0; // bumps on each start so a replaced walk's loops stop
 let polling = false;
 
 // The overlay's numbers. Time is moving time: the sum of the treadmill's elapsed-time increases, so a reset of its
-// own counter loses nothing and a stopped belt adds nothing.
+// own counter loses nothing. Whether the counter pauses with a stopped belt is unverified: every capture in
+// testdata/frames.csv runs at 1.5 km/h, so a pause adds whatever the treadmill counts.
 let units = 'metric';
 let speedKmh = 0;
 let movedMs = 0;
@@ -152,12 +153,12 @@ const metersApart = ([lon1, lat1], [lon2, lat2]) => {
 async function place(pos) {
   if (placing || (placeAt && metersApart(placeAt, pos) < PLACE_EVERY_M)) return;
   placing = true;
-  placeAt = pos;
   const id = session;
   try {
     const res = await fetch(`/api/place?lat=${pos[1]}&lon=${pos[0]}`);
     if (res.ok && id === session) {
       const { name } = await res.json();
+      placeAt = pos;
       if (name) mm('hud-place').textContent = name;
     }
   } catch { /* keep the last name */ }

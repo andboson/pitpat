@@ -14,7 +14,7 @@ import (
 	"github.com/andboson/pitpat/internal/mapillary"
 )
 
-const maxTokenBody = 4 << 10
+const maxBody = 4 << 10
 
 type settings struct {
 	store *config.Store
@@ -33,7 +33,7 @@ func (s settings) saveToken(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 	}
 
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTokenBody)).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return
@@ -75,14 +75,18 @@ func (s settings) saveUnits(w http.ResponseWriter, r *http.Request) {
 		Units string `json:"units"`
 	}
 
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTokenBody)).Decode(&body); err != nil ||
-		(body.Units != config.UnitsMetric && body.Units != config.UnitsImperial) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return
 	}
 
-	if err := s.store.SetUnits(body.Units); err != nil {
+	switch err := s.store.SetUnits(body.Units); {
+	case errors.Is(err, config.ErrUnknownUnits):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	case err != nil:
 		slog.Error("couldn't save the units", "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "save_failed"})
 
