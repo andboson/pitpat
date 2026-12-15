@@ -171,3 +171,32 @@ func Test_Walk(t *testing.T) {
 		}
 	})
 }
+
+func Test_Walk_lifecycle(t *testing.T) {
+	begin := call{method: http.MethodPost, target: "/api/walk", body: `{"imageId":"A0"}`}
+	end := call{method: http.MethodPost, target: "/api/walk/end"}
+	path := call{method: http.MethodGet, target: "/api/walk/path"}
+
+	t.Run("End ends the walk, and a second End finds none", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		require.Equal(t, http.StatusNotFound, e.do(t, end).Code)
+
+		e.do(t, begin)
+		require.Equal(t, http.StatusNoContent, e.do(t, end).Code)
+		require.Equal(t, http.StatusNotFound, e.do(t, path).Code)
+		require.Equal(t, http.StatusNotFound, e.do(t, end).Code)
+	})
+
+	t.Run("treadmill readings pause a live walk without ending it, and are ignored with no walk", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		e.events.onSpeed(1.5) // no walk yet
+
+		e.do(t, begin)
+		e.events.onSpeed(1.5)
+		e.events.onSpeed(0)
+		require.Equal(t, http.StatusOK, e.do(t, path).Code, "paused, still live")
+
+		e.events.onSpeed(0) // not 5 minutes later
+		require.Equal(t, http.StatusOK, e.do(t, path).Code)
+	})
+}

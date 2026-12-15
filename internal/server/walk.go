@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/walk"
@@ -23,6 +24,7 @@ type walks struct {
 
 	mu      sync.Mutex
 	current *walk.Session
+	life    *walk.Lifecycle // of current
 }
 
 // Close ends the live walk, if any, and waits for its background prefetching to stop.
@@ -32,7 +34,7 @@ func (k *walks) Close() {
 
 	if k.current != nil {
 		k.current.Close()
-		k.current = nil
+		k.current, k.life = nil, nil
 	}
 }
 
@@ -70,14 +72,70 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 
 	k.mu.Lock()
 	old := k.current
-	k.current = sess
+	k.current, k.life = sess, &walk.Lifecycle{}
 	k.mu.Unlock()
 
 	if old != nil {
 		old.Close()
 	}
 
+	k.events.setWalk(walk.Waiting)
+
 	k.respond(w, r, sess, 0)
+}
+
+// speed feeds a treadmill reading to the live walk and ends it when the lifecycle says so.
+func (k *walks) speed(kmh float64) {
+	k.mu.Lock()
+	life := k.life
+	k.mu.Unlock()
+
+	if life == nil {
+		return
+	}
+
+	before := life.Phase()
+	if after := life.Speed(kmh, time.Now()); after == walk.Ended {
+		k.finish(life)
+	} else if after != before {
+		k.events.setWalk(after)
+	}
+}
+
+// finish ends the walk life belongs to and tells the browsers; a replaced walk is left alone.
+// ponytail: nothing is saved yet; #11 adds the GPX write here.
+func (k *walks) finish(life *walk.Lifecycle) {
+	k.mu.Lock()
+	sess := k.current
+
+	if k.life != life {
+		k.mu.Unlock()
+
+		return
+	}
+
+	k.current, k.life = nil, nil
+	k.mu.Unlock()
+
+	sess.Close()
+	k.events.setWalk(walk.Ended)
+}
+
+// end answers POST /api/walk/end: end the live walk now.
+func (k *walks) end(w http.ResponseWriter, _ *http.Request) {
+	k.mu.Lock()
+	life := k.life
+	k.mu.Unlock()
+
+	if life == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_walk"})
+
+		return
+	}
+
+	life.End()
+	k.finish(life)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // path answers GET /api/walk/path?from=N: the path from image N on, extended ahead of the walker.
