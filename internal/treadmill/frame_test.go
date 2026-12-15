@@ -1,11 +1,13 @@
 package treadmill
 
 import (
+	"encoding/binary"
 	"encoding/csv"
 	"encoding/hex"
 	"os"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -63,9 +65,14 @@ func Test_Decode_rejectsBadFrames(t *testing.T) {
 	wrongHeader := append([]byte(nil), good...)
 	wrongHeader[0] = 0x00
 
+	wrongSecond := append([]byte(nil), good...)
+	wrongSecond[1] = 0x00
+
 	tests := map[string][]byte{
 		"wrong header": wrongHeader,
+		"wrong second": wrongSecond,
 		"too short":    good[:10],
+		"one short":    good[:minFrameLen-1],
 		"empty":        nil,
 	}
 
@@ -87,4 +94,22 @@ func Test_Decode_copiesRaw(t *testing.T) {
 	raw[3] = 0xff // the Bluetooth stack reuses its buffer
 
 	require.Zero(t, got.Raw[3])
+}
+
+func Test_Decode_fieldsAtMinLength(t *testing.T) {
+	raw := make([]byte, minFrameLen)
+	raw[0], raw[1] = 0x66, 0x35
+	binary.BigEndian.PutUint16(raw[3:5], 1500) // speed differs from target
+	binary.BigEndian.PutUint16(raw[5:7], 2500)
+	binary.BigEndian.PutUint32(raw[7:11], 123456)
+	raw[19] = 7
+	binary.BigEndian.PutUint32(raw[20:24], 90_000)
+
+	got, err := Decode(raw)
+	require.NoError(t, err)
+	require.InDelta(t, 1.5, got.SpeedKmh, 1e-9)
+	require.InDelta(t, 2.5, got.TargetKmh, 1e-9)
+	require.Equal(t, uint32(123456), got.DistanceM)
+	require.Equal(t, byte(7), got.Byte19)
+	require.Equal(t, 90*time.Second, got.Elapsed)
 }

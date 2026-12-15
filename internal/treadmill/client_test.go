@@ -3,12 +3,12 @@ package treadmill
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 )
 
 var goodFrame = func() []byte {
@@ -19,43 +19,28 @@ var goodFrame = func() []byte {
 	return b
 }()
 
-type fakeSession struct {
-	done chan struct{}
-	once sync.Once
+// link is one fake connection: its notify callback and a channel to drop it.
+type link struct {
+	notify chan func([]byte)
+	drop   chan struct{}
 }
 
-func (s *fakeSession) Done() <-chan struct{} { return s.done }
+// expectConnect makes radio's next Connect succeed and returns the link it hands out.
+func expectConnect(ctrl *gomock.Controller, radio *MockRadio) *link {
+	l := &link{notify: make(chan func([]byte), 1), drop: make(chan struct{})}
 
-func (s *fakeSession) Close() error {
-	s.once.Do(func() { close(s.done) })
+	sess := NewMockSession(ctrl)
+	sess.EXPECT().Done().Return((<-chan struct{})(l.drop)).AnyTimes()
+	sess.EXPECT().Close().Return(nil).AnyTimes()
 
-	return nil
-}
+	radio.EXPECT().Connect(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, notify func([]byte)) (Session, error) {
+			l.notify <- notify
 
-// fakeRadio fails the first failures connects, then hands out sessions and records them.
-type fakeRadio struct {
-	failures int
-	sessions chan *fakeSession
-	notify   chan func([]byte)
-}
+			return sess, nil
+		})
 
-func newFakeRadio(failures int) *fakeRadio {
-	return &fakeRadio{failures: failures, sessions: make(chan *fakeSession, 10), notify: make(chan func([]byte), 10)}
-}
-
-func (r *fakeRadio) Connect(_ context.Context, notify func([]byte)) (Session, error) {
-	if r.failures > 0 {
-		r.failures--
-
-		return nil, errors.New("no adapter")
-	}
-
-	s := &fakeSession{done: make(chan struct{})}
-	r.sessions <- s
-
-	r.notify <- notify
-
-	return s, nil
+	return l
 }
 
 func recvState(t *testing.T, c *Client) State {
@@ -75,7 +60,10 @@ func recvState(t *testing.T, c *Client) State {
 
 func Test_Client_reconnectsAfterDrop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		radio := newFakeRadio(0)
+		ctrl := gomock.NewController(t)
+		radio := NewMockRadio(ctrl)
+		first := expectConnect(ctrl, radio)
+		second := expectConnect(ctrl, radio)
 		c := New(radio)
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -86,23 +74,26 @@ func Test_Client_reconnectsAfterDrop(t *testing.T) {
 		require.Equal(t, Scanning, recvState(t, c))
 		require.Equal(t, Connected, recvState(t, c))
 
-		(<-radio.notify)(goodFrame)
+		(<-first.notify)(goodFrame)
 		synctest.Wait()
 		require.InDelta(t, 0.016, (<-c.Frames()).SpeedKmh, 1e-9)
 
-		require.NoError(t, (<-radio.sessions).Close()) // the link drops
+		close(first.drop) // the link drops
 		require.Equal(t, Disconnected, recvState(t, c))
 
 		time.Sleep(retryEvery)
 		require.Equal(t, Scanning, recvState(t, c))
 		require.Equal(t, Connected, recvState(t, c))
-		require.Len(t, radio.sessions, 1, "a second session")
+		require.Len(t, second.notify, 1, "a second session")
 	})
 }
 
 func Test_Client_retriesFailedConnect(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		radio := newFakeRadio(2)
+		ctrl := gomock.NewController(t)
+		radio := NewMockRadio(ctrl)
+		radio.EXPECT().Connect(gomock.Any(), gomock.Any()).Return(nil, errors.New("no adapter")).Times(2)
+		expectConnect(ctrl, radio)
 		c := New(radio)
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -119,7 +110,9 @@ func Test_Client_retriesFailedConnect(t *testing.T) {
 
 func Test_Client_silentLinkCountsAsDropped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		radio := newFakeRadio(0)
+		ctrl := gomock.NewController(t)
+		radio := NewMockRadio(ctrl)
+		expectConnect(ctrl, radio)
 		c := New(radio)
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -135,9 +128,40 @@ func Test_Client_silentLinkCountsAsDropped(t *testing.T) {
 	})
 }
 
+func Test_Client_framesKeepLinkAlive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		radio := NewMockRadio(ctrl)
+		l := expectConnect(ctrl, radio)
+		c := New(radio)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		go c.Run(ctx)
+
+		require.Equal(t, Scanning, recvState(t, c))
+		require.Equal(t, Connected, recvState(t, c))
+
+		notify := <-l.notify
+
+		// Together the sleeps outlast staleAfter, so only the frame in between keeps the link up.
+		time.Sleep(staleAfter - time.Second)
+		notify(goodFrame)
+		time.Sleep(staleAfter - time.Second)
+		synctest.Wait()
+		require.Empty(t, c.States(), "link dropped despite frames")
+
+		time.Sleep(2 * time.Second)
+		require.Equal(t, Disconnected, recvState(t, c))
+	})
+}
+
 func Test_Client_dropsUndecodableFrames(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		radio := newFakeRadio(0)
+		ctrl := gomock.NewController(t)
+		radio := NewMockRadio(ctrl)
+		l := expectConnect(ctrl, radio)
 		c := New(radio)
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -147,7 +171,7 @@ func Test_Client_dropsUndecodableFrames(t *testing.T) {
 
 		synctest.Wait()
 
-		notify := <-radio.notify
+		notify := <-l.notify
 		notify([]byte{1, 2, 3})
 		notify(goodFrame)
 
@@ -155,4 +179,10 @@ func Test_Client_dropsUndecodableFrames(t *testing.T) {
 
 		require.Len(t, c.Frames(), 1)
 	})
+}
+
+func Test_State_String(t *testing.T) {
+	require.Equal(t, "scanning", Scanning.String())
+	require.Equal(t, "State(7)", State(7).String())
+	require.Equal(t, "State(-1)", State(-1).String())
 }

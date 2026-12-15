@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -52,8 +53,16 @@ func run() error {
 
 	tm := treadmill.New(treadmill.NewBLE())
 
-	go tm.Run(ctx)
-	go logTreadmill(ctx, tm)
+	var wg sync.WaitGroup
+
+	wg.Go(func() { tm.Run(ctx) })
+	wg.Go(func() { logTreadmill(ctx, tm) })
+
+	// Wait for Run so it closes the Bluetooth link before the process exits.
+	defer func() {
+		stop()
+		wg.Wait()
+	}()
 
 	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", *addr)
 	if err != nil {

@@ -1,8 +1,11 @@
 package treadmill
 
+//go:generate mockgen -source=$GOFILE -destination=mock_client_test.go -package=treadmill
+
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"time"
 )
 
@@ -23,7 +26,12 @@ const (
 )
 
 func (s State) String() string {
-	return [...]string{"disconnected", "scanning", "connected"}[s]
+	names := [...]string{"disconnected", "scanning", "connected"}
+	if s < 0 || int(s) >= len(names) {
+		return "State(" + strconv.Itoa(int(s)) + ")"
+	}
+
+	return names[s]
 }
 
 // Session is one live subscription to a treadmill. There is no way to write to it.

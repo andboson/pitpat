@@ -17,8 +17,8 @@ const (
 	notifyUUID  = "0000fba2-0000-1000-8000-00805f9b34fb"
 )
 
-// ErrNotFound means a scan ended without finding a treadmill.
-var ErrNotFound = errors.New("no PitPat treadmill found")
+// errNotFound is a scan that ended on its own without a treadmill; callers only see it wrapped.
+var errNotFound = errors.New("no PitPat treadmill found")
 
 // BLE is the Radio backed by the system Bluetooth adapter.
 type BLE struct {
@@ -92,7 +92,7 @@ func (b *BLE) find(ctx context.Context) (bluetooth.Address, error) {
 		}
 
 		if err == nil {
-			err = ErrNotFound
+			err = errNotFound
 		}
 
 		return bluetooth.Address{}, fmt.Errorf("scan: %w", err)
