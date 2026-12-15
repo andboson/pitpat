@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -233,24 +234,70 @@ func (w *stuckWriter) SetWriteDeadline(d time.Time) error {
 }
 
 func (w *stuckWriter) Write([]byte) (int, error) {
-	if w.deadline.IsZero() { // no deadline set: stay stuck long enough for the test to notice
-		w.deadline = time.Now().Add(5 * time.Second)
-	}
-
 	time.Sleep(time.Until(w.deadline))
 
 	return 0, os.ErrDeadlineExceeded
 }
 
 func Test_Events_sendGivesUpOnStuckBrowser(t *testing.T) {
-	ev := NewEvents()
-	ev.writeTimeout = 50 * time.Millisecond
-	w := &stuckWriter{}
+	synctest.Test(t, func(t *testing.T) {
+		ev := NewEvents()
+		w := &stuckWriter{}
+		start := time.Now()
 
-	start := time.Now()
+		require.False(t, ev.send(w, http.NewResponseController(w), []byte("x")))
+		require.Equal(t, writeTimeout, time.Since(start))
+	})
+}
 
-	require.False(t, ev.send(w, http.NewResponseController(w), []byte("x")))
-	require.Less(t, time.Since(start), 3*time.Second)
+// gatedWriter is a browser that accepts nothing until gate is closed, then everything.
+type gatedWriter struct {
+	httptest.ResponseRecorder
+
+	gate   chan struct{}
+	writes int
+}
+
+func (w *gatedWriter) Write([]byte) (int, error) {
+	<-w.gate
+
+	w.writes++
+	if w.writes > 100 { // a handler spinning on a closed channel keeps writing; end it so the test can fail
+		return 0, os.ErrClosed
+	}
+
+	return 0, nil
+}
+
+func Test_Events_endsStreamOfBrowserDroppedAsTooSlow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ev := NewEvents()
+		w := &gatedWriter{gate: make(chan struct{})}
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			ev.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/events", nil))
+		}()
+
+		synctest.Wait() // subscribed, stuck writing the snapshot
+
+		for range subscriberBuffer + 1 {
+			ev.setMetrics([]byte("m"))
+		}
+
+		close(w.gate)
+		synctest.Wait()
+
+		select {
+		case <-done:
+		default:
+			require.FailNow(t, "stream still open after the browser was dropped")
+		}
+
+		require.Equal(t, 1+subscriberBuffer, w.writes, "snapshot, then the buffered events, nothing after the drop")
+	})
 }
 
 func Test_Events_clientGoneReleasesHandler(t *testing.T) {

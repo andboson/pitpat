@@ -43,6 +43,13 @@
       metrics.classList.toggle('stale', state !== 'connected');
     });
 
+    // EventSource retries by itself; the first state event of the new stream clears this.
+    events.onerror = () => {
+      banner.textContent = 'Lost contact with pitpat';
+      banner.hidden = false;
+      metrics.classList.add('stale');
+    };
+
     events.addEventListener('metrics', (e) => {
       const m = JSON.parse(e.data);
       const s = Math.floor(m.elapsedMs / 1000);

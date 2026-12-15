@@ -30,8 +30,7 @@ type metrics struct {
 // Server-Sent Events: "state" events carry the state name, "metrics" events a metrics object.
 // A new browser first gets the latest state and metrics.
 type Events struct {
-	done         chan struct{}
-	writeTimeout time.Duration
+	done chan struct{}
 
 	mu      sync.Mutex
 	subs    map[chan []byte]struct{}
@@ -42,10 +41,9 @@ type Events struct {
 // NewEvents returns an Events with no browsers and the treadmill disconnected.
 func NewEvents() *Events {
 	return &Events{
-		done:         make(chan struct{}),
-		writeTimeout: writeTimeout,
-		subs:         make(map[chan []byte]struct{}),
-		state:        encode("state", treadmill.Disconnected.String()),
+		done:  make(chan struct{}),
+		subs:  make(map[chan []byte]struct{}),
+		state: encode("state", treadmill.Disconnected.String()),
 	}
 }
 
@@ -154,10 +152,10 @@ func (e *Events) broadcast(msg []byte) {
 }
 
 // send writes events and flushes them, reporting whether the browser is still there.
-// A browser that stops reading would block the write forever and hold up Shutdown, so each write has a deadline.
 func (e *Events) send(w http.ResponseWriter, rc *http.ResponseController, msgs ...[]byte) bool {
 	for _, m := range msgs {
-		_ = rc.SetWriteDeadline(time.Now().Add(e.writeTimeout)) // unsupported writers just keep no deadline
+		// a browser that stops reading would block the write and hold up Shutdown; unsupported writers keep no deadline
+		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
 
 		if _, err := w.Write(m); err != nil {
 			return false
