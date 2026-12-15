@@ -258,13 +258,13 @@ func Test_NearestImage(t *testing.T) {
 		rec := serve(t, images).get(t, "/api/images/nearest?lat=48.8588&lon=2.3&radius=100", nil)
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		require.JSONEq(t, `{"id":"222","sequence":"seqB","lat":48.8588,"lon":2.30002}`, rec.Body.String())
+		require.JSONEq(t, `{"compass_angle":0,"id":"222","sequence":"seqB","lat":48.8588,"lon":2.30002}`, rec.Body.String())
 	})
 
 	t.Run("prefers the clicked sequence", func(t *testing.T) {
 		rec := serve(t, images).get(t, "/api/images/nearest?lat=48.8588&lon=2.3&radius=100&sequence=seqA", nil)
 
-		require.JSONEq(t, `{"id":"111","sequence":"seqA","lat":48.8588,"lon":2.3001}`, rec.Body.String())
+		require.JSONEq(t, `{"compass_angle":0,"id":"111","sequence":"seqA","lat":48.8588,"lon":2.3001}`, rec.Body.String())
 	})
 
 	t.Run("no imagery near the click is a 404 no_imagery", func(t *testing.T) {
