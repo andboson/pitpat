@@ -50,10 +50,17 @@ func (b *BLE) Connect(ctx context.Context, notify func([]byte)) (Session, error)
 	}
 
 	dev, err := untilDone(ctx,
-		func() (bluetooth.Device, error) { return b.adapter.Connect(addr, bluetooth.ConnectionParams{}) },
+		func() (bluetooth.Device, error) {
+			d, err := b.adapter.Connect(addr, bluetooth.ConnectionParams{})
+			if err != nil {
+				return d, fmt.Errorf("connect: %w", err)
+			}
+
+			return d, nil
+		},
 		func(d bluetooth.Device) { _ = d.Disconnect() })
 	if err != nil {
-		return nil, fmt.Errorf("connect: %w", err)
+		return nil, err
 	}
 
 	sess := &bleSession{dev: dev, addr: addr, done: make(chan struct{})}
@@ -69,7 +76,7 @@ func (b *BLE) Connect(ctx context.Context, notify func([]byte)) (Session, error)
 }
 
 // untilDone runs call, which takes no context, and returns early with ctx's error if ctx ends first.
-// A call that finishes after that is undone with discard, so no connection outlives the caller.
+// The error is prefixed "connect:" once. A call that finishes after that is undone with discard, so no connection outlives the caller.
 func untilDone[T any](ctx context.Context, call func() (T, error), discard func(T)) (T, error) {
 	type result struct {
 		v   T

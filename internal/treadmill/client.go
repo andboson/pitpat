@@ -13,6 +13,9 @@ const (
 	retryEvery = 3 * time.Second
 	// staleAfter treats a link with no frames as dropped: not every stack reports a lost connection.
 	staleAfter = 10 * time.Second
+	// connectTimeout bounds one Connect call: a scan with no treadmill in range blocks until stopped,
+	// which would keep Run from ever reporting Disconnected.
+	connectTimeout = 15 * time.Second
 	// unreachableAfter is how long failed connects keep reporting Scanning before the client reports Disconnected.
 	// The maintainer didn't pick it; 30 seconds is a default.
 	unreachableAfter = 30 * time.Second
@@ -20,9 +23,10 @@ const (
 
 // State is where the treadmill link stands.
 //
-// A client that has never connected, or lost its link, reports Scanning while it retries. If
-// unreachableAfter passes without a successful connection (Bluetooth off, treadmill out of range) it
-// reports Disconnected and stays there until a connect succeeds, so a UI can tell an outage from a scan.
+// A client that has never connected, or lost its link, reports Scanning while it retries; an ordinary
+// drop goes straight from Connected to Scanning. If unreachableAfter passes without a successful
+// connection (Bluetooth off, treadmill out of range) it reports Disconnected and stays there until a
+// connect succeeds, so a UI can tell an outage from a scan.
 type State int
 
 // The states a Client reports, in the order a healthy link goes through them.
@@ -92,7 +96,10 @@ func (c *Client) Run(ctx context.Context) {
 			c.setState(ctx, Scanning)
 		}
 
-		sess, err := c.radio.Connect(ctx, c.notify)
+		attempt, cancel := context.WithTimeout(ctx, connectTimeout)
+		sess, err := c.radio.Connect(attempt, c.notify)
+
+		cancel()
 
 		switch {
 		case err == nil:
@@ -102,6 +109,8 @@ func (c *Client) Run(ctx context.Context) {
 			c.hold(ctx, sess)
 
 			since = time.Now()
+
+			c.setState(ctx, Scanning)
 		case ctx.Err() != nil:
 			return
 		default:
@@ -160,8 +169,6 @@ wait:
 	if err := sess.Close(); err != nil {
 		slog.Warn("closing treadmill link", "err", err)
 	}
-
-	c.setState(ctx, Disconnected)
 }
 
 func (c *Client) notify(raw []byte) {

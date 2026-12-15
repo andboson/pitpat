@@ -82,11 +82,10 @@ func Test_Client_reconnectsAfterDrop(t *testing.T) {
 		synctest.Wait()
 		require.InDelta(t, 0.016, (<-c.Frames()).SpeedKmh, 1e-9)
 
-		close(first.drop) // the link drops
-		require.Equal(t, Disconnected, recvState(t, c))
+		close(first.drop) // the link drops: straight to scanning, no Disconnected in between
+		require.Equal(t, Scanning, recvState(t, c))
 
 		time.Sleep(retryEvery)
-		require.Equal(t, Scanning, recvState(t, c))
 		require.Equal(t, Connected, recvState(t, c))
 		require.Len(t, second.notify, 1, "a second session")
 	})
@@ -128,7 +127,7 @@ func Test_Client_silentLinkCountsAsDropped(t *testing.T) {
 		require.Equal(t, Connected, recvState(t, c))
 
 		time.Sleep(staleAfter + time.Second)
-		require.Equal(t, Disconnected, recvState(t, c))
+		require.Equal(t, Scanning, recvState(t, c))
 	})
 }
 
@@ -157,7 +156,7 @@ func Test_Client_framesKeepLinkAlive(t *testing.T) {
 		require.Empty(t, c.States(), "link dropped despite frames")
 
 		time.Sleep(2 * time.Second)
-		require.Equal(t, Disconnected, recvState(t, c))
+		require.Equal(t, Scanning, recvState(t, c))
 	})
 }
 
@@ -297,16 +296,39 @@ func Test_Client_reportsDisconnectedAfterUnreachableAndResetsOnConnect(t *testin
 		// The timeout counts from the end of this link, not from the start of the run.
 		up.Store(false)
 		close(drop)
-		require.Equal(t, Disconnected, recvState(t, c))
-
-		time.Sleep(retryEvery)
 		require.Equal(t, Scanning, recvState(t, c))
 
-		time.Sleep(unreachableAfter - 2*retryEvery)
+		time.Sleep(unreachableAfter - retryEvery)
 		synctest.Wait()
 		require.Empty(t, c.States(), "still scanning before the timeout")
 
 		time.Sleep(retryEvery)
 		require.Equal(t, Disconnected, recvState(t, c))
+	})
+}
+
+func Test_Client_reportsDisconnectedWhenConnectBlocksUntilCancelled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		radio := NewMockRadio(gomock.NewController(t))
+		radio.EXPECT().Connect(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(ctx context.Context, _ func([]byte)) (Session, error) {
+				<-ctx.Done() // a scan with no treadmill in range blocks like this
+
+				return nil, ctx.Err()
+			}).AnyTimes()
+
+		c := New(radio)
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		go c.Run(ctx)
+
+		require.Equal(t, Scanning, recvState(t, c))
+
+		time.Sleep(unreachableAfter + connectTimeout + retryEvery)
+		require.Equal(t, Disconnected, recvState(t, c))
+
+		cancel() // Ctrl-C is prompt: Run returns while Connect is blocked
+		synctest.Wait()
 	})
 }

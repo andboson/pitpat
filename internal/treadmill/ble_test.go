@@ -25,6 +25,7 @@ func Test_untilDone_returnsOnCancelAndDiscardsLateResult(t *testing.T) {
 			},
 			func(v int) { discarded <- v })
 		require.ErrorIs(t, err, context.Canceled)
+		require.Equal(t, "connect: context canceled", err.Error())
 
 		close(release) // the blocked call finishes after the caller left
 		synctest.Wait()
