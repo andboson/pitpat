@@ -35,7 +35,7 @@ func configPath() (string, error) {
 
 // loadConfig reads path, writing defaults there first if it doesn't exist.
 func loadConfig(path string) (config, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: path is the app's own config file.
 	if errors.Is(err, fs.ErrNotExist) {
 		cfg := defaultConfig()
 		if err := cfg.save(path); err != nil {
@@ -44,6 +44,7 @@ func loadConfig(path string) (config, error) {
 
 		return cfg, nil
 	}
+
 	if err != nil {
 		return config{}, fmt.Errorf("read config: %w", err)
 	}
@@ -60,6 +61,7 @@ func (c config) save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create config dir: %w", err)
 	}
+
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode config: %w", err)
@@ -69,6 +71,7 @@ func (c config) save(path string) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
+
 	if err := os.Rename(tmp, path); err != nil {
 		return fmt.Errorf("replace config: %w", err)
 	}

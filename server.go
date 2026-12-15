@@ -14,6 +14,7 @@ func newHandler() http.Handler {
 	if err != nil {
 		panic(err) // the embed directive guarantees "web" exists
 	}
+
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(web))
 

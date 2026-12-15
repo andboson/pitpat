@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("pitpat stopped", "err", err)
@@ -25,15 +28,18 @@ func main() {
 func run() error {
 	addr := flag.String("addr", "127.0.0.1:0", "listen address; port 0 picks a free port")
 	noBrowser := flag.Bool("no-browser", false, "don't open the browser on start")
+
 	flag.Parse()
 
 	path, err := configPath()
 	if err != nil {
 		return err
 	}
+
 	if _, err := loadConfig(path); err != nil {
 		return err
 	}
+
 	slog.Info("config loaded", "path", path)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -43,21 +49,26 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+
 	link := browserURL(ln.Addr())
-	slog.Info("serving", "url", link)
+	slog.Info("serving", "url", link, "version", version)
 
 	srv := &http.Server{Handler: newHandler(), ReadHeaderTimeout: 5 * time.Second}
 	shutdownDone := make(chan error, 1)
+
 	go func() {
 		<-ctx.Done()
 		stop() // a second Ctrl-C now kills the process instead of waiting
+
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
+
 		shutdownDone <- srv.Shutdown(shutdownCtx)
 	}()
 
 	if !*noBrowser {
-		if err := openBrowser(link); err != nil {
+		// WithoutCancel: the launcher may outlive a shutdown.
+		if err := openBrowser(context.WithoutCancel(ctx), link); err != nil {
 			slog.Warn("couldn't open the browser, open the URL yourself", "url", link, "err", err)
 		}
 	}
