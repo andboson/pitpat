@@ -37,10 +37,10 @@ func newWalkEnv(t *testing.T, branch bool) walkEnv {
 	require.NoError(t, err)
 
 	ev := NewEvents()
-	h, k := newHandler(ev, config.NewStore("", config.Config{MapillaryToken: "tok"}), mapillarytest.Client(t, net...),
+	h, closeWalks := Handler(ev, config.NewStore("", config.Config{MapillaryToken: "tok"}), mapillarytest.Client(t, net...),
 		nominatim.NewClient("test"), images)
 
-	t.Cleanup(k.Close) // before the cache's temp dir goes: prefetching writes there
+	t.Cleanup(closeWalks) // before the cache's temp dir goes: prefetching writes there
 
 	return walkEnv{h: h, events: ev}
 }

@@ -12,20 +12,11 @@ import (
 	"github.com/andboson/pitpat/web"
 )
 
-// Handler serves the embedded web UI, the live event stream at /api/events, the token settings at /api/settings and
-// the start screen's place search, coverage tiles and nearest-image lookup, the cached Mapillary images at /img/{id}, and the live walk at /api/walk.
-//
-// The returned func ends the live walk and waits for its background prefetching; call it after the server has shut down.
+// Handler serves the embedded web UI and the API; the returned func ends the live walk and waits for its
+// prefetching, so call it after the server has shut down.
 //
 //nolint:revive // argument-limit: one dependency per feature, wired once in main
 func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache) (http.Handler, func()) {
-	h, k := newHandler(events, store, mly, geo, images)
-
-	return h, k.Close
-}
-
-//nolint:revive // argument-limit: see Handler
-func newHandler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache) (http.Handler, *walks) {
 	mux := http.NewServeMux()
 	s := settings{store: store, mly: mly}
 	st := start{store: store, mly: mly, geo: geo, images: images}
@@ -44,7 +35,7 @@ func newHandler(events *Events, store *config.Store, mly *mapillary.Client, geo 
 	mux.HandleFunc("GET /img/{id}", localOnly(st.image))
 	mux.Handle("GET /", staticFiles())
 
-	return mux, k
+	return mux, k.Close
 }
 
 // staticFiles serves the embedded UI, pinning the script type: the OS's own type table (the Windows registry)

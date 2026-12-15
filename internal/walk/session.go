@@ -69,8 +69,7 @@ type Config struct {
 	Prefetch Prefetch
 }
 
-// NewSession starts a walk at cfg.ImageID. Its distance counts from zero at this moment: Distance is the events
-// stream's running total, of which only the change from now on is used. The session outlives ctx; Close ends it.
+// NewSession starts a walk at cfg.ImageID, counting distance from now. It outlives ctx; Close ends it.
 func NewSession(ctx context.Context, cfg Config) (*Session, error) {
 	p, err := cfg.Walker.Start(ctx, cfg.ImageID)
 	if err != nil {
@@ -99,21 +98,23 @@ func (s *Session) Close() {
 	s.fetching = nil
 }
 
-// View extends the path to lookaheadM past the walker (stopping at a junction it hasn't reached, unless the walker
-// has: then the picked or straightest branch is taken), prefetches the photos ahead and returns the path from
-// index from.
+// View extends the path lookaheadM past the walker, prefetches the photos ahead and returns the path from index from.
+// It stops at a junction the walker hasn't reached; once reached, the picked or straightest branch is taken.
 func (s *Session) View(ctx context.Context, from int) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	walked := s.walked()
+	prev := s.waiting // kept if extend fails: the client was already shown it
 	s.waiting = nil
 
 	if err := s.extend(ctx, walked); err != nil {
+		s.waiting = prev
+
 		return View{}, err
 	}
 
-	if ahead := s.ahead(walked); ahead > s.prefetched {
+	if ahead := s.ahead(walked); ahead > s.prefetched && s.bg.Err() == nil {
 		ids := make([]string, 0, ahead-s.prefetched)
 		for _, im := range s.p.Images[s.prefetched:ahead] {
 			ids = append(ids, im.ID)

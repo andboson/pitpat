@@ -414,3 +414,41 @@ func Test_ImageBytes(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnreachable)
 	require.NotErrorIs(t, err, ErrInvalidToken)
 }
+
+func Test_Walker_Branches(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("a single way on is no junction", func(t *testing.T) {
+		w := newNetworkClient(t).NewWalker(testToken)
+		p, _ := w.Start(ctx, "A0")
+
+		got, err := w.Branches(ctx, p)
+
+		require.NoError(t, err)
+		require.Nil(t, got)
+	})
+
+	t.Run("a junction lists every way on", func(t *testing.T) {
+		w := newNetworkClient(t).NewWalker(testToken)
+		p, _ := w.Start(ctx, "A0")
+		walk{t, w, p}.to(4, "")
+
+		got, err := w.Branches(ctx, p)
+
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+	})
+
+	t.Run("none while a turn-around is retracing, even where ways lead on", func(t *testing.T) {
+		w := newNetworkClient(t).NewWalker(testToken)
+		p, _ := w.Start(ctx, "A0")
+		walk{t, w, p}.to(4, "") // at the A4 junction
+
+		p.pending = []PathImage{{}} // a retrace step still to hand out
+
+		got, err := w.Branches(ctx, p)
+
+		require.NoError(t, err)
+		require.Nil(t, got)
+	})
+}

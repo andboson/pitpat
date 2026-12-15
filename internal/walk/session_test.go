@@ -246,3 +246,21 @@ func Test_Session_pickSurvivesFailedExtend(t *testing.T) {
 	require.ErrorIs(t, err, mapillary.ErrNoBranch)
 	require.Equal(t, "seqZ", r.s.choices[2], "the pick is kept for the retry")
 }
+
+func Test_Session_failedExtendKeepsJunction(t *testing.T) {
+	r := atJunction(t)
+	r.s.choices[2] = "seqZ" // Next rejects it
+	r.counter += 45
+
+	_, err := r.s.View(t.Context(), 0)
+	require.ErrorIs(t, err, mapillary.ErrNoBranch)
+	require.NotNil(t, r.s.waiting, "the junction the client was shown stays")
+}
+
+func Test_Session_noPrefetchAfterClose(t *testing.T) {
+	r := newRig(t, false)
+	r.s.Close()
+
+	r.view(t, 0)
+	require.Empty(t, r.prefetch)
+}

@@ -29,14 +29,12 @@ type Road struct {
 
 // Line lays out the images of r.
 func Line(r Road) []mapillary.Image {
-	seq, lat, lon, north, east, stepM := r.Seq, r.Lat, r.Lon, r.North, r.East, r.StepM
-
 	out := make([]mapillary.Image, r.N)
 	for i := range out {
 		out[i] = mapillary.Image{
-			ID: fmt.Sprintf("%s%d", strings.TrimPrefix(seq, "seq"), i), Sequence: seq,
-			Lat: lat + float64(i)*north*stepM/MetersPerDeg,
-			Lon: lon + float64(i)*east*stepM/MetersPerDeg*1.6, // 1.6 = 1/cos(51.5 degrees)
+			ID: fmt.Sprintf("%s%d", strings.TrimPrefix(r.Seq, "seq"), i), Sequence: r.Seq,
+			Lat: r.Lat + float64(i)*r.North*r.StepM/MetersPerDeg,
+			Lon: r.Lon + float64(i)*r.East*r.StepM/MetersPerDeg*1.6, // 1.6 = 1/cos(51.5 degrees)
 		}
 	}
 
