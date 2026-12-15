@@ -32,6 +32,15 @@
     #start-choice { font-weight: 600; }
     .pick { color: #111; }
     .pick p { margin: 0 0 .4rem; }
+    #start-choice button { margin-left: .5rem; padding: .25rem .75rem; font: inherit; }
+    #player { position: fixed; inset: 0; z-index: 30; background: #000; overflow: hidden; }
+    #player .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform-origin: center; }
+    #player-status { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); padding: .5rem 1rem; border-radius: .5rem; background: rgba(0,0,0,.7); }
+    #player-turns { position: absolute; bottom: 4rem; left: 50%; transform: translateX(-50%); display: flex; gap: .5rem; }
+    #player-turns button { padding: .6rem 1.2rem; font: inherit; font-size: 1.1rem; border: 2px solid #fff; border-radius: .5rem; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; }
+    #player-turns .default, #player-turns .picked { border-color: #05cb63; }
+    #player-turns .picked { background: #05cb63; color: #000; }
+    #player-credit { position: absolute; right: .5rem; bottom: .5rem; padding: .2rem .5rem; border-radius: .25rem; background: rgba(0,0,0,.6); font-size: .8rem; }
     #settings-note { position: fixed; bottom: 4rem; z-index: 10; left: 0; right: 0; text-align: center; color: #fcd34d; }
   </style>
 </head>
@@ -64,10 +73,20 @@
       </form>
       <ul id="places"></ul>
       <p id="notice" role="status"></p>
-      <p id="start-choice" role="status" hidden>Start: image <span id="start-image"></span></p>
+      <p id="start-choice" role="status" hidden>Start: image <span id="start-image"></span><button type="button" id="start-walk">Walk</button></p>
     </div>
   </main>
+  <section id="player" aria-label="Walk" hidden>
+    <img class="photo" alt="Street view along the walk">
+    <img class="photo" alt="" aria-hidden="true">
+    <p id="player-status" role="status" hidden></p>
+    <div id="player-turns" role="group" aria-label="Which way?" hidden></div>
+    <p id="player-credit">Street imagery ©
+      <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors,
+      <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>
+  </section>
   <script type="module" src="start.js"></script>
+  <script type="module" src="player.js"></script>
   <script>
     const banners = {
       scanning: 'Looking for treadmill…',

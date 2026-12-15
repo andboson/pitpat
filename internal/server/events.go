@@ -36,6 +36,7 @@ type Events struct {
 	subs    map[chan []byte]struct{}
 	state   []byte // latest "state" event, pre-encoded
 	metrics []byte // latest "metrics" event, nil until the first frame
+	total   uint32 // distanceM of that event
 }
 
 // NewEvents returns an Events with no browsers and the treadmill disconnected.
@@ -61,9 +62,11 @@ func (e *Events) Run(ctx context.Context, frames <-chan treadmill.Frame, states 
 			slog.Info("treadmill", "state", s)
 			e.setState(encode("state", s.String()))
 		case f := <-frames:
+			total := dist.Add(f.DistanceM)
+			e.setDistance(total)
 			e.setMetrics(encode("metrics", metrics{
 				SpeedKmh:  f.SpeedKmh,
-				DistanceM: dist.Add(f.DistanceM),
+				DistanceM: total,
 				ElapsedMs: f.Elapsed.Milliseconds(),
 			}))
 		}
@@ -98,6 +101,14 @@ func (e *Events) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Distance is the metres walked since the app started, as the latest "metrics" event says.
+func (e *Events) Distance() uint32 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.total
+}
+
 // subscribe registers a browser and returns its channel with the latest events.
 func (e *Events) subscribe() (chan []byte, [][]byte) {
 	e.mu.Lock()
@@ -119,6 +130,13 @@ func (e *Events) unsubscribe(ch chan []byte) {
 	defer e.mu.Unlock()
 
 	delete(e.subs, ch)
+}
+
+func (e *Events) setDistance(total uint32) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.total = total
 }
 
 // setState remembers msg as the latest "state" event and sends it to every browser.

@@ -13,15 +13,27 @@ import (
 )
 
 // Handler serves the embedded web UI, the live event stream at /api/events, the token settings at /api/settings and
-// the start screen's place search, coverage tiles and nearest-image lookup, and the cached Mapillary images at /img/{id}.
+// the start screen's place search, coverage tiles and nearest-image lookup, the cached Mapillary images at /img/{id}, and the live walk at /api/walk.
 //
 //nolint:revive // argument-limit: one dependency per feature, wired once in main
 func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache) http.Handler {
+	h, _ := newHandler(events, store, mly, geo, images)
+
+	return h
+}
+
+//nolint:revive // argument-limit: see Handler
+func newHandler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache) (http.Handler, *walks) {
 	mux := http.NewServeMux()
 	s := settings{store: store, mly: mly}
 	st := start{store: store, mly: mly, geo: geo, images: images}
 
+	k := &walks{start: st, events: events, prefetch: images.Prefetch}
+
 	mux.Handle("GET /api/events", events)
+	mux.HandleFunc("POST /api/walk", localOnly(k.begin))
+	mux.HandleFunc("GET /api/walk/path", localOnly(k.path))
+	mux.HandleFunc("POST /api/walk/choice", localOnly(k.choose))
 	mux.HandleFunc("GET /api/settings", localOnly(s.status))
 	mux.HandleFunc("PUT /api/settings/token", localOnly(s.saveToken))
 	mux.HandleFunc("GET /api/places", localOnly(st.places))
@@ -30,7 +42,7 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 	mux.HandleFunc("GET /img/{id}", localOnly(st.image))
 	mux.Handle("GET /", staticFiles())
 
-	return mux
+	return mux, k
 }
 
 // staticFiles serves the embedded UI, pinning the script type: the OS's own type table (the Windows registry)

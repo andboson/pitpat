@@ -1,6 +1,7 @@
 package mapillary
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -248,6 +249,58 @@ func (w *Walker) Next(ctx context.Context, p *Path, branch string) (PathImage, e
 	}
 
 	return p.push(PathImage{Image: best.img, Reversed: best.reversed}), nil
+}
+
+// Branch is one way on from the path's last image, as shown to the walker at a junction.
+type Branch struct {
+	Sequence string  `json:"sequence"` // pass to Next to take this way
+	ImageID  string  `json:"imageId"`  // the first image on it
+	TurnDeg  float64 `json:"turnDeg"`  // off the direction of travel, negative left, positive right
+	Default  bool    `json:"default"`  // the way Next takes when none is asked for
+}
+
+// Branches lists the ways on from the path's last image, left to right, when more than one sequence leads on;
+// otherwise, and while a turn-around is retracing, it returns nil.
+func (w *Walker) Branches(ctx context.Context, p *Path) ([]Branch, error) {
+	if len(p.pending) > 0 {
+		return nil, nil
+	}
+
+	last := len(p.Images) - 1
+
+	cands, err := w.candidates(ctx, p, last)
+	if err != nil {
+		return nil, err
+	}
+
+	def, _ := pick(cands, "")
+	here := Point{Lat: p.Images[last].Lat, Lon: p.Images[last].Lon}
+	travel, known := travelBearing(p, last)
+
+	var out []Branch
+
+	for _, c := range cands {
+		if slices.ContainsFunc(out, func(b Branch) bool { return b.Sequence == c.img.Sequence }) {
+			continue
+		}
+
+		best, _ := pick(cands, c.img.Sequence)
+		b := Branch{Sequence: best.img.Sequence, ImageID: best.img.ID, Default: best.img.Sequence == def.img.Sequence}
+
+		if known {
+			b.TurnDeg = math.Mod(bearing(here, Point{Lat: best.img.Lat, Lon: best.img.Lon})-travel+540, 360) - 180
+		}
+
+		out = append(out, b)
+	}
+
+	if len(out) < 2 {
+		return nil, nil
+	}
+
+	slices.SortFunc(out, func(a, b Branch) int { return cmp.Compare(a.TurnDeg, b.TurnDeg) })
+
+	return out, nil
 }
 
 // turnAround retraces the path back to the latest junction with an unvisited way on.
