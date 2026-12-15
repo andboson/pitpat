@@ -80,7 +80,7 @@ func (e *Events) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rc := http.NewResponseController(w)
 
-	if !e.send(w, rc, snapshot...) {
+	if !send(w, rc, snapshot...) {
 		return
 	}
 
@@ -91,7 +91,7 @@ func (e *Events) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-e.done:
 			return
 		case msg, ok := <-ch:
-			if !ok || !e.send(w, rc, msg) { // closed: too slow, EventSource reconnects and gets a snapshot
+			if !ok || !send(w, rc, msg) { // closed: too slow, EventSource reconnects and gets a snapshot
 				return
 			}
 		}
@@ -152,9 +152,9 @@ func (e *Events) broadcast(msg []byte) {
 }
 
 // send writes events and flushes them, reporting whether the browser is still there.
-func (e *Events) send(w http.ResponseWriter, rc *http.ResponseController, msgs ...[]byte) bool {
+func send(w http.ResponseWriter, rc *http.ResponseController, msgs ...[]byte) bool {
 	for _, m := range msgs {
-		// a browser that stops reading would block the write and hold up Shutdown; unsupported writers keep no deadline
+		// a browser that stops reading would block the write and hold up Shutdown
 		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
 
 		if _, err := w.Write(m); err != nil {

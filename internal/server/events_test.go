@@ -241,13 +241,25 @@ func (w *stuckWriter) Write([]byte) (int, error) {
 
 func Test_Events_sendGivesUpOnStuckBrowser(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ev := NewEvents()
 		w := &stuckWriter{}
 		start := time.Now()
 
-		require.False(t, ev.send(w, http.NewResponseController(w), []byte("x")))
+		require.False(t, send(w, http.NewResponseController(w), []byte("x")))
 		require.Equal(t, writeTimeout, time.Since(start))
 	})
+}
+
+// failingFlushWriter accepts every write but cannot flush it to the browser.
+type failingFlushWriter struct {
+	httptest.ResponseRecorder
+}
+
+func (*failingFlushWriter) FlushError() error { return os.ErrClosed }
+
+func Test_send_reportsFlushFailure(t *testing.T) {
+	w := &failingFlushWriter{}
+
+	require.False(t, send(w, http.NewResponseController(w), []byte("x")))
 }
 
 // gatedWriter is a browser that accepts nothing until gate is closed, then everything.
