@@ -1,0 +1,86 @@
+# PitPat virtual walk — plan
+
+Walk real streets and trails on screen while you walk on a PitPat treadmill.
+A local Go program reads the treadmill over Bluetooth LE and drives a browser UI
+that steps through Mapillary photos as the belt moves.
+
+## Decisions
+
+| Area | Decision |
+|---|---|
+| Stack | One Go binary: BLE client + localhost web server + opens the default browser tab. UI is static files embedded in the binary. |
+| Platforms | Windows, macOS, Linux. GitHub Actions builds each on its own OS (macOS BLE needs cgo) and attaches binaries to a release. |
+| Audience | The author first; built so it can be shared later (no hard-coded keys or devices). |
+| Treadmill | Any device whose name starts with `PitPat`, found by scan. Read-only, never sends commands. |
+| Reconnect | On disconnect: banner in the UI, retry every few seconds, keep the same walk. |
+| Imagery | Mapillary. Token asked on a first-run setup page and saved to the config file. |
+| Viewer | Own image player, not MapillaryJS. Images are fetched ahead and kept in a disk cache. |
+| Cache | OS cache dir, capped at ~2 GB (configurable), least-recently-used images are deleted first. |
+| Movement | Free roam from a start point. Treadmill distance moves you along Mapillary sequences. |
+| Junctions | Continue on the branch closest to straight ahead. Arrow keys or a click pick another branch. |
+| Dead end | Turn around and take a different branch at the last junction. |
+| Gaps | Between distant photos: slow zoom into the current photo, cross-fade to the next on arrival. |
+| Start screen | OpenStreetMap map + place search + Mapillary coverage lines. Click a line to start there. |
+| Overlay | Speed, distance, time, pace; mini-map with walked trail; current place name. |
+| Units | Metric by default, switchable to imperial. |
+| Walk lifecycle | Starts when the belt moves, pauses when it stops, ends and saves after 5 min stopped or on End. |
+| Saving | GPX file per walk + a local history page (distance, time, avg speed). |
+
+## Treadmill protocol (inferred, read-only)
+
+- BLE service `0000fba0-…`, notify characteristic `0000fba2-…`. One frame about every second.
+- Frame starts with `0x66 0x35`. Big-endian fields:
+
+| Bytes | Meaning | Unit |
+|---|---|---|
+| 3–4 | current speed | m/h (1500 = 1.5 km/h) |
+| 5–6 | target speed | m/h |
+| 7–10 | distance | m |
+| 19 | unknown slow counter (calories or steps?) | — |
+| 20–23 | elapsed time | ms |
+
+- Still unknown: byte 19 and the last 4 bytes (vary each frame). Verify all fields against the display.
+- Walk progress uses the change in the distance counter, not its absolute value, so a counter reset
+  (treadmill restart) never makes the position jump.
+- Sample frames: `testdata/frames.csv` (column `raw`). Prototype logger: `tools/pitpat_log.py`.
+
+## Architecture
+
+```
+treadmill ──BLE──> Go: ble (scan, decode, reconnect)
+                     │ metrics
+                     ▼
+                   session (start/pause/end, distance deltas, GPX)
+                     │ SSE /api/events
+                     ▼
+browser UI  <── http ── Go: server (embedded UI, /api/*, /img/* from cache)
+   │                         │
+   │                         └── mapillary client + disk cache (prefetch ahead)
+   └── OSM tiles, Nominatim search / reverse (direct from browser)
+```
+
+Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserCacheDir`):
+`config.json` (token, units, cache cap), `walks/*.gpx`, `walks/index.json`.
+
+## Third-party rules to respect
+
+- Mapillary: images are CC BY-SA; show attribution in the player.
+- Nominatim: max 1 request/second, identify the app; throttle reverse lookups.
+- OSM tiles: attribution on every map.
+
+## Work breakdown
+
+Each item is a GitHub issue on the project board, roughly in order.
+
+1. **Skeleton** — Go module, HTTP server with embedded UI, config file, open default browser.
+2. **Treadmill BLE** — scan for `PitPat*`, connect, decode frames (unit test on `testdata/frames.csv`), auto-reconnect.
+3. **Live metrics to UI** — SSE stream, distance-delta handling, connection-state banner.
+4. **First-run setup** — page that asks for the Mapillary token and saves it.
+5. **Start screen** — OSM map, place search, Mapillary coverage layer, click to choose start image.
+6. **Mapillary navigation** — client for nearby images and sequences; next-image logic (straightest branch, junction choice, dead-end turn-around).
+7. **Image cache + prefetch** — disk cache with ~2 GB LRU cap, prefetch the next images along the path.
+8. **Walk player** — distance-paced stepping, slow zoom + cross-fade, arrow-key / click branch choice, attribution.
+9. **Walk overlay** — metrics, units toggle, mini-map with trail, place name.
+10. **Walk lifecycle** — auto start / pause / end after 5 min, End button.
+11. **GPX + history** — write GPX per walk, history page.
+12. **Release builds** — GitHub Actions matrix for Windows, macOS, Linux; release assets.
