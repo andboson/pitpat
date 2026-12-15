@@ -16,7 +16,9 @@ import (
 
 // testHandler is Handler with a throwaway config and the real Mapillary client, for tests that only use /api/events.
 func testHandler(events *Events) http.Handler {
-	return Handler(events, config.NewStore("", config.Default()), mapillary.NewClient(), nominatim.NewClient("test"), nil)
+	h, _ := Handler(events, config.NewStore("", config.Default()), mapillary.NewClient(), nominatim.NewClient("test"), nil)
+
+	return h
 }
 
 func Test_Handler_servesEmbeddedIndex(t *testing.T) {

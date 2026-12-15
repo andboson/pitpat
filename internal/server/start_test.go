@@ -49,7 +49,7 @@ func newStartEnv(t *testing.T, token string, geo, mly http.HandlerFunc) startEnv
 	cfg.MapillaryToken = token
 
 	geoClient := &nominatim.Client{HTTP: geoSrv.Client(), BaseURL: geoSrv.URL, UserAgent: "pitpat/test"}
-	h := Handler(NewEvents(), config.NewStore("", cfg),
+	h, _ := Handler(NewEvents(), config.NewStore("", cfg),
 		&mapillary.Client{HTTP: mlySrv.Client(), BaseURL: mlySrv.URL, TileURL: mlySrv.URL}, geoClient, nil)
 
 	return startEnv{h: h, geo: geoClient, geoCalls: &geoCalls, mlyCalls: &mlyCalls}
@@ -223,7 +223,7 @@ func Test_Tiles(t *testing.T) {
 		// A transport failure is where a URL error would usually leak the token.
 		logs.Reset()
 
-		bad := Handler(NewEvents(), config.NewStore("", config.Config{MapillaryToken: secretToken}),
+		bad, _ := Handler(NewEvents(), config.NewStore("", config.Config{MapillaryToken: secretToken}),
 			&mapillary.Client{HTTP: &http.Client{}, TileURL: "http://127.0.0.1:1"}, nominatim.NewClient("test"), nil)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/tiles/6/1/1", nil)
 		req.Host = localHost
