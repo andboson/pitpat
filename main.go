@@ -1,0 +1,74 @@
+// Command pitpat shows a virtual walk in the browser, paced by a PitPat treadmill.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("pitpat stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	addr := flag.String("addr", "127.0.0.1:0", "listen address; port 0 picks a free port")
+	noBrowser := flag.Bool("no-browser", false, "don't open the browser on start")
+	flag.Parse()
+
+	path, err := configPath()
+	if err != nil {
+		return err
+	}
+	if _, err := loadConfig(path); err != nil {
+		return err
+	}
+	slog.Info("config loaded", "path", path)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", *addr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	link := browserURL(ln.Addr())
+	slog.Info("serving", "url", link)
+
+	srv := &http.Server{Handler: newHandler(), ReadHeaderTimeout: 5 * time.Second}
+	shutdownDone := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		stop() // a second Ctrl-C now kills the process instead of waiting
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		shutdownDone <- srv.Shutdown(shutdownCtx)
+	}()
+
+	if !*noBrowser {
+		if err := openBrowser(link); err != nil {
+			slog.Warn("couldn't open the browser, open the URL yourself", "url", link, "err", err)
+		}
+	}
+
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("serve: %w", err)
+	}
+	// Serve returns as soon as Shutdown starts; wait for in-flight requests to finish.
+	if err := <-shutdownDone; err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+
+	return nil
+}
