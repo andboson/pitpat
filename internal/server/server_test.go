@@ -10,7 +10,7 @@ import (
 )
 
 func Test_Handler_servesEmbeddedIndex(t *testing.T) {
-	srv := httptest.NewServer(Handler())
+	srv := httptest.NewServer(Handler(NewEvents()))
 	t.Cleanup(srv.Close)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/", nil)
