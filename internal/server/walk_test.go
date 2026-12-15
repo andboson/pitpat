@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/mapillary/mapillarytest"
 	"github.com/andboson/pitpat/internal/nominatim"
+	"github.com/andboson/pitpat/internal/walk"
 )
 
 // walkEnv is a handler over a road going north (A0-A5, 20 m apart) with a fork east at A2 when branch is set.
@@ -185,6 +187,29 @@ func Test_Walk_lifecycle(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, e.do(t, end).Code)
 		require.Equal(t, http.StatusNotFound, e.do(t, path).Code)
 		require.Equal(t, http.StatusNotFound, e.do(t, end).Code)
+	})
+
+	t.Run("a walk stopped for the timeout ends, and browsers are told", func(t *testing.T) {
+		now := time.Unix(1000, 0)
+		clock = func() time.Time { return now }
+
+		t.Cleanup(func() { clock = time.Now })
+
+		e := newWalkEnv(t, false)
+		e.do(t, begin)
+
+		e.events.onSpeed(1.5)
+
+		for range int(walk.StopTimeout/time.Second) + 1 { // readings a second apart, as the treadmill sends them
+			now = now.Add(time.Second)
+
+			e.events.onSpeed(0)
+		}
+
+		require.Equal(t, http.StatusNotFound, e.do(t, path).Code)
+
+		_, snapshot := e.events.subscribe()
+		require.Contains(t, string(snapshot[len(snapshot)-1]), `"ended"`)
 	})
 
 	t.Run("treadmill readings pause a live walk without ending it, and are ignored with no walk", func(t *testing.T) {

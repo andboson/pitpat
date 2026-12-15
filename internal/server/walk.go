@@ -16,6 +16,9 @@ import (
 // maxBodyBytes caps the small JSON bodies the walk routes read.
 const maxBodyBytes = 4 << 10
 
+// clock tells the time to the walk lifecycle; tests replace it.
+var clock = time.Now
+
 // walks serves the live walk: one session at a time, a new start replaces it.
 type walks struct {
 	start    start
@@ -25,10 +28,13 @@ type walks struct {
 	mu      sync.Mutex
 	current *walk.Session
 	life    *walk.Lifecycle // of current
+	closing sync.WaitGroup  // sessions finish is still closing
 }
 
 // Close ends the live walk, if any, and waits for its background prefetching to stop.
 func (k *walks) Close() {
+	k.closing.Wait()
+
 	k.mu.Lock()
 	defer k.mu.Unlock()
 
@@ -95,8 +101,8 @@ func (k *walks) speed(kmh float64) {
 	}
 
 	before := life.Phase()
-	if after := life.Speed(kmh, time.Now()); after == walk.Ended {
-		k.finish(life)
+	if after := life.Speed(kmh, clock()); after == walk.Ended {
+		k.finish(life) // does not wait for the session to wind down: this runs on the events loop
 	} else if after != before {
 		k.events.setWalk(after)
 	}
@@ -117,8 +123,8 @@ func (k *walks) finish(life *walk.Lifecycle) {
 	k.current, k.life = nil, nil
 	k.mu.Unlock()
 
-	sess.Close()
 	k.events.setWalk(walk.Ended)
+	k.closing.Go(sess.Close)
 }
 
 // end answers POST /api/walk/end: end the live walk now.

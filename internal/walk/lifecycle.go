@@ -8,6 +8,10 @@ import (
 // StopTimeout is how long the belt may stay stopped before the walk ends.
 const StopTimeout = 5 * time.Minute
 
+// maxGap is the longest silence between readings (about 1 s apart) that still counts as stopped time; a longer one
+// is a Bluetooth drop, and stopped time before and after it is not added up across it.
+const maxGap = 10 * time.Second
+
 // Phase is where a walk is in its life.
 type Phase int
 
@@ -24,12 +28,13 @@ func (p Phase) String() string {
 }
 
 // Lifecycle is the walk's state machine: it starts walking when the belt moves, pauses when it stops, and ends
-// after StopTimeout stopped or on End. A Bluetooth drop feeds it nothing, so it never ends a walk. Safe for
+// after StopTimeout stopped (a walk the belt never started included) or on End. A Bluetooth drop feeds it nothing, so it never ends a walk. Safe for
 // concurrent use; time comes from the caller.
 type Lifecycle struct {
 	mu      sync.Mutex
 	phase   Phase
-	stopped time.Time // when the belt stopped, while Paused
+	stopped time.Time // when the belt stopped (or the walk began unmoved), moved on by every Bluetooth gap since
+	last    time.Time // of the latest reading
 }
 
 // Phase is the current phase.
@@ -45,13 +50,21 @@ func (l *Lifecycle) Speed(kmh float64, now time.Time) Phase {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	if gap := now.Sub(l.last); !l.last.IsZero() && !l.stopped.IsZero() && gap > maxGap {
+		l.stopped = l.stopped.Add(gap)
+	}
+
+	l.last = now
+
 	switch {
 	case l.phase == Ended:
 	case kmh > 0:
 		l.phase = Walking
 	case l.phase == Walking:
 		l.phase, l.stopped = Paused, now
-	case l.phase == Paused && now.Sub(l.stopped) >= StopTimeout:
+	case l.stopped.IsZero(): // waiting, first reading: the timeout runs from here
+		l.stopped = now
+	case now.Sub(l.stopped) >= StopTimeout: // waiting or paused
 		l.phase = Ended
 	}
 
