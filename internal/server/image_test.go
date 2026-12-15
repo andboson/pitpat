@@ -45,7 +45,7 @@ func Test_Image(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	h := Handler(NewEvents(), config.NewStore("", config.Config{MapillaryToken: "tok"}), client, nominatim.NewClient("test"), cache)
+	h, _ := Handler(NewEvents(), config.NewStore("", config.Config{MapillaryToken: "tok"}), client, nominatim.NewClient("test"), cache)
 
 	get := func(target string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
@@ -80,7 +80,7 @@ func Test_Image_noToken(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	h := Handler(NewEvents(), config.NewStore("", config.Default()), &mapillary.Client{}, nominatim.NewClient("test"), cache)
+	h, _ := Handler(NewEvents(), config.NewStore("", config.Default()), &mapillary.Client{}, nominatim.NewClient("test"), cache)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/img/42", nil)
 	req.Host = localHost
 	rec := httptest.NewRecorder()

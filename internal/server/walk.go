@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"sync"
@@ -127,6 +128,9 @@ func (k *walks) choose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "no_junction"})
 	case errors.Is(err, mapillary.ErrNoBranch):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no_branch"})
+	case err != nil:
+		slog.Error("walk choice failed", "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

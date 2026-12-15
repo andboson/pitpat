@@ -167,3 +167,24 @@ func Test_Session_counterResetIsNoProgress(t *testing.T) {
 
 	require.Len(t, r.view(t, 0).Steps, 9)
 }
+
+func Test_Session_lookaheadBoundary(t *testing.T) {
+	r := newRig(t, false)
+	r.view(t, 0) // prefetched A0-A7
+
+	r.counter += 9 // lookahead ends at 159 m, just short of A8 (160 m)
+	r.view(t, 0)
+	require.Len(t, r.prefetch, 1, "nothing new")
+
+	r.counter += 2 // 161 m: A8 is in, A9 (180 m) is not
+	r.view(t, 0)
+	require.Equal(t, []string{"A8"}, r.prefetch[1])
+}
+
+func Test_Session_fromPastTheEnd(t *testing.T) {
+	r := newRig(t, false)
+
+	v := r.view(t, 1000)
+	require.Equal(t, 9, v.From, "clamped to the path length")
+	require.Empty(t, v.Steps)
+}

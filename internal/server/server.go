@@ -15,11 +15,13 @@ import (
 // Handler serves the embedded web UI, the live event stream at /api/events, the token settings at /api/settings and
 // the start screen's place search, coverage tiles and nearest-image lookup, the cached Mapillary images at /img/{id}, and the live walk at /api/walk.
 //
+// The returned func ends the live walk and waits for its background prefetching; call it after the server has shut down.
+//
 //nolint:revive // argument-limit: one dependency per feature, wired once in main
-func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache) http.Handler {
-	h, _ := newHandler(events, store, mly, geo, images)
+func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache) (http.Handler, func()) {
+	h, k := newHandler(events, store, mly, geo, images)
 
-	return h
+	return h, k.Close
 }
 
 //nolint:revive // argument-limit: see Handler

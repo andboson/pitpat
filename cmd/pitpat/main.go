@@ -90,7 +90,10 @@ func run() error {
 		return err
 	}
 
-	srv := &http.Server{Handler: server.Handler(events, store, mly, nominatim.NewClient(userAgent), images), ReadHeaderTimeout: 5 * time.Second}
+	handler, closeWalk := server.Handler(events, store, mly, nominatim.NewClient(userAgent), images)
+	defer closeWalk()
+
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	shutdownDone := make(chan error, 1)
 
 	go func() {
