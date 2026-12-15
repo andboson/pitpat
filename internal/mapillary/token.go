@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -21,15 +22,20 @@ var (
 	ErrUnreachable  = errors.New("couldn't reach mapillary")
 )
 
-// Client is a Mapillary API client; HTTP and BaseURL are injectable for tests. A nil HTTP means NewClient's default.
+// defaultTileURL is Mapillary's vector-tile host.
+const defaultTileURL = "https://tiles.mapillary.com"
+
+// Client is a Mapillary API client; HTTP, BaseURL and TileURL are injectable for tests. A nil HTTP means NewClient's
+// default.
 type Client struct {
 	HTTP    *http.Client
 	BaseURL string
+	TileURL string
 }
 
 // NewClient returns a client for the real Mapillary API.
 func NewClient() *Client {
-	return &Client{HTTP: &http.Client{Timeout: 10 * time.Second}, BaseURL: defaultBaseURL}
+	return &Client{HTTP: &http.Client{Timeout: 10 * time.Second}, BaseURL: defaultBaseURL, TileURL: defaultTileURL}
 }
 
 // ValidateToken makes one minimal authenticated request: a one-image search in a tiny box.
@@ -50,14 +56,9 @@ func (c *Client) ValidateToken(ctx context.Context, token string) error {
 	// The header, not an access_token query parameter, keeps the token out of URLs and error messages.
 	req.Header.Set("Authorization", "OAuth "+token)
 
-	hc := c.HTTP
-	if hc == nil {
-		hc = NewClient().HTTP
-	}
-
-	resp, err := hc.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return err
 	}
 
 	defer func() { _ = resp.Body.Close() }()
@@ -73,4 +74,23 @@ func (c *Client) ValidateToken(ctx context.Context, token string) error {
 	default:
 		return fmt.Errorf("%w: status %d", ErrUnreachable, resp.StatusCode)
 	}
+}
+
+// do sends req and wraps a transport failure as ErrUnreachable without the request URL, which may carry the token.
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	hc := c.HTTP
+	if hc == nil {
+		hc = NewClient().HTTP
+	}
+
+	resp, err := hc.Do(req)
+	if err != nil {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
+
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+
+	return resp, nil
 }

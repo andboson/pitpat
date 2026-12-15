@@ -18,6 +18,7 @@ import (
 	"github.com/andboson/pitpat/internal/browser"
 	"github.com/andboson/pitpat/internal/config"
 	"github.com/andboson/pitpat/internal/mapillary"
+	"github.com/andboson/pitpat/internal/nominatim"
 	"github.com/andboson/pitpat/internal/server"
 	"github.com/andboson/pitpat/internal/treadmill"
 )
@@ -79,7 +80,8 @@ func run() error {
 	link := browser.URL(ln.Addr())
 	slog.Info("serving", "url", link, "version", version)
 
-	srv := &http.Server{Handler: server.Handler(events, store, mapillary.NewClient()), ReadHeaderTimeout: 5 * time.Second}
+	userAgent := "pitpat/" + version + " (virtual walking app; https://github.com/andboson/pitpat)"
+	srv := &http.Server{Handler: server.Handler(events, store, mapillary.NewClient(), nominatim.NewClient(userAgent)), ReadHeaderTimeout: 5 * time.Second}
 	shutdownDone := make(chan error, 1)
 
 	go func() {
