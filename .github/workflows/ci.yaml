@@ -30,6 +30,13 @@ jobs:
           version: v2.15.0
       - name: Vulnerability check
         run: go tool govulncheck ./...
+      # The release cross-compiles these without cgo; fail on the PR, not at tag time.
+      - name: Cross-build without cgo
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/pitpat
+          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/pitpat
 
   test:
     strategy:
