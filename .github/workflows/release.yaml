@@ -19,7 +19,8 @@ jobs:
           - { runner: ubuntu-latest, goos: linux, goarch: amd64, cgo: '0' }
           - { runner: ubuntu-latest, goos: windows, goarch: amd64, cgo: '0', ext: .exe }
           # macOS Bluetooth (CoreBluetooth) needs cgo, so build on a Mac.
-          - { runner: macos-latest, goos: darwin, goarch: arm64, cgo: '1' }    runs-on: ${{ matrix.runner }}
+          - { runner: macos-latest, goos: darwin, goarch: arm64, cgo: '1' }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
