@@ -103,6 +103,9 @@ export function createWorld(canvas, origin) {
   const cellN = STEP_LAT * M_PER_DEG;
   const tileE = TILE_CELLS * cellE;
   const tileN = TILE_CELLS * cellN;
+  // The pen that draws ways is stretched to fit the tile; their patterns are squeezed as much, so they still repeat a
+  // whole number of times across it and match the next tile's.
+  for (const way of [patterns.asphalt, patterns.dirt]) way.setTransform(new DOMMatrix().scale(1, tileN / tileE));
 
   const heights = new Map(); // grid sample to meters above sea level
   const sample = (c, r) => r * 2 ** 24 + c;
