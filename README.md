@@ -6,13 +6,46 @@ A single Go program connects to the treadmill over Bluetooth LE, opens a page in
 and steps through [Mapillary](https://www.mapillary.com/) street photos as the belt moves.
 Pick any start point on a map, walk, and each walk is saved as a GPX file.
 
-**Status:** planning. See [PLAN.md](PLAN.md) for the design and the GitHub project board for progress.
+See [PLAN.md](PLAN.md) for the design.
 
-## Requirements (planned)
+## Requirements
 
 - A PitPat treadmill (found by Bluetooth name `PitPat*`)
 - A computer with Bluetooth LE: Windows, macOS or Linux
 - A free Mapillary access token (the app asks for it on first run)
+
+## Download and run
+
+Download the file for your computer from the
+[latest release](https://github.com/andboson/pitpat/releases/latest). The binaries are not signed.
+Run it from a terminal: it prints its address, opens it in your browser, and stops on Ctrl-C.
+
+### Linux (x86-64): `pitpat-linux-amd64`
+
+```bash
+chmod +x pitpat-linux-amd64
+./pitpat-linux-amd64
+```
+
+### macOS (Apple silicon): `pitpat-darwin-arm64`
+
+```bash
+chmod +x pitpat-darwin-arm64
+xattr -c pitpat-darwin-arm64  # clears the Gatekeeper block
+./pitpat-darwin-arm64
+```
+
+Allow Bluetooth when macOS asks. The permission belongs to the terminal app you run pitpat from:
+if you denied it, or were never asked, enable that app under
+**System Settings → Privacy & Security → Bluetooth**, then start pitpat again.
+
+### Windows (x86-64): `pitpat-windows-amd64.exe`
+
+```powershell
+.\pitpat-windows-amd64.exe
+```
+
+If SmartScreen shows "Windows protected your PC", click **More info**, then **Run anyway**.
 
 ## Prototype
 

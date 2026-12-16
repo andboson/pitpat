@@ -3,6 +3,9 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Check the builds on a PR that changes this file; publishing needs a tag.
+  pull_request:
+    paths: ['.github/workflows/release.yaml']
 
 permissions:
   contents: read
@@ -14,11 +17,9 @@ jobs:
         include:
           # Linux and Windows Bluetooth are pure Go, so they cross-compile without cgo.
           - { runner: ubuntu-latest, goos: linux, goarch: amd64, cgo: '0' }
-          - { runner: ubuntu-latest, goos: linux, goarch: arm64, cgo: '0' }
           - { runner: ubuntu-latest, goos: windows, goarch: amd64, cgo: '0', ext: .exe }
           # macOS Bluetooth (CoreBluetooth) needs cgo, so build on a Mac.
           - { runner: macos-latest, goos: darwin, goarch: arm64, cgo: '1' }
-          - { runner: macos-latest, goos: darwin, goarch: amd64, cgo: '1' }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -33,7 +34,8 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: ${{ matrix.cgo }}
-          VERSION: ${{ github.ref_name }}
+          # Tag on a tag push; on a PR ref_name is "33/merge", so use the head commit.
+          VERSION: ${{ github.event.pull_request.head.sha || github.ref_name }}
           OUT: pitpat-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
         run: |
           mkdir -p dist
@@ -45,6 +47,7 @@ jobs:
 
   release:
     needs: build
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
