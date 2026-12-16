@@ -56,7 +56,7 @@ type Client struct {
 // NewClient returns a client for the public Overpass API that identifies itself as userAgent and caches in dir.
 func NewClient(userAgent, dir string) *Client {
 	return &Client{
-		HTTP: &http.Client{Timeout: 30 * time.Second}, BaseURL: defaultBaseURL, UserAgent: userAgent,
+		HTTP: &http.Client{Timeout: time.Minute}, BaseURL: defaultBaseURL, UserAgent: userAgent,
 		Interval: minInterval, dir: dir, slot: make(chan struct{}, 1),
 	}
 }
