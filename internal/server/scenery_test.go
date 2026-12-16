@@ -1,0 +1,109 @@
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/andboson/pitpat/internal/mapillary"
+	"github.com/andboson/pitpat/internal/osm/osmtest"
+)
+
+func get(target string) call { return call{method: http.MethodGet, target: target} }
+
+func coverAt(p mapillary.Point) call {
+	return get(fmt.Sprintf("/api/walk/cover?lat=%f&lon=%f", p.Lat, p.Lon))
+}
+
+const grid = "/api/walk/elevation?lat=51.505&lon=0.005&dlat=0.00005&dlon=0.00008&rows=2&cols=3"
+
+func Test_Walk_cover(t *testing.T) {
+	t.Run("lists the land cover around the point, without a token", func(t *testing.T) {
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"elements":[{"type":"way","id":1,"tags":{"natural":"water"},"geometry":[` +
+				`{"lat":51.505,"lon":0.005},{"lat":51.505,"lon":0.006},{"lat":51.506,"lon":0.006},` +
+				`{"lat":51.505,"lon":0.005}]}]}`))
+		}))
+
+		rec := e.do(t, coverAt(osmtest.At(0, 0)))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.JSONEq(t, `{"partial":false,"areas":[{"kind":"water","rings":[[`+
+			`{"lat":51.505,"lon":0.005},{"lat":51.505,"lon":0.006},{"lat":51.506,"lon":0.006},`+
+			`{"lat":51.505,"lon":0.005}]]}]}`, rec.Body.String())
+	})
+
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+
+	for name, tc := range map[string]struct {
+		req    call
+		code   int
+		errKey string
+	}{
+		"map data unavailable": {coverAt(osmtest.At(0, 0)), http.StatusBadGateway, "map_unavailable"},
+		"no point":             {get("/api/walk/cover"), http.StatusBadRequest, "bad_request"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := newEnv(t, false, "", down).do(t, tc.req)
+
+			require.Equal(t, tc.code, rec.Code)
+			require.JSONEq(t, `{"error":"`+tc.errKey+`"}`, rec.Body.String())
+		})
+	}
+}
+
+func Test_Walk_elevation(t *testing.T) {
+	t.Run("answers the heights of a grid from the south, without a token", func(t *testing.T) {
+		e := newEnv(t, false, "", osmtest.Handler(park))
+
+		rec := e.do(t, get(grid))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.JSONEq(t, `{"heights":[304.5,304.5,304.5,313.8,313.8,313.8]}`, rec.Body.String())
+	})
+
+	t.Run("says when there is no elevation data", func(t *testing.T) {
+		e := newEnv(t, false, "", osmtest.Handler(park))
+		e.groundDown.Store(true)
+
+		rec := e.do(t, get(grid))
+
+		require.Equal(t, http.StatusBadGateway, rec.Code)
+		require.JSONEq(t, `{"error":"elevation_unavailable"}`, rec.Body.String())
+
+		// the walk itself doesn't need it
+		rec = e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"lat":51.505,"lon":0.005}`})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	})
+
+	for name, query := range map[string]string{
+		"no point":             "dlat=0.00005&dlon=0.00008&rows=2&cols=3",
+		"beyond mercator":      "lat=86&lon=0&dlat=0.00005&dlon=0.00008&rows=2&cols=3",
+		"south of mercator":    "lat=-86&lon=0&dlat=0.00005&dlon=0.00008&rows=2&cols=3",
+		"rows reach beyond it": "lat=85&lon=0&dlat=0.001&dlon=0.00008&rows=256&cols=3",
+		"no spacing":           "lat=51&lon=0&dlat=0&dlon=0.00008&rows=2&cols=3",
+		"spacing too wide":     "lat=51&lon=0&dlat=0.00005&dlon=1&rows=2&cols=3",
+		"spacing not a number": "lat=51&lon=0&dlat=NaN&dlon=0.00008&rows=2&cols=3",
+		"no rows":              "lat=51&lon=0&dlat=0.00005&dlon=0.00008&rows=0&cols=3",
+		"too many columns":     "lat=51&lon=0&dlat=0.00005&dlon=0.00008&rows=2&cols=1000",
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := newEnv(t, false, "", osmtest.Handler(park)).do(t, get("/api/walk/elevation?"+query))
+
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+		})
+	}
+
+	t.Run("refuses another site", func(t *testing.T) {
+		e := newEnv(t, false, "", osmtest.Handler(park))
+
+		for _, target := range []string{grid, coverAt(osmtest.At(0, 0)).target} {
+			req := get(target)
+			req.mutate = func(r *http.Request) { r.Host = "evil.example" }
+
+			require.Equal(t, http.StatusForbidden, e.do(t, req).Code, target)
+		}
+	})
+}

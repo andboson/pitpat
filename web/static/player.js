@@ -1,6 +1,6 @@
 // The walk player, paced by the treadmill's distance. The server owns the path (/api/walk). A Photo walk shows the
 // Mapillary photo whose distance the walker has reached, zooming slowly into it until the next one is due and
-// cross-fading to that; a Generated walk shows the paths around the walker in 3D (world.js). Either lets the walker
+// cross-fading to that; a Generated walk shows the world around the walker in 3D (world.js). Either lets the walker
 // pick a branch at junctions.
 import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 
@@ -364,6 +364,7 @@ function hud(i) {
   let text = end && i === steps.length - 1 ? 'End of the road. No unvisited way on.' : '';
   if (stalled) text = "Couldn't load more of the path, retrying…";
   if (!text && worldFailed) text = "This browser can't draw the 3D view. The walk goes on, follow it on the mini-map.";
+  if (!text) text = world?.notice() ?? '';
   if (status.textContent !== text) status.textContent = text; // a rewrite would be announced again
   status.hidden = !status.textContent;
 

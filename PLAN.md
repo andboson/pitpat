@@ -17,7 +17,10 @@ photos and no token (a Generated walk).
 | Kinds of walk | Photo (Mapillary) or Generated (OpenStreetMap paths), picked on the start screen. Junction, Dead end, Overlay, Pause and end rules, GPX and History are shared. |
 | Map path data | Overpass API, fetched by 0.01° cell and cached in the OS cache dir for 30 days (a stale copy beats none). Walkable = any `highway` way except motorways and ways closed to foot traffic. |
 | Generated start | The click snaps to the closest walkable way; the walk first heads the way that goes further (compared up to 500 m). |
-| Generated view | The Generated world: a first-person Three.js view with every walkable way within 250 m drawn on flat ground; no looking around. The mini-map stays in its corner. Terrain, trees and buildings come later. ADRs in `docs/adr`. |
+| Generated view | The Generated world: a first-person Three.js view, no looking around, of the ground around the walker at its true height under a sky lit as a fair-weather summer day. The ground is textured by land cover (grass, forest floor, water, paved areas, a natural default elsewhere) with the walkable ways within 250 m on it (hard or soft surface). The mini-map stays in its corner. Trees and buildings come later. ADRs in `docs/adr`. |
+| Elevation data | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Terrarium PNGs, zoom 14) from AWS Open Data, no key, fetched by the server and kept in the OS cache dir for good. Without it the ground is flat and the walk says so. |
+| Land cover | Overpass areas (`natural`, `landuse`, `leisure`, car parks, squares, pedestrian areas), by the same 0.01° cells, cache and limits as the path data, in their own query and files. |
+| Ground textures | Drawn by the app's own code from a fixed seed: no artwork to licence, and a place looks the same on every visit. |
 | Imagery | Mapillary. Token asked on a first-run setup page (skippable for Generated walks) and saved to the config file. |
 | Viewer | Own image player, not MapillaryJS. Images are fetched ahead and kept in a disk cache. |
 | Cache | OS cache dir, capped at ~2 GB (configurable), least-recently-used images are deleted first. |
@@ -64,6 +67,8 @@ browser UI  <── http ── Go: server (embedded UI, /api/*, /img/* from cac
    └── OSM tiles (direct from browser); Nominatim search, Mapillary tiles via the server
 ```
 
+A Generated walk's elevation and land cover also come through the server, with disk caches.
+
 Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserCacheDir`):
 `config.json` (token, units, cache cap), `walks/*.gpx`, `walks/index.json`.
 
@@ -73,7 +78,9 @@ Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserC
   The browser never sees the token: coverage tiles and nearest-image lookups go through the server.
 - Nominatim: max 1 request/second, identify the app. The browser never calls it: search goes through the server,
   which sends the User-Agent and enforces the limit across all tabs; throttle reverse lookups the same way.
-- OSM tiles and path data: attribution on every map and in the Generated world.
+- OSM tiles, path data and land cover: attribution on every map and in the Generated world.
+- Terrain Tiles: credit on screen in the Generated world; the [required source list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
+  is in `web/static/credits.html`. No published rate limit; download one tile at a time, pause after a failure.
 - Overpass API (public, shared): identify the app, one request at a time at least a second apart, cache what was
   downloaded, and pause after a failure (longer after `429`).
 

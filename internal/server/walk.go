@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/andboson/pitpat/internal/elevation"
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/osm"
 	"github.com/andboson/pitpat/internal/walk"
@@ -19,7 +20,7 @@ import (
 // maxBodyBytes caps the small JSON bodies the walk routes read.
 const maxBodyBytes = 4 << 10
 
-// nearbyM is how far around the walker the ways are listed for the 3D view; it sees less far than that.
+// nearbyM is how far around the walker the ways and land cover are listed for the 3D view; it sees less far than that.
 const nearbyM = 250.0
 
 // placeTimeout is how long saving a walk waits for the name of its start.
@@ -34,6 +35,7 @@ type walks struct {
 	events   *Events
 	prefetch walk.Prefetch
 	paths    *osm.Client
+	ground   *elevation.Client
 	history  *walk.History
 
 	mu      sync.Mutex

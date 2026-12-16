@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/andboson/pitpat/internal/cachefile"
 	"github.com/andboson/pitpat/internal/mapillary"
 )
 
@@ -40,8 +41,8 @@ const (
 // ErrUnavailable means the map data could not be downloaded and none is cached.
 var ErrUnavailable = errors.New("map data unavailable")
 
-// Client downloads map path data; HTTP, BaseURL and Interval are injectable for tests. Use one Client for all walks
-// so the usage limits hold across them. Make it with NewClient: the zero value is not usable.
+// Client downloads map paths and land cover; HTTP, BaseURL and Interval are injectable for tests. Use one Client for
+// all walks so the usage limits hold across them. Make it with NewClient: the zero value is not usable.
 type Client struct {
 	HTTP      *http.Client
 	BaseURL   string
@@ -53,7 +54,7 @@ type Client struct {
 	next time.Time     // no request before this; guarded by slot
 	down time.Time     // refused until this after a failure; guarded by slot
 
-	failed sync.Map // cell to the time.Time its last download failed
+	failed sync.Map // cache file of a cell to the time.Time its last download failed
 }
 
 // NewClient returns a client for the public Overpass API that identifies itself as userAgent and caches in dir.
@@ -93,23 +94,70 @@ type way struct {
 	id     int64
 	ids    []int64
 	points []mapillary.Point
+	paved  bool
+}
+
+// Line is a walkable way's course and whether its surface is a hard one.
+type Line struct {
+	Points []mapillary.Point `json:"points"`
+	Paved  bool              `json:"paved"`
+}
+
+// layer is one kind of map data, downloaded and cached cell by cell.
+type layer[T any] struct {
+	dir   string // under the client's cache dir
+	query func(cell) string
+	parse func([]byte) ([]T, error)
+	id    func(T) string // every cell an item crosses answers with it
+	near  func(T, circle) bool
+}
+
+type circle struct {
+	p       mapillary.Point
+	radiusM float64
+}
+
+func (l layer[T]) file(at cell) string {
+	return filepath.Join(l.dir, strconv.Itoa(at.x)+"_"+strconv.Itoa(at.y)+".json")
+}
+
+var walkLayer = layer[way]{
+	query: walkQuery, parse: parse,
+	id:   func(w way) string { return strconv.FormatInt(w.id, 10) },
+	near: func(w way, at circle) bool { return passes(w.points, at.p, at.radiusM) },
 }
 
 // Nearby lists the walkable ways within radiusM of p; partial means some of the map data there couldn't be loaded.
-func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([][]mapillary.Point, bool, error) {
-	out := [][]mapillary.Point{}
-	listed := map[int64]bool{} // every cell a way crosses answers with it
+func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([]Line, bool, error) {
+	ways, partial, err := around(ctx, c, walkLayer, circle{p, radiusM})
+	if err != nil {
+		return nil, false, err
+	}
+
+	out := make([]Line, len(ways))
+	for i, w := range ways {
+		out[i] = Line{Points: w.points, Paved: w.paved}
+	}
+
+	return out, partial, nil
+}
+
+// around lists a layer's items near a point, each once. It fails only when none of the cells there loads.
+func around[T any](ctx context.Context, c *Client, l layer[T], at circle) ([]T, bool, error) {
+	var out []T
+
+	listed := map[string]bool{}
 
 	var failed error // the first cell's: later ones may only say "backing off"
 
 	loaded := false
 
-	cells := cellsWithin(p, radiusM)
+	cells := cellsWithin(at.p, at.radiusM)
 	// a failure pauses all downloads, so a cell that failed waits behind the others, the latest failure last
-	slices.SortStableFunc(cells, func(a, b cell) int { return c.failedAt(a).Compare(c.failedAt(b)) })
+	slices.SortStableFunc(cells, func(a, b cell) int { return c.failedAt(l.file(a)).Compare(c.failedAt(l.file(b))) })
 
-	for _, at := range cells {
-		ways, err := c.ways(ctx, at)
+	for _, in := range cells {
+		items, err := load(ctx, c, l, in)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, false, err
@@ -123,12 +171,7 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 		}
 
 		loaded = true
-
-		for _, w := range unlisted(listed, ways) {
-			if passes(w.points, p, radiusM) {
-				out = append(out, w.points)
-			}
-		}
+		out = appendNear(out, listed, items, l, at)
 	}
 
 	if !loaded {
@@ -142,19 +185,24 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 	return out, failed != nil, nil
 }
 
-// unlisted drops the ways an earlier cell already answered with: a way is in every cell it crosses.
-func unlisted(listed map[int64]bool, ways []way) []way {
-	return slices.DeleteFunc(ways, func(w way) bool {
-		seen := listed[w.id]
-		listed[w.id] = true
+// appendNear adds the items near the point that no earlier cell answered with.
+//
+//nolint:revive // argument-limit: the loop body of around, split off for its complexity
+func appendNear[T any](out []T, listed map[string]bool, items []T, l layer[T], at circle) []T {
+	for _, item := range items {
+		if id := l.id(item); !listed[id] && l.near(item, at) {
+			listed[id] = true
 
-		return seen
-	})
+			out = append(out, item)
+		}
+	}
+
+	return out
 }
 
-// failedAt is when at last failed to download, zero if it never did.
-func (c *Client) failedAt(at cell) time.Time {
-	v, _ := c.failed.Load(at)
+// failedAt is when the cell cached in file last failed to download, zero if it never did.
+func (c *Client) failedAt(file string) time.Time {
+	v, _ := c.failed.Load(file)
 	t, _ := v.(time.Time)
 
 	return t
@@ -171,12 +219,17 @@ func passes(line []mapillary.Point, p mapillary.Point, radiusM float64) bool {
 	return false
 }
 
-// ways returns the walkable ways crossing c, from the disk cache while it is fresh. A stale copy is better than none.
+// ways returns the walkable ways crossing at.
 func (c *Client) ways(ctx context.Context, at cell) ([]way, error) {
-	path := filepath.Join(c.dir, strconv.Itoa(at.x)+"_"+strconv.Itoa(at.y)+".json")
+	return load(ctx, c, walkLayer, at)
+}
 
-	if _, ws, ok := fromCache(path); ok {
-		return ws, nil
+// load returns a layer's cell, from the disk cache while it is fresh. A stale copy is better than none.
+func load[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]T, error) {
+	path := filepath.Join(c.dir, l.file(at))
+
+	if _, items, ok := fromCache(path, l.parse); ok {
+		return items, nil
 	}
 
 	select {
@@ -187,63 +240,63 @@ func (c *Client) ways(ctx context.Context, at cell) ([]way, error) {
 
 	defer func() { <-c.slot }()
 
-	// another walk may have downloaded the cell while this one waited
-	cached, ws, ok := fromCache(path)
+	// another request may have downloaded the cell while this one waited
+	cached, items, ok := fromCache(path, l.parse)
 	if ok {
-		return ws, nil
+		return items, nil
 	}
 
-	data, ws, err := c.download(ctx, at)
+	data, items, err := download(ctx, c, l, at)
 	if err != nil {
-		if old, perr := parse(cached); perr == nil && ctx.Err() == nil {
+		if old, perr := l.parse(cached); perr == nil && ctx.Err() == nil {
 			return old, nil
 		}
 
 		return nil, err
 	}
 
-	if err := writeCache(path, data); err != nil {
+	if err := cachefile.Write(path, data); err != nil {
 		slog.Warn("couldn't cache map data", "err", err) // the data is good, only the disk failed
 	}
 
-	return ws, nil
+	return items, nil
 }
 
-// fromCache returns the cached copy, if any, and its ways when it is fresh and readable.
-func fromCache(path string) ([]byte, []way, bool) {
+// fromCache returns the cached copy, if any, and its items when it is fresh and readable.
+func fromCache[T any](path string, parse func([]byte) ([]T, error)) ([]byte, []T, bool) {
 	data, fresh := readCache(path)
 	if !fresh {
 		return data, nil, false
 	}
 
-	ws, err := parse(data)
+	items, err := parse(data)
 
-	return data, ws, err == nil
+	return data, items, err == nil
 }
 
 // download asks for a cell once it is its turn. The caller holds the slot.
-func (c *Client) download(ctx context.Context, at cell) ([]byte, []way, error) {
+func download[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]byte, []T, error) {
 	if err := c.pace(ctx); err != nil {
 		return nil, nil, err
 	}
 
-	data, err := c.post(ctx, at)
+	data, err := c.post(ctx, l.query(at))
 	c.next = time.Now().Add(c.Interval)
 
-	var ws []way
+	var items []T
 	if err == nil {
-		ws, err = parse(data)
+		items, err = l.parse(data)
 	}
 
 	if err != nil && ctx.Err() == nil {
-		c.failed.Store(at, time.Now())
+		c.failed.Store(l.file(at), time.Now())
 
 		if c.down.Before(time.Now()) {
 			c.down = time.Now().Add(failurePause)
 		}
 	}
 
-	return data, ws, err
+	return data, items, err
 }
 
 // pace refuses during a pause and otherwise waits for the next request's turn. The caller holds the slot.
@@ -260,11 +313,18 @@ func (c *Client) pace(ctx context.Context) error {
 	}
 }
 
-func (c *Client) post(ctx context.Context, at cell) ([]byte, error) {
+// bbox is the cell's box as Overpass takes it: south, west, north, east.
+func bbox(at cell) string {
 	deg := func(n int) string { return strconv.FormatFloat(float64(n)*cellDeg, 'f', 2, 64) }
-	q := fmt.Sprintf(`[out:json][timeout:25];way["highway"](%s,%s,%s,%s);(._;>;);out body qt;`,
-		deg(at.y), deg(at.x), deg(at.y+1), deg(at.x+1))
 
+	return "(" + deg(at.y) + "," + deg(at.x) + "," + deg(at.y+1) + "," + deg(at.x+1) + ")"
+}
+
+func walkQuery(at cell) string {
+	return `[out:json][timeout:25];way["highway"]` + bbox(at) + `;(._;>;);out body qt;`
+}
+
+func (c *Client) post(ctx context.Context, q string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/interpreter",
 		strings.NewReader(url.Values{"data": {q}}.Encode()))
 	if err != nil {
@@ -316,22 +376,6 @@ func readCache(path string) ([]byte, bool) {
 	return data, time.Since(info.ModTime()) < cacheTTL
 }
 
-func writeCache(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create map cache dir: %w", err)
-	}
-
-	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
-		return fmt.Errorf("write map data: %w", err)
-	}
-
-	if err := os.Rename(path+".tmp", path); err != nil {
-		return fmt.Errorf("save map data: %w", err)
-	}
-
-	return nil
-}
-
 type element struct {
 	Type  string
 	ID    int64
@@ -339,10 +383,26 @@ type element struct {
 	Lon   float64
 	Nodes []int64
 	Tags  map[string]string
+	// the two below come only with "out geom", for land cover
+	Geometry []mapillary.Point
+	Members  []struct {
+		Type     string
+		Geometry []mapillary.Point
+	}
 }
 
-// parse reads an Overpass answer, keeping the walkable ways. A "remark" means the query was cut short.
+// parse reads an Overpass answer, keeping the walkable ways.
 func parse(data []byte) ([]way, error) {
+	elements, err := decode(data)
+	if err != nil {
+		return nil, err
+	}
+
+	return walkableWays(elements), nil
+}
+
+// decode reads an Overpass answer's elements. A "remark" means the query was cut short.
+func decode(data []byte) ([]element, error) {
 	var res struct {
 		Elements []element
 		Remark   string
@@ -356,7 +416,7 @@ func parse(data []byte) ([]way, error) {
 		return nil, fmt.Errorf("%w: %s", ErrUnavailable, res.Remark)
 	}
 
-	return walkableWays(res.Elements), nil
+	return res.Elements, nil
 }
 
 func walkableWays(elements []element) []way {
@@ -375,7 +435,7 @@ func walkableWays(elements []element) []way {
 			continue
 		}
 
-		w := way{id: e.ID}
+		w := way{id: e.ID, paved: paved(e.Tags)}
 
 		for _, id := range e.Nodes {
 			if p, ok := nodes[id]; ok {
@@ -402,4 +462,18 @@ func walkable(tags map[string]string) bool {
 	}
 
 	return true
+}
+
+var hardSurfaces = []string{
+	"paved", "asphalt", "chipseal", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "sett",
+	"cobblestone", "unhewn_cobblestone", "bricks", "metal", "wood",
+}
+
+// paved reports whether a way's surface is a hard one; untagged, only paths and tracks count as soft.
+func paved(tags map[string]string) bool {
+	if s := tags["surface"]; s != "" {
+		return slices.Contains(hardSurfaces, s)
+	}
+
+	return !slices.Contains([]string{"path", "track", "bridleway"}, tags["highway"])
 }
