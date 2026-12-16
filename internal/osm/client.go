@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/andboson/pitpat/internal/mapillary"
@@ -51,6 +52,8 @@ type Client struct {
 	slot chan struct{} // held for a download and its cache write: one at a time
 	next time.Time     // no request before this; guarded by slot
 	down time.Time     // refused until this after a failure; guarded by slot
+
+	failed sync.Map // cell to the time.Time its last download failed
 }
 
 // NewClient returns a client for the public Overpass API that identifies itself as userAgent and caches in dir.
@@ -99,7 +102,11 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 
 	loaded := false
 
-	for _, at := range cellsWithin(p, radiusM) {
+	cells := cellsWithin(p, radiusM)
+	// a failure pauses all downloads, so a cell that failed waits behind the others, the latest failure last
+	slices.SortStableFunc(cells, func(a, b cell) int { return c.failedAt(a).Compare(c.failedAt(b)) })
+
+	for _, at := range cells {
 		ways, err := c.ways(ctx, at)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -131,6 +138,14 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 	}
 
 	return out, failed != nil, nil
+}
+
+// failedAt is when at last failed to download, zero if it never did.
+func (c *Client) failedAt(at cell) time.Time {
+	v, _ := c.failed.Load(at)
+	t, _ := v.(time.Time)
+
+	return t
 }
 
 // passes reports whether a segment of the line comes within radiusM of p.
@@ -208,8 +223,12 @@ func (c *Client) download(ctx context.Context, at cell) ([]byte, []way, error) {
 		ws, err = parse(data)
 	}
 
-	if err != nil && ctx.Err() == nil && c.down.Before(time.Now()) {
-		c.down = time.Now().Add(failurePause)
+	if err != nil && ctx.Err() == nil {
+		c.failed.Store(at, time.Now())
+
+		if c.down.Before(time.Now()) {
+			c.down = time.Now().Add(failurePause)
+		}
 	}
 
 	return data, ws, err

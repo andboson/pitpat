@@ -774,6 +774,45 @@ func Test_Client_Nearby(t *testing.T) {
 		require.Equal(t, int64(2), calls.Load())
 	})
 
+	t.Run("a cell that keeps failing doesn't keep the others from loading", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			north := 0
+			ok := osmtest.Handler(osmtest.Way{Nodes: []osmtest.Node{node(1, 400, 0), node(2, 400, 80)}})
+			// the south cell, first in line, always fails; the north one fails once
+			c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if !strings.Contains(r.FormValue("data"), "(51.51,") {
+					w.WriteHeader(http.StatusBadGateway)
+
+					return
+				}
+
+				if north++; north == 1 {
+					w.WriteHeader(http.StatusBadGateway)
+
+					return
+				}
+
+				ok.ServeHTTP(w, r)
+			})
+
+			var (
+				ways    [][]mapillary.Point
+				partial bool
+				err     error
+			)
+
+			for range 4 { // the view asks again once the pause is over
+				ways, partial, err = c.Nearby(t.Context(), osmtest.At(400, 0), 300)
+
+				time.Sleep(11 * time.Second)
+			}
+
+			require.NoError(t, err)
+			require.True(t, partial)
+			require.Len(t, ways, 1)
+		})
+	})
+
 	t.Run("gives up with the caller, cached cells or not", func(t *testing.T) {
 		c := osmtest.Client(t, osmtest.Handler(road))
 		_, _, err := c.Nearby(t.Context(), origin, 100) // caches the south cell only
