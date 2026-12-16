@@ -9,7 +9,7 @@ that steps through Mapillary photos as the belt moves.
 | Area | Decision |
 |---|---|
 | Stack | One Go binary: BLE client + localhost web server + opens the default browser tab. UI is static files embedded in the binary. |
-| Platforms | Windows, macOS, Linux. GitHub Actions builds each on its own OS (macOS BLE needs cgo) and attaches binaries to a release. |
+| Platforms | Windows, macOS, Linux. GitHub Actions cross-compiles Linux and Windows on Ubuntu, builds macOS on a Mac (BLE needs cgo), and attaches binaries to a release. |
 | Audience | The author first; built so it can be shared later (no hard-coded keys or devices). |
 | Treadmill | Any device whose name starts with `PitPat`, found by scan. Read-only, never sends commands. |
 | Reconnect | On disconnect: banner in the UI, retry every few seconds, keep the same walk. |
