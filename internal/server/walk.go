@@ -225,10 +225,10 @@ func (k *walks) finish(life *walk.Lifecycle) {
 	k.closing.Go(func() { k.save(sess) })
 }
 
-// save writes the walk's GPX file and index entry, then closes the session. A walk that never moved is dropped. A
+// save closes the session, then writes its GPX file and index entry. A walk that never moved is dropped. A
 // failure is logged and told to the browsers; the walk is over either way.
 func (k *walks) save(sess *walk.Session) {
-	defer sess.Close()
+	sess.Close() // first: Record would wait behind a path load in flight
 
 	rec := sess.Record()
 	if rec.DistanceM <= 0 || len(rec.Points) == 0 {

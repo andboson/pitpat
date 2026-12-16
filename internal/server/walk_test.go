@@ -602,3 +602,62 @@ func Test_Walk_generated(t *testing.T) {
 		})
 	}
 }
+
+func Test_Walk_stalledPathLoad(t *testing.T) {
+	t.Cleanup(func() { clock = time.Now })
+
+	for name, end := range map[string]bool{"End saves the walk": true, "Close on shutdown": false} {
+		t.Run(name, func(t *testing.T) {
+			long := osmtest.Way{Nodes: []osmtest.Node{
+				{ID: 1, At: osmtest.At(0, 0)},
+				{ID: 2, At: osmtest.At(300, 0)},
+				{ID: 3, At: osmtest.At(600, 0)},
+				{ID: 4, At: osmtest.At(700, 0)},
+			}}
+			ways := osmtest.Handler(long)
+			stalled := make(chan struct{}, 1)
+			e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.FormValue("data"), "(51.51,") {
+					stalled <- struct{}{}
+
+					<-r.Context().Done() // never answers: only the walk giving up ends this
+
+					return
+				}
+
+				ways.ServeHTTP(w, r)
+			}))
+			decodeView(t, e.do(t, call{method: http.MethodPost, target: "/api/walk", body: eastOfPark("")}))
+			e.walked(500, time.Now()) // past the loaded path, and moved, so End saves it
+
+			loaded := make(chan int, 1)
+
+			go func() { loaded <- e.do(t, call{method: http.MethodGet, target: "/api/walk/path"}).Code }()
+
+			<-stalled
+
+			if end {
+				require.Equal(t, http.StatusNoContent, e.do(t, call{method: http.MethodPost, target: "/api/walk/end"}).Code)
+			}
+
+			closed := make(chan struct{})
+
+			go func() {
+				e.closeWalks()
+				close(closed)
+			}()
+
+			select {
+			case <-closed:
+			case <-time.After(10 * time.Second):
+				require.Fail(t, "closing waits for the stalled path load")
+			}
+
+			require.Equal(t, statusClientClosed, <-loaded)
+
+			if end {
+				require.Len(t, e.saved(t), 1)
+			}
+		})
+	}
+}
