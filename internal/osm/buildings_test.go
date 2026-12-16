@@ -276,12 +276,12 @@ func Test_Client_Buildings_reach(t *testing.T) {
 	})
 
 	t.Run("doesn't ask far and wide for an impossibly large building", func(t *testing.T) {
-		h := &covering{elements: []map[string]any{closedWay(1, box(10, 10, 20000), yes)}}
+		h := &covering{elements: []map[string]any{closedWay(1, box(-10000, -10000, 20000), yes)}}
 
 		_, _, err := osmtest.Client(t, h).Buildings(t.Context(), at(0, 0), 250)
 
 		require.NoError(t, err)
-		require.LessOrEqual(t, len(h.queries), 1+9) // the buildings, and the ways of at most these cells
+		require.Len(t, h.queries, 1+3*5) // the buildings, and the ways of the cells within 1.25 km
 	})
 }
 

@@ -16,7 +16,7 @@ const (
 	maxHeight = 1000.0 // taller is a mapping mistake
 	// insideM is how far within a footprint a way must run to be going through it, not along its wall.
 	insideM = 0.3
-	// reachM is how far past the walker's cells a building's ways are looked for, so that a mis-mapped giant can't
+	// reachM is how far past the radius a building's ways are looked for, so that a mis-mapped giant can't
 	// ask for cell after cell.
 	reachM = 1000.0
 )
