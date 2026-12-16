@@ -76,8 +76,10 @@ func parseGrid(v url.Values) ([]mapillary.Point, bool) {
 	dLon, lonOK := parseStep(v.Get("dlon"))
 	rows, rowsOK := parseSide(v.Get("rows"))
 	cols, colsOK := parseSide(v.Get("cols"))
+	north := sw.Lat + float64(rows-1)*dLat
 
-	if !ok || !latOK || !lonOK || !rowsOK || !colsOK || !within(sw.Lat, maxMercatorLat) {
+	// the rows lie from sw.Lat to north, so these are the two that can be too far from the equator
+	if !ok || !latOK || !lonOK || !rowsOK || !colsOK || !within(max(-sw.Lat, north), maxMercatorLat) {
 		return nil, false
 	}
 

@@ -41,8 +41,8 @@ const (
 // ErrUnavailable means the map data could not be downloaded and none is cached.
 var ErrUnavailable = errors.New("map data unavailable")
 
-// Client downloads map path data; HTTP, BaseURL and Interval are injectable for tests. Use one Client for all walks
-// so the usage limits hold across them. Make it with NewClient: the zero value is not usable.
+// Client downloads map paths and land cover; HTTP, BaseURL and Interval are injectable for tests. Use one Client for
+// all walks so the usage limits hold across them. Make it with NewClient: the zero value is not usable.
 type Client struct {
 	HTTP      *http.Client
 	BaseURL   string

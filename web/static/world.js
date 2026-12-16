@@ -109,8 +109,16 @@ export function createWorld(canvas, origin) {
 
   const heights = new Map(); // grid sample to meters above sea level
   const sample = (c, r) => r * 2 ** 24 + c;
-  let fill = 0; // the height of ground there is no data for: flat, level with the walker
-  const heightOf = (c, r) => heights.get(sample(c, r)) ?? fill;
+  let loaded = null; // the column and row of the south-west sample of the grid loaded last
+
+  // Ground there is no data for is as high as the nearest sample of that grid, so there is no step where data ends.
+  function heightOf(c, r) {
+    const h = heights.get(sample(c, r));
+    if (h !== undefined) return h;
+    if (!loaded) return 0; // none at all: flat
+    const { clamp } = THREE.MathUtils;
+    return heights.get(sample(clamp(c, loaded[0], loaded[0] + cols - 1), clamp(r, loaded[1], loaded[1] + rows - 1)));
+  }
 
   function heightAt(lat, lon) {
     const u = lon / STEP_LON;
@@ -131,7 +139,7 @@ export function createWorld(canvas, origin) {
 
   // Keeps one kind of data around the walker up to date: asked for again every REFETCH_M, and after a failed or
   // partial answer, waiting twice as long each time in a row.
-  function feed(url, apply, fail) {
+  function feed(url, apply) {
     let at = null; // where the data in use was asked for; null to ask again wherever the walker is
     let retryAt = 0;
     let retryMs = RETRY_MS;
@@ -158,7 +166,6 @@ export function createWorld(canvas, origin) {
         if (abort.signal.aborted) return;
         state.failed = true;
         at = null;
-        fail?.();
         retryLater(); // keep what is drawn
       }
       state.loading = false;
@@ -205,14 +212,9 @@ export function createWorld(canvas, origin) {
       + `&dlat=${STEP_LAT}&dlon=${STEP_LON}&rows=${rows}&cols=${cols}`;
   }, (body) => {
     body.heights.forEach((h, i) => heights.set(sample(grid[0] + (i % cols), grid[1] + Math.floor(i / cols)), h));
-    level();
-  }, level);
-
-  // Shapes the ground again, with what is unknown level with the walker.
-  function level() {
-    fill = heightAt(here.lat, here.lon);
+    loaded = grid;
     tiles.forEach(shape);
-  }
+  });
 
   // Puts a tile's vertices at their heights, with normals from the neighbouring samples so that tiles meet unseen.
   function shape(tile) {

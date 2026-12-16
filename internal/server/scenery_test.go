@@ -81,6 +81,7 @@ func Test_Walk_elevation(t *testing.T) {
 	for name, query := range map[string]string{
 		"no point":             "dlat=0.00005&dlon=0.00008&rows=2&cols=3",
 		"beyond mercator":      "lat=86&lon=0&dlat=0.00005&dlon=0.00008&rows=2&cols=3",
+		"rows reach beyond it": "lat=85&lon=0&dlat=0.001&dlon=0.00008&rows=256&cols=3",
 		"no spacing":           "lat=51&lon=0&dlat=0&dlon=0.00008&rows=2&cols=3",
 		"spacing too wide":     "lat=51&lon=0&dlat=0.00005&dlon=1&rows=2&cols=3",
 		"spacing not a number": "lat=51&lon=0&dlat=NaN&dlon=0.00008&rows=2&cols=3",
