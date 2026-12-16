@@ -661,3 +661,95 @@ func Test_Walk_stalledPathLoad(t *testing.T) {
 		})
 	}
 }
+
+func Test_Walk_ways(t *testing.T) {
+	get := func(p mapillary.Point) call {
+		return call{method: http.MethodGet, target: fmt.Sprintf("/api/walk/ways?lat=%f&lon=%f", p.Lat, p.Lon)}
+	}
+	at := osmtest.At(0, 0)
+
+	t.Run("lists the ways around the point, without a token", func(t *testing.T) {
+		far := osmtest.Way{Nodes: []osmtest.Node{{ID: 8, At: osmtest.At(0, 400)}, {ID: 9, At: osmtest.At(100, 400)}}}
+		near := osmtest.Way{Nodes: []osmtest.Node{{ID: 6, At: osmtest.At(0, 200)}, {ID: 7, At: osmtest.At(100, 200)}}}
+		e := newEnv(t, false, "", osmtest.Handler(park, near, far))
+
+		rec := e.do(t, get(at))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		var body struct {
+			Ways    [][]struct{ Lat, Lon float64 }
+			Partial bool
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.False(t, body.Partial)
+		require.Len(t, body.Ways, 2) // the one 200 m off is within reach, the one 400 m off is not
+		require.Len(t, body.Ways[0], 3)
+		require.InDelta(t, osmtest.At(200, 0).Lat, body.Ways[0][2].Lat, 1e-6)
+		require.Contains(t, rec.Body.String(), `"lat":`) // the names the player reads
+	})
+
+	t.Run("no ways there is an empty list", func(t *testing.T) {
+		e := newEnv(t, false, "", osmtest.Handler(park))
+
+		rec := e.do(t, get(osmtest.At(0, 500)))
+
+		require.JSONEq(t, `{"ways":[],"partial":false}`, rec.Body.String())
+	})
+
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+
+	t.Run("says when part of the map is missing", func(t *testing.T) {
+		ok := osmtest.Handler(park)
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.FormValue("data"), "(51.51,") {
+				down(w, r)
+
+				return
+			}
+
+			ok.ServeHTTP(w, r)
+		}))
+
+		rec := e.do(t, get(osmtest.At(400, 0))) // the cell ends about 555 m north
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), `"partial":true`)
+	})
+
+	for name, tc := range map[string]struct {
+		req    call
+		code   int
+		errKey string
+	}{
+		"map data unavailable":  {get(at), http.StatusBadGateway, "map_unavailable"},
+		"no point":              {call{method: http.MethodGet, target: "/api/walk/ways"}, http.StatusBadRequest, "bad_request"},
+		"latitude out of range": {call{method: http.MethodGet, target: "/api/walk/ways?lat=91&lon=0"}, http.StatusBadRequest, "bad_request"},
+		"longitude not a number": {
+			call{method: http.MethodGet, target: "/api/walk/ways?lat=0&lon=NaN"}, http.StatusBadRequest, "bad_request",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, false, "", down)
+
+			rec := e.do(t, tc.req)
+
+			require.Equal(t, tc.code, rec.Code)
+			require.JSONEq(t, `{"error":"`+tc.errKey+`"}`, rec.Body.String())
+		})
+	}
+
+	t.Run("refuses another site", func(t *testing.T) {
+		e := newEnv(t, false, "", osmtest.Handler(park))
+
+		for _, mutate := range []func(*http.Request){
+			func(r *http.Request) { r.Host = "evil.example" },
+			func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		} {
+			req := get(at)
+			req.mutate = mutate
+
+			require.Equal(t, http.StatusForbidden, e.do(t, req).Code)
+		}
+	})
+}

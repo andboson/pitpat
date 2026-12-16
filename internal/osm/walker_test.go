@@ -700,3 +700,138 @@ func Test_Client(t *testing.T) {
 		}
 	})
 }
+
+func Test_Client_Nearby(t *testing.T) {
+	origin := osmtest.At(0, 0)
+
+	t.Run("lists the walkable ways passing within the radius", func(t *testing.T) {
+		far := osmtest.Way{Nodes: []osmtest.Node{node(10, 0, 250), node(11, 80, 250)}}
+		motorway := osmtest.Way{Highway: "motorway", Nodes: []osmtest.Node{node(20, 0, 20), node(21, 80, 20)}}
+		// both ends are far off, the middle passes 30 m north
+		long := osmtest.Way{Nodes: []osmtest.Node{node(30, 30, -300), node(31, 30, 300)}}
+		c := osmtest.Client(t, osmtest.Handler(road, far, motorway, long))
+
+		ways, partial, err := c.Nearby(t.Context(), origin, 100)
+
+		require.NoError(t, err)
+		require.False(t, partial)
+		require.Len(t, ways, 2)
+		require.Len(t, ways[0], 5)
+		require.InDelta(t, osmtest.At(40, 0).Lat, ways[0][1].Lat, 1e-9)
+		require.Len(t, ways[1], 2)
+	})
+
+	t.Run("loads the neighbouring cell only when the radius reaches into it", func(t *testing.T) {
+		var calls atomic.Int64
+
+		ways := osmtest.Handler(road)
+		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			ways.ServeHTTP(w, r)
+		}))
+
+		_, _, err := c.Nearby(t.Context(), origin, 100)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), calls.Load())
+
+		_, _, err = c.Nearby(t.Context(), osmtest.At(500, 0), 100) // the cell ends about 555 m north
+		require.NoError(t, err)
+		require.Equal(t, int64(2), calls.Load())
+	})
+
+	t.Run("lists a way crossing several cells once", func(t *testing.T) {
+		c := osmtest.Client(t, osmtest.Handler(road)) // answers every cell with the same way
+
+		ways, _, err := c.Nearby(t.Context(), osmtest.At(400, 0), 500)
+
+		require.NoError(t, err)
+		require.Len(t, ways, 1)
+	})
+
+	t.Run("fails with no map data", func(t *testing.T) {
+		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+
+		_, _, err := c.Nearby(t.Context(), origin, 400) // several cells: the pause refuses all after the first
+
+		require.ErrorIs(t, err, osm.ErrUnavailable)
+		require.ErrorContains(t, err, "status 502")
+	})
+
+	t.Run("lists what it has when one cell fails", func(t *testing.T) {
+		var calls atomic.Int64
+
+		ok := osmtest.Handler(road)
+		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+
+			if strings.Contains(r.FormValue("data"), "(51.51,") {
+				w.WriteHeader(http.StatusBadGateway)
+
+				return
+			}
+
+			ok.ServeHTTP(w, r)
+		}))
+
+		ways, partial, err := c.Nearby(t.Context(), osmtest.At(400, 0), 300) // two cells, the north one refused
+
+		require.NoError(t, err)
+		require.True(t, partial)
+		require.Len(t, ways, 1)
+		require.Equal(t, int64(2), calls.Load())
+	})
+
+	t.Run("a cell that keeps failing doesn't keep the others from loading", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			north := 0
+			ok := osmtest.Handler(osmtest.Way{Nodes: []osmtest.Node{node(1, 400, 0), node(2, 400, 80)}})
+			// the south cell, first in line, always fails; the north one fails once
+			c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if !strings.Contains(r.FormValue("data"), "(51.51,") {
+					w.WriteHeader(http.StatusBadGateway)
+
+					return
+				}
+
+				if north++; north == 1 {
+					w.WriteHeader(http.StatusBadGateway)
+
+					return
+				}
+
+				ok.ServeHTTP(w, r)
+			})
+
+			var (
+				ways    [][]mapillary.Point
+				partial bool
+				err     error
+			)
+
+			for range 4 { // the view asks again once the pause is over
+				ways, partial, err = c.Nearby(t.Context(), osmtest.At(400, 0), 300)
+
+				time.Sleep(11 * time.Second)
+			}
+
+			require.NoError(t, err)
+			require.True(t, partial)
+			require.Len(t, ways, 1)
+		})
+	})
+
+	t.Run("gives up with the caller, cached cells or not", func(t *testing.T) {
+		c := osmtest.Client(t, osmtest.Handler(road))
+		_, _, err := c.Nearby(t.Context(), origin, 100) // caches the south cell only
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, _, err = c.Nearby(ctx, osmtest.At(500, 0), 400)
+
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}

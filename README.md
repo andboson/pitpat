@@ -6,7 +6,7 @@ A single Go program connects to the treadmill over Bluetooth LE, opens a page in
 and paces your walk as the belt moves. Pick a start on a map and one of two kinds of walk:
 
 - **Photo**: steps through [Mapillary](https://www.mapillary.com/) street photos.
-- **Generated**: follows mapped OpenStreetMap paths and streets on a full-screen map.
+- **Generated**: follows mapped OpenStreetMap paths and streets, seen from eye level in a plain 3D view.
 
 Each walk is saved as a GPX file.
 

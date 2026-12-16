@@ -19,6 +19,9 @@ import (
 // maxBodyBytes caps the small JSON bodies the walk routes read.
 const maxBodyBytes = 4 << 10
 
+// nearbyM is how far around the walker the ways are listed for the 3D view; it sees less far than that.
+const nearbyM = 250.0
+
 // placeTimeout is how long saving a walk waits for the name of its start.
 const placeTimeout = 5 * time.Second
 
@@ -336,6 +339,25 @@ func (k *walks) path(w http.ResponseWriter, r *http.Request) {
 
 	// The end of the road is part of a normal answer ("end": true), not an error.
 	writeJSON(w, http.StatusOK, view)
+}
+
+// ways answers GET /api/walk/ways?lat=&lon=: the walkable ways around the point, which a Generated walk draws.
+func (k *walks) ways(w http.ResponseWriter, r *http.Request) {
+	at, ok := parsePoint(r.URL.Query())
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	}
+
+	ways, partial, err := k.paths.Nearby(r.Context(), at, nearbyM)
+	if err != nil {
+		k.pathFailed(w, "map ways failed", err)
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"ways": ways, "partial": partial})
 }
 
 // choose answers POST /api/walk/choice {"index","branch"}: pick a way at the junction the path waits at.

@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/andboson/pitpat/internal/mapillary"
@@ -51,6 +52,8 @@ type Client struct {
 	slot chan struct{} // held for a download and its cache write: one at a time
 	next time.Time     // no request before this; guarded by slot
 	down time.Time     // refused until this after a failure; guarded by slot
+
+	failed sync.Map // cell to the time.Time its last download failed
 }
 
 // NewClient returns a client for the public Overpass API that identifies itself as userAgent and caches in dir.
@@ -67,10 +70,105 @@ func cellAt(p mapillary.Point) cell {
 	return cell{x: int(math.Floor(p.Lon / cellDeg)), y: int(math.Floor(p.Lat / cellDeg))}
 }
 
+// cellsWithin lists the cells within radiusM of p.
+func cellsWithin(p mapillary.Point, radiusM float64) []cell {
+	dLat := radiusM / mapillary.DistanceM(mapillary.Point{Lat: p.Lat}, mapillary.Point{Lat: p.Lat + 1})
+	dLon := dLat / max(math.Cos(p.Lat*math.Pi/180), 0.01)
+	lo := cellAt(mapillary.Point{Lat: p.Lat - dLat, Lon: p.Lon - dLon})
+	hi := cellAt(mapillary.Point{Lat: p.Lat + dLat, Lon: p.Lon + dLon})
+
+	var out []cell
+
+	for x := lo.x; x <= hi.x; x++ {
+		for y := lo.y; y <= hi.y; y++ {
+			out = append(out, cell{x, y})
+		}
+	}
+
+	return out
+}
+
 // way is one walkable way: its nodes in order, with their positions.
 type way struct {
+	id     int64
 	ids    []int64
 	points []mapillary.Point
+}
+
+// Nearby lists the walkable ways within radiusM of p; partial means some of the map data there couldn't be loaded.
+func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([][]mapillary.Point, bool, error) {
+	out := [][]mapillary.Point{}
+	listed := map[int64]bool{} // every cell a way crosses answers with it
+
+	var failed error // the first cell's: later ones may only say "backing off"
+
+	loaded := false
+
+	cells := cellsWithin(p, radiusM)
+	// a failure pauses all downloads, so a cell that failed waits behind the others, the latest failure last
+	slices.SortStableFunc(cells, func(a, b cell) int { return c.failedAt(a).Compare(c.failedAt(b)) })
+
+	for _, at := range cells {
+		ways, err := c.ways(ctx, at)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, false, err
+			}
+
+			if failed == nil {
+				failed = err
+			}
+
+			continue
+		}
+
+		loaded = true
+
+		for _, w := range unlisted(listed, ways) {
+			if passes(w.points, p, radiusM) {
+				out = append(out, w.points)
+			}
+		}
+	}
+
+	if !loaded {
+		return nil, false, failed
+	}
+
+	if failed != nil {
+		slog.Warn("part of the map data is missing", "err", failed)
+	}
+
+	return out, failed != nil, nil
+}
+
+// unlisted drops the ways an earlier cell already answered with: a way is in every cell it crosses.
+func unlisted(listed map[int64]bool, ways []way) []way {
+	return slices.DeleteFunc(ways, func(w way) bool {
+		seen := listed[w.id]
+		listed[w.id] = true
+
+		return seen
+	})
+}
+
+// failedAt is when at last failed to download, zero if it never did.
+func (c *Client) failedAt(at cell) time.Time {
+	v, _ := c.failed.Load(at)
+	t, _ := v.(time.Time)
+
+	return t
+}
+
+// passes reports whether a segment of the line comes within radiusM of p.
+func passes(line []mapillary.Point, p mapillary.Point, radiusM float64) bool {
+	for i := 1; i < len(line); i++ {
+		if mapillary.DistanceM(p, closest(p, line[i-1], line[i])) <= radiusM {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ways returns the walkable ways crossing c, from the disk cache while it is fresh. A stale copy is better than none.
@@ -137,8 +235,12 @@ func (c *Client) download(ctx context.Context, at cell) ([]byte, []way, error) {
 		ws, err = parse(data)
 	}
 
-	if err != nil && ctx.Err() == nil && c.down.Before(time.Now()) {
-		c.down = time.Now().Add(failurePause)
+	if err != nil && ctx.Err() == nil {
+		c.failed.Store(at, time.Now())
+
+		if c.down.Before(time.Now()) {
+			c.down = time.Now().Add(failurePause)
+		}
 	}
 
 	return data, ws, err
@@ -273,7 +375,7 @@ func walkableWays(elements []element) []way {
 			continue
 		}
 
-		w := way{}
+		w := way{id: e.ID}
 
 		for _, id := range e.Nodes {
 			if p, ok := nodes[id]; ok {

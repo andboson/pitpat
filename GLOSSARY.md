@@ -32,6 +32,10 @@ _Avoid_: Mapillary walk, street view mode
 A walk along mapped OpenStreetMap paths, needing no Mapillary token.
 _Avoid_: Map walk, virtual mode, 3D walk
 
+**Generated world**:
+The 3D scenery a Generated walk is shown in, built from open map data around the walker and seen from eye height, facing the way of travel.
+_Avoid_: Virtual world, 3D map
+
 **Start point**:
 Where a walk begins, chosen on the start screen: a Mapillary image for a Photo walk, a point on a mapped path for a Generated walk.
 _Avoid_: Origin, start location

@@ -31,7 +31,10 @@ var (
 type TileID struct{ Z, X, Y int }
 
 // Point is a WGS84 position in degrees.
-type Point struct{ Lat, Lon float64 }
+type Point struct {
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
+}
 
 // Image is a Mapillary image on a sequence.
 type Image struct {
