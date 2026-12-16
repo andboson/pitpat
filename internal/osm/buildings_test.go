@@ -90,6 +90,30 @@ func Test_Client_Buildings_footprints(t *testing.T) {
 		require.Equal(t, 1, courtyards)
 	})
 
+	t.Run("gives an island inside a courtyard its own courtyard", func(t *testing.T) {
+		got := buildings(t, relation(1, map[string]string{"building": "yes"},
+			box(0, 0, 80), box(10, 10, 60), box(20, 20, 40), box(30, 30, 20)))
+
+		require.Len(t, got, 2)
+
+		for i, sizes := range [][2][]mapillary.Point{{box(0, 0, 80), box(10, 10, 60)}, {box(20, 20, 40), box(30, 30, 20)}} {
+			require.Len(t, got[i].Rings, 2)
+			require.ElementsMatch(t, sizes[0][1:], got[i].Rings[0][1:])
+			require.ElementsMatch(t, sizes[1][1:], got[i].Rings[1][1:])
+		}
+	})
+
+	t.Run("keeps a courtyard that shares a corner with its outline", func(t *testing.T) {
+		at := osmtest.At
+		yard := []mapillary.Point{at(0, 0), at(10, 20), at(20, 10), at(0, 0)}
+
+		got := buildings(t, relation(1, map[string]string{"building": "yes"}, box(0, 0, 50), yard))
+
+		require.Len(t, got, 1)
+		require.Len(t, got[0].Rings, 2)
+		require.ElementsMatch(t, yard[1:], got[0].Rings[1][1:])
+	})
+
 	t.Run("leaves out underground ones, open roofs and what is no building", func(t *testing.T) {
 		for name, tags := range map[string]map[string]string{
 			"building=no":            {"building": "no"},
@@ -109,10 +133,11 @@ func Test_Client_Buildings_height(t *testing.T) {
 		tags map[string]string
 		want float64
 	}{
-		"mapped height":                {map[string]string{"height": "17.5"}, 17.5},
-		"mapped height with its unit":  {map[string]string{"height": "12 m", "building:levels": "9"}, 12},
-		"floor count":                  {map[string]string{"building:levels": "5"}, 15},
-		"floors when height is no use": {map[string]string{"height": "tall", "building:levels": "2"}, 6},
+		"mapped height":                             {map[string]string{"height": "17.5"}, 17.5},
+		"mapped height with its unit":               {map[string]string{"height": "12 m", "building:levels": "9"}, 12},
+		"floor count":                               {map[string]string{"building:levels": "5"}, 15},
+		"floors when height is no use":              {map[string]string{"height": "tall", "building:levels": "2"}, 6},
+		"floors when height is too tall to be true": {map[string]string{"height": "5000", "building:levels": "2"}, 6},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.tags["building"] = "yes"
@@ -123,6 +148,13 @@ func Test_Client_Buildings_height(t *testing.T) {
 			require.InDelta(t, tc.want, got[0].HeightM, 0.001)
 		})
 	}
+
+	t.Run("ignores a floor count making it too tall to be true", func(t *testing.T) {
+		got := buildings(t, house(1, map[string]string{"building": "yes", "building:levels": "400"}))
+		unmapped := buildings(t, house(1, map[string]string{"building": "yes"}))
+
+		require.Equal(t, unmapped, got)
+	})
 
 	t.Run("gives an unmapped building 1 to 3 storeys, the same on every visit", func(t *testing.T) {
 		elements := make([]map[string]any, 30)
@@ -200,5 +232,36 @@ func Test_Client_Buildings_download(t *testing.T) {
 		_, _, err := osmtest.Client(t, down).Buildings(t.Context(), osmtest.At(0, 0), 250)
 
 		require.ErrorIs(t, err, osm.ErrUnavailable)
+	})
+
+	// answers building queries, and refuses those for the walkable ways that contain refused
+	refusingWays := func(refused string) http.HandlerFunc {
+		h := &covering{elements: []map[string]any{house(1, map[string]string{"building": "yes"})}}
+
+		return func(w http.ResponseWriter, r *http.Request) {
+			if q := r.FormValue("data"); strings.Contains(q, "highway") && strings.Contains(q, refused) {
+				w.WriteHeader(http.StatusBadGateway)
+
+				return
+			}
+
+			h.ServeHTTP(w, r)
+		}
+	}
+
+	t.Run("fails rather than list buildings unchecked against the walkable ways", func(t *testing.T) {
+		_, _, err := osmtest.Client(t, refusingWays("")).Buildings(t.Context(), osmtest.At(0, 0), 250)
+
+		require.ErrorIs(t, err, osm.ErrUnavailable)
+	})
+
+	t.Run("says partial when the ways of one cell can't be loaded", func(t *testing.T) {
+		c := osmtest.Client(t, refusingWays("(51.51,")) // of the two cells, the north one
+
+		got, partial, err := c.Buildings(t.Context(), osmtest.At(400, 0), 500)
+
+		require.NoError(t, err)
+		require.True(t, partial)
+		require.Len(t, got, 1)
 	})
 }

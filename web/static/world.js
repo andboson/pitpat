@@ -1,6 +1,6 @@
 // The Generated world: the ground around the walker at its true height, textured by mapped land cover with the
-// walkable ways on it and the buildings standing on it, under a summer sky, seen from eye height and facing the way of travel. The player loads this
-// module only for a Generated walk.
+// walkable ways on it and the buildings standing on it, under a summer sky, seen from eye height and facing the way of
+// travel. The player loads this module only for a Generated walk.
 import * as THREE from './vendor/three/three.module.min.js';
 import { grain, groundPatterns, wallTexture } from './textures.js';
 

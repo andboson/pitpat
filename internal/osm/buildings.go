@@ -3,7 +3,6 @@ package osm
 import (
 	"context"
 	"hash/fnv"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -247,7 +246,7 @@ func height(id string, tags map[string]string) float64 {
 		return h
 	}
 
-	if levels, ok := positive(tags["building:levels"]); ok {
+	if levels, ok := positive(tags["building:levels"]); ok && levels*storeyM <= maxHeight {
 		return levels * storeyM
 	}
 
@@ -260,5 +259,5 @@ func height(id string, tags map[string]string) float64 {
 func positive(s string) (float64, bool) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
 
-	return v, err == nil && v > 0 && v <= maxHeight && !math.IsNaN(v)
+	return v, err == nil && v > 0 && v <= maxHeight
 }
