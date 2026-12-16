@@ -700,3 +700,51 @@ func Test_Client(t *testing.T) {
 		}
 	})
 }
+
+func Test_Client_Nearby(t *testing.T) {
+	origin := osmtest.At(0, 0)
+
+	t.Run("lists the walkable ways passing within the radius", func(t *testing.T) {
+		far := osmtest.Way{Nodes: []osmtest.Node{node(10, 0, 250), node(11, 80, 250)}}
+		motorway := osmtest.Way{Highway: "motorway", Nodes: []osmtest.Node{node(20, 0, 20), node(21, 80, 20)}}
+		// both ends are far off, the middle passes 30 m north
+		long := osmtest.Way{Nodes: []osmtest.Node{node(30, 30, -300), node(31, 30, 300)}}
+		c := osmtest.Client(t, osmtest.Handler(road, far, motorway, long))
+
+		ways, err := c.Nearby(t.Context(), origin, 100)
+
+		require.NoError(t, err)
+		require.Len(t, ways, 2)
+		require.Len(t, ways[0], 5)
+		require.InDelta(t, osmtest.At(40, 0).Lat, ways[0][1].Lat, 1e-9)
+		require.Len(t, ways[1], 2)
+	})
+
+	t.Run("loads the neighbouring cell only when the radius reaches into it", func(t *testing.T) {
+		var calls atomic.Int64
+
+		ways := osmtest.Handler(road)
+		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			ways.ServeHTTP(w, r)
+		}))
+
+		_, err := c.Nearby(t.Context(), origin, 100)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), calls.Load())
+
+		_, err = c.Nearby(t.Context(), osmtest.At(500, 0), 100) // the cell ends about 555 m north
+		require.NoError(t, err)
+		require.Equal(t, int64(2), calls.Load())
+	})
+
+	t.Run("fails with no map data", func(t *testing.T) {
+		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+
+		_, err := c.Nearby(t.Context(), origin, 100)
+
+		require.ErrorIs(t, err, osm.ErrUnavailable)
+	})
+}

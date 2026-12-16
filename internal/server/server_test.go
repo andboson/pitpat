@@ -70,13 +70,24 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 
 	require.NotContains(t, index, `id="metrics"`)
 
-	// The map library is embedded with its license, so the app needs no CDN.
+	// A Generated walk draws on the canvas, credits OpenStreetMap and leaves the mini-map in its corner.
+	for _, part := range []string{`id="world"`, `id="world-credit"`, "openstreetmap.org/copyright"} {
+		require.Contains(t, index, part)
+	}
+
+	require.NotContains(t, index, "#player.generated #minimap")
+
+	// The map and 3D libraries are embedded with their licenses, so the app needs no CDN.
 	for path, wantType := range map[string]string{
 		"/vendor/maplibre-gl/maplibre-gl.mjs":        "text/javascript",
 		"/vendor/maplibre-gl/maplibre-gl-worker.mjs": "text/javascript",
 		"/vendor/maplibre-gl/maplibre-gl.css":        "text/css",
 		"/vendor/maplibre-gl/LICENSE.txt":            "text/plain",
 		"/start.js":                                  "text/javascript",
+		"/world.js":                                  "text/javascript",
+		"/vendor/three/three.module.min.js":          "text/javascript",
+		"/vendor/three/three.core.min.js":            "text/javascript",
+		"/vendor/three/LICENSE":                      "text/plain",
 	} {
 		body, ctype := get(path)
 
@@ -89,6 +100,16 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 	require.Contains(t, start, "OpenStreetMap")
 	require.Contains(t, start, "CC BY-SA")
 	require.NotContains(t, start, "nominatim.openstreetmap.org")
+
+	world, _ := get("/world.js")
+	require.Contains(t, world, "from './vendor/three/three.module.min.js'")
+	require.Contains(t, world, "/api/walk/ways")
+
+	// Only a Generated walk loads the 3D view, so a Photo walk never does.
+	player, _ := get("/player.js")
+	require.Contains(t, player, "if (generated) openWorld(session);")
+	require.Contains(t, player, "await import('./world.js')")
+	require.NotContains(t, player, "from './world.js'")
 }
 
 func Test_Handler_pinsScriptType(t *testing.T) {

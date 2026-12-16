@@ -1,7 +1,7 @@
 // The walk player, paced by the treadmill's distance. The server owns the path (/api/walk). A Photo walk shows the
 // Mapillary photo whose distance the walker has reached, zooming slowly into it until the next one is due and
-// cross-fading to that; a Generated walk shows the walker on a full-screen map. Either lets the walker pick a branch
-// at junctions.
+// cross-fading to that; a Generated walk shows the paths around the walker in 3D (world.js). Either lets the walker
+// pick a branch at junctions.
 import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 
 const player = document.getElementById('player');
@@ -32,7 +32,9 @@ let shown = -1; // index of the photo on the front layer
 let front = 0; // which layer is in front
 let picked = null; // branch sequence chosen at the current junction
 let session = 0; // bumps on each start so a replaced walk's loops stop
-let generated = false; // a walk along mapped paths, shown on the full-screen map
+let generated = false; // a walk along mapped paths, shown in 3D
+let world = null; // the 3D view of a Generated walk
+let worldFailed = false;
 let starting = null; // aborts the start still on its way
 let startingOnMap = false; // whether that one is Generated, which a later click or a mode change replaces
 
@@ -57,6 +59,7 @@ events.addEventListener('metrics', (e) => {
 events.addEventListener('walk', (e) => {
   if (JSON.parse(e.data) !== 'ended' || player.hidden) return;
   session++;
+  closeWorld();
   player.hidden = true;
   notice.textContent = 'Walk ended.';
 });
@@ -125,7 +128,7 @@ function startMini(first) {
     attributionControl: { compact: false },
     interactive: false,
     center: [first.lon, first.lat],
-    zoom: generated ? 17 : 16,
+    zoom: 16,
     style: {
       version: 8,
       sources: {
@@ -261,8 +264,27 @@ function begin(view) {
   player.classList.toggle('generated', generated);
   player.hidden = false;
   startMini(steps[0]);
+  closeWorld();
+  if (generated) openWorld(session);
   loop(session);
   poll(session);
+}
+
+// Three.js is loaded only for a walk that draws with it.
+async function openWorld(id) {
+  try {
+    const { createWorld } = await import('./world.js');
+    if (id === session) world = createWorld(document.getElementById('world'), steps[0]);
+  } catch (err) {
+    console.error(err);
+    if (id === session) worldFailed = true;
+  }
+}
+
+function closeWorld() {
+  world?.close();
+  world = null;
+  worldFailed = false;
 }
 
 function apply(view) {
@@ -299,6 +321,7 @@ function loop(id) {
     if (i !== shown) show(i);
     zoom(i);
   }
+  world?.render(steps, walked, speedKmh);
   hud(i);
   renderMetrics();
   renderMini(i);
@@ -340,6 +363,7 @@ function zoom(i) {
 function hud(i) {
   let text = end && i === steps.length - 1 ? 'End of the road. No unvisited way on.' : '';
   if (stalled) text = "Couldn't load more of the path, retrying…";
+  if (!text && worldFailed) text = "This browser can't draw the 3D view. The walk goes on, follow it on the mini-map.";
   if (status.textContent !== text) status.textContent = text; // a rewrite would be announced again
   status.hidden = !status.textContent;
 

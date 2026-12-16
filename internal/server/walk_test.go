@@ -661,3 +661,74 @@ func Test_Walk_stalledPathLoad(t *testing.T) {
 		})
 	}
 }
+
+func Test_Walk_ways(t *testing.T) {
+	get := func(p mapillary.Point) call {
+		return call{method: http.MethodGet, target: fmt.Sprintf("/api/walk/ways?lat=%f&lon=%f", p.Lat, p.Lon)}
+	}
+	at := osmtest.At(0, 0)
+
+	t.Run("lists the ways around the point, without a token", func(t *testing.T) {
+		far := osmtest.Way{Nodes: []osmtest.Node{{ID: 8, At: osmtest.At(0, 400)}, {ID: 9, At: osmtest.At(100, 400)}}}
+		e := newEnv(t, false, "", osmtest.Handler(park, far))
+
+		rec := e.do(t, get(at))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		var body struct {
+			Ways [][]struct{ Lat, Lon float64 }
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Len(t, body.Ways, 1)
+		require.Len(t, body.Ways[0], 3)
+		require.InDelta(t, osmtest.At(200, 0).Lat, body.Ways[0][2].Lat, 1e-6)
+		require.Contains(t, rec.Body.String(), `"lat":`) // the names the player reads
+	})
+
+	t.Run("no ways there is an empty list", func(t *testing.T) {
+		e := newEnv(t, false, "", osmtest.Handler(park))
+
+		rec := e.do(t, get(osmtest.At(0, 500)))
+
+		require.JSONEq(t, `{"ways":[]}`, rec.Body.String())
+	})
+
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+
+	for name, tc := range map[string]struct {
+		req    call
+		code   int
+		errKey string
+	}{
+		"map data unavailable":  {get(at), http.StatusBadGateway, "map_unavailable"},
+		"no point":              {call{method: http.MethodGet, target: "/api/walk/ways"}, http.StatusBadRequest, "bad_request"},
+		"latitude out of range": {call{method: http.MethodGet, target: "/api/walk/ways?lat=91&lon=0"}, http.StatusBadRequest, "bad_request"},
+		"longitude not a number": {
+			call{method: http.MethodGet, target: "/api/walk/ways?lat=0&lon=NaN"}, http.StatusBadRequest, "bad_request",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, false, "", down)
+
+			rec := e.do(t, tc.req)
+
+			require.Equal(t, tc.code, rec.Code)
+			require.JSONEq(t, `{"error":"`+tc.errKey+`"}`, rec.Body.String())
+		})
+	}
+
+	t.Run("refuses another site", func(t *testing.T) {
+		e := newEnv(t, false, "", osmtest.Handler(park))
+
+		for _, mutate := range []func(*http.Request){
+			func(r *http.Request) { r.Host = "evil.example" },
+			func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		} {
+			req := get(at)
+			req.mutate = mutate
+
+			require.Equal(t, http.StatusForbidden, e.do(t, req).Code)
+		}
+	})
+}

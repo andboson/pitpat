@@ -288,16 +288,9 @@ func (w *Walker) explore(ctx context.Context, a, b int64) float64 {
 
 // loadAround loads every cell within radiusM of p.
 func (w *Walker) loadAround(ctx context.Context, p mapillary.Point, radiusM float64) error {
-	dLat := radiusM / mapillary.DistanceM(mapillary.Point{Lat: p.Lat}, mapillary.Point{Lat: p.Lat + 1})
-	dLon := dLat / max(math.Cos(p.Lat*math.Pi/180), 0.01)
-	lo := cellAt(mapillary.Point{Lat: p.Lat - dLat, Lon: p.Lon - dLon})
-	hi := cellAt(mapillary.Point{Lat: p.Lat + dLat, Lon: p.Lon + dLon})
-
-	for x := lo.x; x <= hi.x; x++ {
-		for y := lo.y; y <= hi.y; y++ {
-			if err := w.load(ctx, cell{x, y}); err != nil {
-				return err
-			}
+	for _, at := range cellsWithin(p, radiusM) {
+		if err := w.load(ctx, at); err != nil {
+			return err
 		}
 	}
 

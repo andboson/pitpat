@@ -67,10 +67,60 @@ func cellAt(p mapillary.Point) cell {
 	return cell{x: int(math.Floor(p.Lon / cellDeg)), y: int(math.Floor(p.Lat / cellDeg))}
 }
 
+// cellsWithin lists the cells within radiusM of p.
+func cellsWithin(p mapillary.Point, radiusM float64) []cell {
+	dLat := radiusM / mapillary.DistanceM(mapillary.Point{Lat: p.Lat}, mapillary.Point{Lat: p.Lat + 1})
+	dLon := dLat / max(math.Cos(p.Lat*math.Pi/180), 0.01)
+	lo := cellAt(mapillary.Point{Lat: p.Lat - dLat, Lon: p.Lon - dLon})
+	hi := cellAt(mapillary.Point{Lat: p.Lat + dLat, Lon: p.Lon + dLon})
+
+	var out []cell
+
+	for x := lo.x; x <= hi.x; x++ {
+		for y := lo.y; y <= hi.y; y++ {
+			out = append(out, cell{x, y})
+		}
+	}
+
+	return out
+}
+
 // way is one walkable way: its nodes in order, with their positions.
 type way struct {
 	ids    []int64
 	points []mapillary.Point
+}
+
+// Nearby lists the walkable ways passing within radiusM of p, loading the map data around it. A way that crosses two
+// cells may be listed twice.
+func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([][]mapillary.Point, error) {
+	out := [][]mapillary.Point{}
+
+	for _, at := range cellsWithin(p, radiusM) {
+		ways, err := c.ways(ctx, at)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, w := range ways {
+			if passes(w.points, p, radiusM) {
+				out = append(out, w.points)
+			}
+		}
+	}
+
+	return out, nil
+}
+
+// passes reports whether a segment of the line comes within radiusM of p.
+func passes(line []mapillary.Point, p mapillary.Point, radiusM float64) bool {
+	for i := 1; i < len(line); i++ {
+		if mapillary.DistanceM(p, closest(p, line[i-1], line[i])) <= radiusM {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ways returns the walkable ways crossing c, from the disk cache while it is fresh. A stale copy is better than none.

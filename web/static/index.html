@@ -55,10 +55,11 @@
     #hud-place { margin: 0; padding: .3rem .6rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .85rem; }
     #hud-place:empty { display: none; }
     #minimap { width: 15rem; height: 11rem; border-radius: .5rem; overflow: hidden; }
-    #player-credit { position: absolute; right: .5rem; bottom: .5rem; padding: .2rem .5rem; border-radius: .25rem; background: rgba(0,0,0,.6); font-size: .8rem; }
-    /* A Generated walk has no photos: the mini-map fills the screen, under the rest of the overlay. */
+    #player-credit, #world-credit { position: absolute; right: .5rem; bottom: .5rem; padding: .2rem .5rem; border-radius: .25rem; background: rgba(0,0,0,.6); font-size: .8rem; }
+    /* A Generated walk has no photos: its 3D view takes their place, under the rest of the overlay. */
+    #world { position: absolute; inset: 0; width: 100%; height: 100%; }
     #player.generated .photo, #player.generated #player-credit { display: none; }
-    #player.generated #minimap { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; border-radius: 0; }
+    #player:not(.generated) #world, #player:not(.generated) #world-credit { display: none; }
     #settings-note { position: fixed; bottom: 4rem; z-index: 10; left: 0; right: 0; text-align: center; color: #fcd34d; }
   </style>
 </head>
@@ -104,6 +105,7 @@
   <section id="player" aria-label="Walk" hidden>
     <img class="photo" alt="Street view along the walk">
     <img class="photo" alt="" aria-hidden="true">
+    <canvas id="world" role="img" aria-label="3D view of the paths ahead"></canvas>
     <p id="player-status" role="status" hidden></p>
     <div id="player-turns" role="group" aria-label="Which way?" hidden></div>
     <div id="hud">
@@ -121,6 +123,8 @@
     <p id="player-credit">Street imagery ©
       <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors,
       <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>
+    <p id="world-credit">Map data ©
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>
   </section>
   <script type="module" src="start.js"></script>
   <script type="module" src="player.js"></script>

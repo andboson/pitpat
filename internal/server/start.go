@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -61,16 +62,14 @@ func (s start) places(w http.ResponseWriter, r *http.Request) {
 
 // place answers GET /api/place?lat=&lon=: the name of the place there, "" when Nominatim knows none.
 func (s start) place(w http.ResponseWriter, r *http.Request) {
-	lat, latErr := strconv.ParseFloat(r.URL.Query().Get("lat"), 64)
-	lon, lonErr := strconv.ParseFloat(r.URL.Query().Get("lon"), 64)
-
-	if latErr != nil || lonErr != nil || !within(lat, 90) || !within(lon, 180) {
+	at, ok := parsePoint(r.URL.Query())
+	if !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return
 	}
 
-	name, err := s.geo.Reverse(r.Context(), lat, lon)
+	name, err := s.geo.Reverse(r.Context(), at.Lat, at.Lon)
 
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -194,6 +193,18 @@ func parseNearest(r *http.Request) (mapillary.NearestQuery, bool) {
 		RadiusM:  float64(radius),
 		Sequence: v.Get("sequence"),
 	}, true
+}
+
+// parsePoint reads the lat and lon parameters, if they name a point on the map.
+func parsePoint(v url.Values) (mapillary.Point, bool) {
+	lat, latErr := strconv.ParseFloat(v.Get("lat"), 64)
+	lon, lonErr := strconv.ParseFloat(v.Get("lon"), 64)
+
+	if latErr != nil || lonErr != nil || !within(lat, 90) || !within(lon, 180) {
+		return mapillary.Point{}, false
+	}
+
+	return mapillary.Point{Lat: lat, Lon: lon}, true
 }
 
 // within reports whether |v| <= limit; unlike a > check it also rejects NaN.

@@ -17,7 +17,7 @@ photos and no token (a Generated walk).
 | Kinds of walk | Photo (Mapillary) or Generated (OpenStreetMap paths), picked on the start screen. Junction, Dead end, Overlay, Pause and end rules, GPX and History are shared. |
 | Map path data | Overpass API, fetched by 0.01° cell and cached in the OS cache dir for 30 days (a stale copy beats none). Walkable = any `highway` way except motorways and ways closed to foot traffic. |
 | Generated start | The click snaps to the closest walkable way; the walk first heads the way that goes further (compared up to 500 m). |
-| Generated view | Full-screen OSM map with the walker's position, until the 3D view replaces it. |
+| Generated view | The Generated world: a first-person Three.js view with every walkable way within 250 m drawn on flat ground; no looking around. The mini-map stays in its corner. Terrain, trees and buildings come later. ADRs in `docs/adr`. |
 | Imagery | Mapillary. Token asked on a first-run setup page (skippable for Generated walks) and saved to the config file. |
 | Viewer | Own image player, not MapillaryJS. Images are fetched ahead and kept in a disk cache. |
 | Cache | OS cache dir, capped at ~2 GB (configurable), least-recently-used images are deleted first. |
@@ -73,7 +73,7 @@ Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserC
   The browser never sees the token: coverage tiles and nearest-image lookups go through the server.
 - Nominatim: max 1 request/second, identify the app. The browser never calls it: search goes through the server,
   which sends the User-Agent and enforces the limit across all tabs; throttle reverse lookups the same way.
-- OSM tiles and path data: attribution on every map.
+- OSM tiles and path data: attribution on every map and in the Generated world.
 - Overpass API (public, shared): identify the app, one request at a time at least a second apart, cache what was
   downloaded, and pause after a failure (longer after `429`).
 
