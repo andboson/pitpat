@@ -34,7 +34,8 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: ${{ matrix.cgo }}
-          VERSION: ${{ github.ref_name }}
+          # Tag on a tag push; on a PR ref_name is "33/merge", so use the head commit.
+          VERSION: ${{ github.event.pull_request.head.sha || github.ref_name }}
           OUT: pitpat-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
         run: |
           mkdir -p dist

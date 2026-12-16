@@ -31,7 +31,7 @@ chmod +x pitpat-linux-amd64
 
 ```bash
 chmod +x pitpat-darwin-arm64
-xattr -d com.apple.quarantine pitpat-darwin-arm64  # clears the Gatekeeper block
+xattr -c pitpat-darwin-arm64  # clears the Gatekeeper block
 ./pitpat-darwin-arm64
 ```
 
