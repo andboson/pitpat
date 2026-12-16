@@ -134,13 +134,32 @@ func (f footprint) entered(w way) bool {
 		// between two crossings of the outline, a segment is inside all the way or not at all
 		cuts := crossings(a, b, f.Rings)
 		for k := 1; k < len(cuts); k++ {
-			t := (cuts[k-1] + cuts[k]) / 2
-			mid := mapillary.Point{Lat: a.Lat + (b.Lat-a.Lat)*t, Lon: a.Lon + (b.Lon-a.Lon)*t}
-
-			alongWall := func(ring []mapillary.Point) bool { return passes(ring, mid, insideM) }
-			if inside(mid, f.Rings) && !slices.ContainsFunc(f.Rings, alongWall) {
+			if f.deep(a, b, cuts[k-1], cuts[k]) {
 				return true
 			}
+		}
+	}
+
+	return false
+}
+
+// deep reports whether the stretch of a to b between two crossings (0 to 1) is inside, and somewhere clear of the walls.
+func (f footprint) deep(a, b mapillary.Point, from, to float64) bool {
+	along := func(t float64) mapillary.Point {
+		return mapillary.Point{Lat: a.Lat + (b.Lat-a.Lat)*t, Lon: a.Lon + (b.Lon-a.Lon)*t}
+	}
+
+	if !inside(along((from+to)/2), f.Rings) {
+		return false
+	}
+
+	// looked at every insideM at most: the middle alone can be by a corner while the rest is far inside
+	n := int((to-from)*mapillary.DistanceM(a, b)/insideM) + 1
+	for i := range n {
+		p := along(from + (to-from)*(float64(i)+0.5)/float64(n))
+
+		if !slices.ContainsFunc(f.Rings, func(ring []mapillary.Point) bool { return passes(ring, p, insideM) }) {
+			return true
 		}
 	}
 

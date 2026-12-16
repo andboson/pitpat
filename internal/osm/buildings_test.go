@@ -1,10 +1,13 @@
 package osm_test
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -185,10 +188,13 @@ func Test_Client_Buildings_passages(t *testing.T) {
 		way      []mapillary.Point
 		drawn    int
 	}{
-		"a passage from wall to wall":           {plain, []mapillary.Point{at(20, 0), at(20, 40)}, 0},
-		"a corridor wholly inside":              {plain, []mapillary.Point{at(15, 15), at(25, 25)}, 0},
-		"a way ending inside":                   {plain, []mapillary.Point{at(20, 0), at(20, 20)}, 0},
-		"a way through two corners":             {plain, []mapillary.Point{at(0, 0), at(40, 40)}, 0},
+		"a passage from wall to wall": {plain, []mapillary.Point{at(20, 0), at(20, 40)}, 0},
+		"a corridor wholly inside":    {plain, []mapillary.Point{at(15, 15), at(25, 25)}, 0},
+		"a way ending inside":         {plain, []mapillary.Point{at(20, 0), at(20, 20)}, 0},
+		"a way through two corners":   {plain, []mapillary.Point{at(0, 0), at(40, 40)}, 0},
+		"a way deep inside but by the courtyard's corner halfway": {
+			yard, []mapillary.Point{at(12, 18), at(18, 12)}, 0,
+		},
 		"a passage into the courtyard":          {yard, []mapillary.Point{at(20, 0), at(20, 20)}, 0},
 		"a way ending inside, by the courtyard": {yard, []mapillary.Point{at(12, 0), at(12, 14)}, 0},
 		"a path up to the door":                 {plain, []mapillary.Point{at(20, 0), at(20, 10)}, 1},
@@ -215,6 +221,9 @@ func Test_Client_Buildings_cornerPassage(t *testing.T) {
 	require.Empty(t, got)
 }
 
+// north is how the box of the cell north of the walker's starts in a query.
+const north = "(51.51,0.00,"
+
 func Test_Client_Buildings_reach(t *testing.T) {
 	at := osmtest.At
 	yes := map[string]string{"building": "yes"}
@@ -232,8 +241,6 @@ func Test_Client_Buildings_reach(t *testing.T) {
 	// a building from the walker's cell into the next one north, and a passage through it there
 	long := closedWay(1, box(200, 10, 500), yes)
 	passage := footway(at(650, 0), at(650, 600))
-
-	const north = "(51.51,0.00," // the next cell's box starts so
 
 	t.Run("leaves out a building run through in a cell the walker isn't in", func(t *testing.T) {
 		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -282,6 +289,97 @@ func Test_Client_Buildings_reach(t *testing.T) {
 
 		require.NoError(t, err)
 		require.Len(t, h.queries, 1+3*5) // the buildings, and the ways of the cells within 1.25 km
+	})
+}
+
+func Test_Client_Buildings_failures(t *testing.T) {
+	at := osmtest.At
+	yes := map[string]string{"building": "yes"}
+
+	// refuses the queries that have all the parts, and passes on the others
+	refusing := func(h http.Handler, parts ...string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			q := r.FormValue("data")
+
+			if !slices.ContainsFunc(parts, func(p string) bool { return !strings.Contains(q, p) }) {
+				w.WriteHeader(http.StatusBadGateway)
+
+				return
+			}
+
+			h.ServeHTTP(w, r)
+		}
+	}
+
+	t.Run("tries the ways cell that failed there after the others", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// from the cell south of the walker's into the one north, with a passage through it in the north one
+			tall := closedWay(1, []mapillary.Point{at(-700, 10), at(-700, 30), at(700, 30), at(700, 10), at(-700, 10)}, yes)
+			passage := footway(at(650, 0), at(650, 60))
+
+			h := refusing(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var elements []map[string]any
+
+				switch q := r.FormValue("data"); {
+				case !strings.Contains(q, "highway"):
+					elements = []map[string]any{tall}
+				case strings.Contains(q, north):
+					elements = passage
+				}
+
+				(&covering{elements: elements}).ServeHTTP(w, r)
+			}), "highway", "(51.49,0.00,") // the south cell stays broken
+			c := osmtest.MemoryClient(t, h)
+
+			// the south cell fails, which pauses downloads before the north one is asked for
+			got, partial, err := c.Buildings(t.Context(), at(0, 0), 250)
+
+			require.NoError(t, err)
+			require.True(t, partial)
+			require.Len(t, got, 1)
+
+			time.Sleep(time.Minute)
+
+			got, partial, err = c.Buildings(t.Context(), at(0, 0), 250)
+
+			require.NoError(t, err)
+			require.True(t, partial)
+			require.Empty(t, got)
+		})
+	})
+
+	t.Run("fails when the request is cancelled while loading the ways there", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		h := &covering{elements: []map[string]any{closedWay(1, box(200, 10, 500), yes)}}
+		c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if q := r.FormValue("data"); strings.Contains(q, "highway") && strings.Contains(q, north) {
+				cancel()
+			}
+
+			h.ServeHTTP(w, r)
+		})
+		c.Interval = 0
+
+		_, _, err := c.Buildings(ctx, at(0, 0), 250)
+
+		require.ErrorIs(t, err, context.Canceled)
+	})
+
+	t.Run("says partial when the buildings of one cell can't be loaded", func(t *testing.T) {
+		h := &covering{elements: []map[string]any{house(1, yes)}}
+		c := osmtest.Client(t, refusing(h, `way["building"]`, "(51.51,"))
+
+		// the ways first, as the browser asks: after a failure downloads pause
+		_, _, err := c.Nearby(t.Context(), at(400, 0), 500)
+		require.NoError(t, err)
+
+		got, partial, err := c.Buildings(t.Context(), at(400, 0), 500)
+
+		require.NoError(t, err)
+		require.True(t, partial)
+		require.Len(t, got, 1)
 	})
 }
 

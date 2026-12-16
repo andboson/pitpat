@@ -2,6 +2,7 @@
 // walkable ways on it and the buildings standing on it, under a summer sky, seen from eye height and facing the way of
 // travel. The player loads this module only for a Generated walk.
 import * as THREE from './vendor/three/three.module.min.js';
+import { roofHeight } from './roof.js';
 import { grain, groundPatterns, wallTexture } from './textures.js';
 
 const EYE_M = 1.7;
@@ -268,8 +269,7 @@ export function createWorld(canvas, origin) {
     const roof = { xyz: [], normal: [] };
     for (const { rings, heightM } of blocks) {
       const [low, high] = groundUnder(rings[0]);
-      // measured from the lowest ground, but a storey still shows where the ground is highest
-      const top = Math.max(low + heightM, high + STOREY_M);
+      const top = roofHeight(low, high, heightM, STOREY_M);
       const flats = rings.map((ring) => ring.slice(1).map((p) => new THREE.Vector2(...flat(p))));
       // The server turns outlines counterclockwise and courtyards clockwise, so the right of each edge is outside.
       for (const ring of flats) {
