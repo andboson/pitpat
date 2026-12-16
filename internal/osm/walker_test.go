@@ -1,16 +1,20 @@
 package osm_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/andboson/pitpat/internal/mapillary"
@@ -155,6 +159,11 @@ func Test_Walker(t *testing.T) {
 	})
 }
 
+func Test_Start_nearNode(t *testing.T) {
+	w := start(t, osmtest.At(40.5, 10), road) // half a meter past node 2
+	require.InDelta(t, 40, northM(w, 0), 0.01)
+}
+
 func Test_Walker_sidePaths(t *testing.T) {
 	const sides, spacingM, sideM = 6, 40.0, 20.0
 
@@ -230,6 +239,91 @@ func Test_Start_access(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_Client_spacing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var at []time.Time
+
+		h := osmtest.Handler(road)
+		c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
+			at = append(at, time.Now())
+
+			h.ServeHTTP(w, r)
+		})
+
+		_, err := c.Start(t.Context(), osmtest.At(550, 0), 25) // by the edge, so two cells
+		require.ErrorIs(t, err, osm.ErrNoWay)
+		require.Len(t, at, 2)
+		require.GreaterOrEqual(t, at[1].Sub(at[0]), time.Second)
+	})
+}
+
+func Test_Client_busyPause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		c := osmtest.MemoryClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+
+		// 11 s is past the pause after a failure, 31 s past the one after a 429
+		for _, step := range []struct {
+			after time.Duration
+			calls int
+		}{{0, 1}, {11 * time.Second, 1}, {20 * time.Second, 2}} {
+			time.Sleep(step.after)
+
+			_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+			require.ErrorIs(t, err, osm.ErrUnavailable)
+			require.Equal(t, step.calls, calls)
+		}
+	})
+}
+
+func Test_Client_cancelledDownload(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	h := osmtest.Handler(road)
+	c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
+		cancel() // the walker gives up while the first request is in flight
+
+		h.ServeHTTP(w, r)
+	})
+
+	_, err := c.Start(ctx, osmtest.At(50, 0), 25)
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = c.Start(t.Context(), osmtest.At(50, 0), 25)
+	require.NoError(t, err, "giving up must not pause downloads")
+}
+
+func Test_Client_sameCellAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int64
+
+		gate := make(chan struct{})
+		h := osmtest.Handler(road)
+		c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			<-gate
+			h.ServeHTTP(w, r)
+		})
+
+		var wg sync.WaitGroup
+
+		for range 2 {
+			wg.Go(func() {
+				_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+				assert.NoError(t, err)
+			})
+		}
+
+		synctest.Wait() // one is downloading, the other waits for it
+		close(gate)
+		wg.Wait()
+		require.Equal(t, int64(1), calls.Load())
+	})
 }
 
 // cached is a client that has cached the road's cell age ago, against a server that then answers with status.

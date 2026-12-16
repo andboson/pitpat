@@ -48,7 +48,7 @@ type Client struct {
 	Interval  time.Duration // between requests
 
 	dir  string
-	slot chan struct{} // held for the whole request: one at a time
+	slot chan struct{} // held for a download and its cache write: one at a time
 	next time.Time     // no request before this; guarded by slot
 	down time.Time     // refused until this after a failure; guarded by slot
 }
@@ -77,11 +77,22 @@ type way struct {
 func (c *Client) ways(ctx context.Context, at cell) ([]way, error) {
 	path := filepath.Join(c.dir, strconv.Itoa(at.x)+"_"+strconv.Itoa(at.y)+".json")
 
-	cached, fresh := readCache(path)
-	if fresh {
-		if ws, err := parse(cached); err == nil {
-			return ws, nil
-		}
+	if _, ws, ok := fromCache(path); ok {
+		return ws, nil
+	}
+
+	select {
+	case c.slot <- struct{}{}:
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait for map data: %w", ctx.Err())
+	}
+
+	defer func() { <-c.slot }()
+
+	// another walk may have downloaded the cell while this one waited
+	cached, ws, ok := fromCache(path)
+	if ok {
+		return ws, nil
 	}
 
 	data, ws, err := c.download(ctx, at)
@@ -100,15 +111,20 @@ func (c *Client) ways(ctx context.Context, at cell) ([]way, error) {
 	return ws, nil
 }
 
-func (c *Client) download(ctx context.Context, at cell) ([]byte, []way, error) {
-	select {
-	case c.slot <- struct{}{}:
-	case <-ctx.Done():
-		return nil, nil, fmt.Errorf("wait for map data: %w", ctx.Err())
+// fromCache returns the cached copy, if any, and its ways when it is fresh and readable.
+func fromCache(path string) ([]byte, []way, bool) {
+	data, fresh := readCache(path)
+	if !fresh {
+		return data, nil, false
 	}
 
-	defer func() { <-c.slot }()
+	ws, err := parse(data)
 
+	return data, ws, err == nil
+}
+
+// download asks for a cell once it is its turn. The caller holds the slot.
+func (c *Client) download(ctx context.Context, at cell) ([]byte, []way, error) {
 	if err := c.pace(ctx); err != nil {
 		return nil, nil, err
 	}

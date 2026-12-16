@@ -3,6 +3,7 @@ package osmtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -65,6 +66,30 @@ func Handler(ways ...Way) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"elements": elements})
 	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// MemoryClient is a client that runs h in process, with the default spacing between requests, so it works in a
+// synctest bubble. A request whose context ends while h runs fails with the context's error.
+func MemoryClient(t *testing.T, h http.HandlerFunc) *osm.Client {
+	t.Helper()
+
+	c := osm.NewClient("test", t.TempDir())
+	c.HTTP = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		rec := httptest.NewRecorder()
+		h(rec, r)
+
+		if err := r.Context().Err(); err != nil {
+			return nil, fmt.Errorf("fake request: %w", err)
+		}
+
+		return rec.Result(), nil
+	})}
+
+	return c
 }
 
 // Client returns a client of a server running h, caching in a temp dir, with no spacing between requests.
