@@ -21,6 +21,7 @@ import (
 	"github.com/andboson/pitpat/internal/imgcache"
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/nominatim"
+	"github.com/andboson/pitpat/internal/osm"
 	"github.com/andboson/pitpat/internal/server"
 	"github.com/andboson/pitpat/internal/treadmill"
 	"github.com/andboson/pitpat/internal/walk"
@@ -86,13 +87,13 @@ func run() error {
 	userAgent := "pitpat/" + version + " (virtual walking app; https://github.com/andboson/pitpat)"
 	mly := mapillary.NewClient()
 
-	images, err := openImageCache(store, mly)
+	images, paths, err := openCaches(store, mly, userAgent)
 	if err != nil {
 		return err
 	}
 
 	handler, closeWalk := server.Handler(events, store, mly, nominatim.NewClient(userAgent), images,
-		walk.NewHistory(filepath.Join(filepath.Dir(path), "walks")))
+		walk.NewHistory(filepath.Join(filepath.Dir(path), "walks")), paths)
 	defer closeWalk()
 
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
@@ -126,21 +127,22 @@ func run() error {
 	return nil
 }
 
-// openImageCache opens the image cache in the OS cache dir, capped by the config.
-func openImageCache(store *config.Store, mly *mapillary.Client) (*imgcache.Cache, error) {
+// openCaches opens the image cache (capped by the config) and the map path client, both in the OS cache dir.
+func openCaches(store *config.Store, mly *mapillary.Client, userAgent string) (*imgcache.Cache, *osm.Client, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
-		return nil, fmt.Errorf("find cache dir: %w", err)
+		return nil, nil, fmt.Errorf("find cache dir: %w", err)
 	}
 
+	dir := filepath.Join(base, "pitpat")
 	fetch := func(ctx context.Context, id string) ([]byte, error) {
 		return mly.ImageBytes(ctx, store.Get().MapillaryToken, id)
 	}
 
-	c, err := imgcache.New(filepath.Join(base, "pitpat"), int64(store.Get().CacheMaxMB)<<20, fetch)
+	images, err := imgcache.New(dir, int64(store.Get().CacheMaxMB)<<20, fetch)
 	if err != nil {
-		return nil, fmt.Errorf("open image cache: %w", err)
+		return nil, nil, fmt.Errorf("open image cache: %w", err)
 	}
 
-	return c, nil
+	return images, osm.NewClient(userAgent, filepath.Join(dir, "paths")), nil
 }

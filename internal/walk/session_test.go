@@ -35,8 +35,11 @@ func newRig(t *testing.T, branch bool) *rig {
 
 	r := &rig{counter: startM}
 
-	s, err := NewSession(t.Context(), Config{
-		Walker: mapillarytest.Client(t, net...).NewWalker(testToken), ImageID: "A0",
+	route, err := PhotoRoute(t.Context(), mapillarytest.Client(t, net...).NewWalker(testToken), "A0")
+	require.NoError(t, err)
+
+	s := NewSession(t.Context(), Config{
+		Route: route, Kind: Photo,
 		Distance: func() uint32 { return r.counter },
 		Prefetch: func(_ context.Context, ids []string) <-chan struct{} {
 			r.prefetch = append(r.prefetch, ids)
@@ -44,7 +47,6 @@ func newRig(t *testing.T, branch bool) *rig {
 			return nil
 		},
 	})
-	require.NoError(t, err)
 	t.Cleanup(s.Close)
 
 	r.s = s
@@ -215,7 +217,7 @@ func atJunction(t *testing.T) *rig {
 	require.NotNil(t, v.Junction)
 	require.Equal(t, 2, v.Junction.Index)
 
-	r.s.p.Images[2].CumM = 40
+	r.s.route.Steps()[2].CumM = 40
 
 	return r
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/andboson/pitpat/internal/mapillary"
+	"github.com/andboson/pitpat/internal/osm"
 	"github.com/andboson/pitpat/internal/walk"
 )
 
@@ -28,6 +30,7 @@ type walks struct {
 	start    start
 	events   *Events
 	prefetch walk.Prefetch
+	paths    *osm.Client
 	history  *walk.History
 
 	mu      sync.Mutex
@@ -49,34 +52,104 @@ func (k *walks) Close() {
 	}
 }
 
-// begin answers POST /api/walk {"imageId"}: start a walk at that image and return its first path.
-func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ImageID string `json:"imageId"`
+// startRequest is where a walk starts: an image (Photo) or a point on the map (Generated).
+type startRequest struct {
+	ImageID string   `json:"imageId"`
+	Lat     *float64 `json:"lat"`
+	Lon     *float64 `json:"lon"`
+	Radius  int      `json:"radius"` // meters around the point to look for a way; 0 is the default
+}
+
+// point reports the requested map point, if the request names a valid one and no image.
+func (q startRequest) point() (mapillary.Point, bool) {
+	if q.ImageID != "" || q.Lat == nil || q.Lon == nil || !within(*q.Lat, 90) || !within(*q.Lon, 180) ||
+		q.Radius < 0 || q.Radius > maxRadiusM {
+		return mapillary.Point{}, false
 	}
 
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil || body.ImageID == "" {
+	return mapillary.Point{Lat: *q.Lat, Lon: *q.Lon}, true
+}
+
+// begin answers POST /api/walk {"imageId"} or {"lat","lon","radius"}: start a walk there and return its first path.
+func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
+	var body startRequest
+
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body)
+	_, onMap := body.point()
+
+	if err != nil || body.ImageID == "" && !onMap {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return
 	}
 
-	token, ok := k.start.token(w)
-	if !ok {
-		return
+	cfg := walk.Config{Distance: k.events.Distance}
+
+	var ok bool
+	if onMap {
+		ok = k.generated(w, r, body, &cfg)
+	} else {
+		ok = k.photo(w, r, body.ImageID, &cfg)
 	}
 
-	sess, err := walk.NewSession(r.Context(), walk.Config{
-		Walker: k.start.mly.NewWalker(token), ImageID: body.ImageID, Distance: k.events.Distance, Prefetch: k.prefetch,
-	})
+	if ok {
+		k.install(w, r, walk.NewSession(r.Context(), cfg))
+	}
+}
+
+// photo fills cfg with a Photo walk from imageID, or answers why it can't and reports false.
+func (k *walks) photo(w http.ResponseWriter, r *http.Request, imageID string, cfg *walk.Config) bool {
+	token, ok := k.start.token(w)
+	if !ok {
+		return false
+	}
+
+	route, err := walk.PhotoRoute(r.Context(), k.start.mly.NewWalker(token), imageID)
 	if errors.Is(err, mapillary.ErrNoImagery) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_imagery"})
 
-		return
+		return false
 	}
 
 	if err != nil {
 		k.start.mapillaryFailed(w, "walk start failed", err)
+
+		return false
+	}
+
+	cfg.Route, cfg.Kind, cfg.Prefetch = route, walk.Photo, k.prefetch
+
+	return true
+}
+
+// generated fills cfg with a Generated walk from near the point of q; no token is needed.
+func (k *walks) generated(w http.ResponseWriter, r *http.Request, q startRequest, cfg *walk.Config) bool {
+	at, _ := q.point()
+
+	walker, err := k.paths.Start(r.Context(), at, float64(cmp.Or(q.Radius, defaultRadiusM)))
+	if errors.Is(err, osm.ErrNoWay) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_way"})
+
+		return false
+	}
+
+	if err != nil {
+		k.pathFailed(w, "walk start failed", err)
+
+		return false
+	}
+
+	cfg.Route, cfg.Kind = walk.GeneratedRoute(walker), walk.Generated
+
+	return true
+}
+
+// install makes sess the live walk once its first path is built, so a failed start leaves no walk behind.
+func (k *walks) install(w http.ResponseWriter, r *http.Request, sess *walk.Session) {
+	view, err := sess.View(r.Context(), 0)
+	if err = cmp.Or(err, r.Context().Err()); err != nil { // a start the browser gave up on must not go live
+		sess.Close()
+		k.pathFailed(w, "walk start failed", err)
 
 		return
 	}
@@ -92,7 +165,19 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 
 	k.events.setWalk(walk.Waiting)
 
-	k.respond(w, r, sess, 0)
+	writeJSON(w, http.StatusOK, view)
+}
+
+// pathFailed answers a failure to build a path, from either source.
+func (k *walks) pathFailed(w http.ResponseWriter, msg string, err error) {
+	if errors.Is(err, osm.ErrUnavailable) && !errors.Is(err, context.Canceled) {
+		slog.Warn(msg, "err", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "map_unavailable"})
+
+		return
+	}
+
+	k.start.mapillaryFailed(w, msg, err)
 }
 
 // speed feeds a treadmill reading to the live walk and ends it when the lifecycle says so.
@@ -222,7 +307,7 @@ func (k *walks) end(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// path answers GET /api/walk/path?from=N: the path from image N on, extended ahead of the walker.
+// path answers GET /api/walk/path?from=N: the path from step N on, extended ahead of the walker.
 func (k *walks) path(w http.ResponseWriter, r *http.Request) {
 	from := 0
 
@@ -242,7 +327,15 @@ func (k *walks) path(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	k.respond(w, r, sess, from)
+	view, err := sess.View(r.Context(), from)
+	if err != nil {
+		k.pathFailed(w, "walk path failed", err)
+
+		return
+	}
+
+	// The end of the road is part of a normal answer ("end": true), not an error.
+	writeJSON(w, http.StatusOK, view)
 }
 
 // choose answers POST /api/walk/choice {"index","branch"}: pick a way at the junction the path waits at.
@@ -287,16 +380,4 @@ func (k *walks) session(w http.ResponseWriter) (*walk.Session, bool) {
 	}
 
 	return k.current, k.current != nil
-}
-
-// respond writes the session's view; the end of the road is part of a normal answer ("end": true), not an error.
-func (k *walks) respond(w http.ResponseWriter, r *http.Request, sess *walk.Session, from int) {
-	view, err := sess.View(r.Context(), from)
-	if err != nil {
-		k.start.mapillaryFailed(w, "walk path failed", err)
-
-		return
-	}
-
-	writeJSON(w, http.StatusOK, view)
 }

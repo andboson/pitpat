@@ -3,8 +3,12 @@
 Walk real streets and trails on screen while you walk on a PitPat treadmill.
 
 A single Go program connects to the treadmill over Bluetooth LE, opens a page in your browser,
-and steps through [Mapillary](https://www.mapillary.com/) street photos as the belt moves.
-Pick any start point on a map, walk, and each walk is saved as a GPX file.
+and paces your walk as the belt moves. Pick a start on a map and one of two kinds of walk:
+
+- **Photo**: steps through [Mapillary](https://www.mapillary.com/) street photos.
+- **Generated**: follows mapped OpenStreetMap paths and streets on a full-screen map.
+
+Each walk is saved as a GPX file.
 
 See [PLAN.md](PLAN.md) for the design.
 
@@ -12,7 +16,7 @@ See [PLAN.md](PLAN.md) for the design.
 
 - A PitPat treadmill (found by Bluetooth name `PitPat*`)
 - A computer with Bluetooth LE: Windows, macOS or Linux
-- A free Mapillary access token (the app asks for it on first run)
+- For Photo walks, a free Mapillary access token (the app asks for it on first run; skip it for Generated walks)
 
 ## Download and run
 
