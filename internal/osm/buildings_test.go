@@ -105,7 +105,7 @@ func Test_Client_Buildings_footprints(t *testing.T) {
 
 	t.Run("keeps a courtyard that shares a corner with its outline", func(t *testing.T) {
 		at := osmtest.At
-		yard := []mapillary.Point{at(0, 0), at(10, 20), at(20, 10), at(0, 0)}
+		yard := []mapillary.Point{at(50, 0), at(30, 10), at(40, 20), at(50, 0)}
 
 		got := buildings(t, relation(1, map[string]string{"building": "yes"}, box(0, 0, 50), yard))
 
