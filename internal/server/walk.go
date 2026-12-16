@@ -307,7 +307,7 @@ func (k *walks) end(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// path answers GET /api/walk/path?from=N: the path from image N on, extended ahead of the walker.
+// path answers GET /api/walk/path?from=N: the path from step N on, extended ahead of the walker.
 func (k *walks) path(w http.ResponseWriter, r *http.Request) {
 	from := 0
 

@@ -20,6 +20,7 @@ import (
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/mapillary/mapillarytest"
 	"github.com/andboson/pitpat/internal/nominatim"
+	"github.com/andboson/pitpat/internal/osm"
 	"github.com/andboson/pitpat/internal/osm/osmtest"
 	"github.com/andboson/pitpat/internal/walk"
 )
@@ -395,6 +396,93 @@ func Test_Walk_saving(t *testing.T) {
 	})
 }
 
+// eastOfPark is a start request 10 m east of the footway, with extra fields.
+func eastOfPark(extra string) string {
+	p := osmtest.At(20, 10)
+
+	return fmt.Sprintf(`{"lat":%f,"lon":%f%s}`, p.Lat, p.Lon, extra)
+}
+
+func Test_Walk_generated_starts(t *testing.T) {
+	begin := call{method: http.MethodPost, target: "/api/walk", body: eastOfPark("")}
+	end := call{method: http.MethodPost, target: "/api/walk/end"}
+	path := call{method: http.MethodGet, target: "/api/walk/path"}
+
+	t.Cleanup(func() { clock = time.Now })
+
+	t.Run("no radius means the default one", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		decodeView(t, e.do(t, begin))
+	})
+
+	t.Run("an image id wins over a point", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		v := decodeView(t, e.do(t, call{
+			method: http.MethodPost, target: "/api/walk", body: eastOfPark(`,"imageId":"A0"`),
+		}))
+		require.Equal(t, "A0", v.Images[0].ID)
+	})
+
+	t.Run("a new start saves the walk it replaces", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		e.do(t, begin)
+		e.walked(30, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))
+		decodeView(t, e.do(t, begin))
+		e.do(t, end)
+
+		require.Len(t, e.saved(t), 1)
+	})
+
+	t.Run("map data lost mid-walk is reported, and the walk stays live", func(t *testing.T) {
+		long := osmtest.Way{Nodes: []osmtest.Node{
+			{ID: 1, At: osmtest.At(0, 0)},
+			{ID: 2, At: osmtest.At(300, 0)},
+			{ID: 3, At: osmtest.At(600, 0)},
+			{ID: 4, At: osmtest.At(700, 0)},
+		}}
+		ways := osmtest.Handler(long)
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.FormValue("data"), "(51.51,") {
+				w.WriteHeader(http.StatusBadGateway)
+
+				return
+			}
+
+			ways.ServeHTTP(w, r)
+		}))
+		decodeView(t, e.do(t, begin))
+		e.events.setDistance(500)
+
+		rec := e.do(t, path)
+		require.Equal(t, http.StatusBadGateway, rec.Code)
+		require.JSONEq(t, `{"error":"map_unavailable"}`, rec.Body.String())
+		require.Equal(t, http.StatusNoContent, e.do(t, end).Code)
+	})
+
+	t.Run("a Photo start given up on is not a Mapillary failure", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		rec := e.do(t, call{
+			method: http.MethodPost, target: "/api/walk", body: `{"imageId":"A0"}`,
+			mutate: func(r *http.Request) { *r = *r.WithContext(ctx) },
+		})
+		require.Equal(t, statusClientClosed, rec.Code)
+		require.Equal(t, http.StatusNotFound, e.do(t, path).Code, "no walk")
+	})
+}
+
+func Test_pathFailed_cancelled(t *testing.T) {
+	// a download given up on is both unavailable and cancelled: nothing failed
+	k := &walks{}
+	rec := httptest.NewRecorder()
+	k.pathFailed(rec, "walk start failed", fmt.Errorf("%w: %w", osm.ErrUnavailable, context.Canceled))
+
+	require.Equal(t, statusClientClosed, rec.Code)
+	require.Empty(t, rec.Body.String())
+}
+
 func Test_Walk_generated(t *testing.T) {
 	// 20 m north of the footway's south end, so the longer way is north
 	begin := call{method: http.MethodPost, target: "/api/walk", body: fmt.Sprintf(`{"lat":%f,"lon":%f}`, osmtest.At(20, 0).Lat, osmtest.Lon0)}
@@ -496,6 +584,13 @@ func Test_Walk_generated(t *testing.T) {
 		"latitude out of range": {down, `{"lat":91,"lon":0}`, http.StatusBadRequest, "bad_request"},
 		"half a point":          {down, `{"lat":51}`, http.StatusBadRequest, "bad_request"},
 		"radius too wide":       {down, `{"lat":51,"lon":0,"radius":5000}`, http.StatusBadRequest, "bad_request"},
+		"radius negative":       {down, `{"lat":51,"lon":0,"radius":-1}`, http.StatusBadRequest, "bad_request"},
+		"longitude only":        {down, `{"lon":0}`, http.StatusBadRequest, "bad_request"},
+		"longitude off the map": {down, `{"lat":0,"lon":181}`, http.StatusBadRequest, "bad_request"},
+		"radius too short to reach": {
+			osmtest.Handler(park), eastOfPark(`,"radius":5`), http.StatusNotFound, "no_way",
+		},
+		"photo without a token": {down, `{"imageId":"A0"}`, http.StatusConflict, "no_token"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, false, "", tc.overpass)

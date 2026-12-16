@@ -35,6 +35,10 @@ function applyMode() {
   clearPick();
   choice.hidden = true;
   say('');
+  showMode();
+}
+
+function showMode() {
   document.getElementById('mode-hint').textContent = hints[mode()];
   // A hidden layer requests no tiles, so no token is needed.
   if (map?.getLayer('coverage')) map.setLayoutProperty('coverage', 'visibility', mode() === 'photo' ? 'visible' : 'none');
@@ -96,7 +100,7 @@ function createMap() {
   m.addControl(new maplibregl.AttributionControl({ compact: false }));
   m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   m.on('click', onMapClick);
-  m.on('load', applyMode);
+  m.on('load', showMode);
   m.on('mouseenter', 'coverage', () => { m.getCanvas().style.cursor = 'pointer'; });
   m.on('mouseleave', 'coverage', () => { m.getCanvas().style.cursor = ''; });
   return m;
@@ -219,10 +223,10 @@ function init() {
   if (hasToken !== hadToken) {
     hadToken = hasToken;
     modes[hasToken ? 'photo' : 'generated'].checked = true;
+    applyMode(); // otherwise the picked start stays, as after Settings and Cancel
   }
   if (map) map.resize();
   else map = createMap();
-  applyMode();
 }
 
 document.addEventListener('pitpat:app-shown', init);

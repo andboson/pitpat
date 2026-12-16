@@ -10,7 +10,7 @@ import (
 	"github.com/andboson/pitpat/internal/mapillary"
 )
 
-// lookaheadM is how far past the walker the session keeps the path built and the photos prefetched.
+// lookaheadM is how far past the walker the session keeps the path built and any photos prefetched.
 const lookaheadM = 150.0
 
 // Why Choose had no effect.
@@ -19,7 +19,7 @@ var (
 	ErrTooLate    = errors.New("the walker already passed that junction")
 )
 
-// Step is one photo on the path and the meters walked to reach it.
+// Step is one point on the path (a photo in a Photo walk) and the meters walked to reach it.
 type Step struct {
 	ID   string  `json:"id"`
 	CumM float64 `json:"cumM"`
@@ -27,9 +27,9 @@ type Step struct {
 	Lon  float64 `json:"lon"`
 }
 
-// Junction is the way-on choice at the path's last image, which the walker has not reached yet.
+// Junction is the way-on choice at the path's last step, which the walker has not reached yet.
 type Junction struct {
-	Index    int                `json:"index"` // of the image in the path
+	Index    int                `json:"index"` // of the step in the path
 	Branches []mapillary.Branch `json:"branches"`
 }
 
@@ -47,7 +47,7 @@ type Prefetch func(ctx context.Context, ids []string) <-chan struct{}
 
 // Session is one walk along a Route, kept built ahead of the walker. Safe for concurrent use.
 type Session struct {
-	kind     string
+	kind     Kind
 	distance func() uint32 // the events stream's running total
 	prefetch Prefetch
 	bg       context.Context
@@ -59,7 +59,7 @@ type Session struct {
 	choices    map[int]string // junction index to the branch picked before arrival
 	waiting    *Junction
 	end        bool
-	prefetched int               // images of the path already handed to prefetch
+	prefetched int               // steps of the path already handed to prefetch
 	fetching   []<-chan struct{} // prefetches Close waits for
 
 	track tracker // has its own lock
@@ -68,7 +68,7 @@ type Session struct {
 // Config is what a walk starts from.
 type Config struct {
 	Route    Route
-	Kind     string        // Photo or Generated
+	Kind     Kind
 	Distance func() uint32 // the events stream's running total
 	Prefetch Prefetch      // nil when there are no photos to fetch ahead
 }
@@ -97,7 +97,7 @@ func (s *Session) Close() {
 	s.fetching = nil
 }
 
-// View extends the path lookaheadM past the walker, prefetches the photos ahead and returns the path from index from.
+// View extends the path lookaheadM past the walker, prefetches any photos ahead and returns the path from index from.
 // It stops at a junction the walker hasn't reached; once reached, the picked or straightest branch is taken.
 func (s *Session) View(ctx context.Context, from int) (View, error) {
 	s.mu.Lock()

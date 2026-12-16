@@ -32,8 +32,8 @@ let front = 0; // which layer is in front
 let picked = null; // branch sequence chosen at the current junction
 let session = 0; // bumps on each start so a replaced walk's loops stop
 let generated = false; // a walk along mapped paths, shown on the full-screen map
-let starting = false;
-let pending = null; // aborts a Generated start still on its way
+let starting = null; // aborts the start still on its way
+let startingOnMap = false; // whether that one is Generated, which a later click or a mode change replaces
 
 // The overlay's numbers. Time is moving time: the sum of the treadmill's elapsed-time increases, so a reset of its
 // own counter loses nothing. Whether the counter pauses with a stopped belt is unverified: every capture in
@@ -204,13 +204,12 @@ async function place(pos) {
 }
 
 async function start(body) {
-  if (starting || !player.hidden) return;
-  starting = true;
+  if (!player.hidden || (starting && !startingOnMap)) return;
+  starting?.abort();
   const abort = new AbortController();
-  if (body.lat !== undefined) {
-    pending = abort;
-    notice.textContent = 'Looking for a path…';
-  }
+  starting = abort;
+  startingOnMap = body.lat !== undefined;
+  if (startingOnMap) notice.textContent = 'Looking for a path…';
   try {
     const res = await fetch('/api/walk', {
       method: 'POST',
@@ -230,7 +229,7 @@ async function start(body) {
   } catch {
     if (!abort.signal.aborted) notice.textContent = 'Could not reach pitpat, is it still running?';
   } finally {
-    starting = false;
+    if (starting === abort) starting = null; // a replaced start leaves its successor alone
   }
 }
 
@@ -238,7 +237,9 @@ document.getElementById('start-walk').addEventListener('click', () => {
   start({ imageId: document.getElementById('start-choice').dataset.imageId });
 });
 document.addEventListener('pitpat:walk', (e) => start(e.detail));
-document.addEventListener('pitpat:cancel-walk', () => pending?.abort());
+document.addEventListener('pitpat:cancel-walk', () => {
+  if (startingOnMap) starting?.abort();
+});
 
 function begin(view) {
   session++;

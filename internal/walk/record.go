@@ -27,7 +27,7 @@ type tracker struct {
 
 // Record is what a walk leaves behind.
 type Record struct {
-	Kind      string    // Photo or Generated
+	Kind      Kind
 	Start     time.Time // of the first sample; zero when the belt never moved
 	Points    []gpx.Point
 	Moved     time.Duration // the treadmill's elapsed time, summed over its increases: what the overlay's Time shows

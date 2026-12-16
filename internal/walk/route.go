@@ -8,10 +8,13 @@ import (
 	"github.com/andboson/pitpat/internal/osm"
 )
 
+// Kind is what a walk follows.
+type Kind string
+
 // The kinds of walk.
 const (
-	Photo     = "photo"     // through Mapillary images
-	Generated = "generated" // along mapped OpenStreetMap ways
+	Photo     Kind = "photo"     // through Mapillary images
+	Generated Kind = "generated" // along mapped OpenStreetMap ways
 )
 
 // Route is the way a walk follows, from either source. Not safe for concurrent use.

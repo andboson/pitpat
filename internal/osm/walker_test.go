@@ -2,6 +2,7 @@ package osm_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -211,11 +212,26 @@ func Test_Walker_cells(t *testing.T) {
 	require.Equal(t, []int{520, 600, 700}, walk(t, w, 1))
 }
 
-func Test_Start_access(t *testing.T) {
+func Test_Start_walkable(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tags   map[string]string
 		walked bool
 	}{
+		"highway empty":               {map[string]string{"highway": ""}, false},
+		"highway=motorway":            {map[string]string{"highway": "motorway"}, false},
+		"highway=motorway_link":       {map[string]string{"highway": "motorway_link"}, false},
+		"highway=proposed":            {map[string]string{"highway": "proposed"}, false},
+		"highway=construction":        {map[string]string{"highway": "construction"}, false},
+		"highway=abandoned":           {map[string]string{"highway": "abandoned"}, false},
+		"highway=disused":             {map[string]string{"highway": "disused"}, false},
+		"highway=razed":               {map[string]string{"highway": "razed"}, false},
+		"highway=raceway":             {map[string]string{"highway": "raceway"}, false},
+		"highway=bus_guideway":        {map[string]string{"highway": "bus_guideway"}, false},
+		"highway=trunk":               {map[string]string{"highway": "trunk"}, true},
+		"motorroad=yes":               {map[string]string{"motorroad": "yes"}, false},
+		"motorroad=yes, foot=yes":     {map[string]string{"motorroad": "yes", "foot": "yes"}, false},
+		"construction, foot=yes":      {map[string]string{"highway": "construction", "foot": "yes"}, false},
+		"motorroad=no":                {map[string]string{"motorroad": "no"}, true},
 		"access=no":                   {map[string]string{"access": "no"}, false},
 		"access=private":              {map[string]string{"access": "private"}, false},
 		"access=private, foot=no":     {map[string]string{"access": "private", "foot": "no"}, false},
@@ -239,6 +255,207 @@ func Test_Start_access(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_Start_oddData(t *testing.T) {
+	t.Run("a node listed twice in a row is not a way on to itself", func(t *testing.T) {
+		twice := osmtest.Way{Nodes: []osmtest.Node{node(1, 0, 0), node(2, 40, 0), node(2, 40, 0), node(3, 80, 0)}}
+		w := start(t, osmtest.At(10, 0), twice)
+		require.Equal(t, []int{10, 40}, walk(t, w, 0))
+
+		bs, err := w.Branches(t.Context())
+		require.NoError(t, err)
+		require.Empty(t, bs)
+	})
+
+	t.Run("a way of no length can still be started on", func(t *testing.T) {
+		start(t, osmtest.At(0, 0), osmtest.Way{Nodes: []osmtest.Node{node(1, 0, 0), node(2, 0, 0)}})
+	})
+
+	t.Run("a node the answer leaves out is skipped", func(t *testing.T) {
+		gap := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprintf(w, `{"elements":[{"type":"node","id":1,"lat":%[1]f,"lon":%[3]f},`+
+				`{"type":"node","id":3,"lat":%[2]f,"lon":%[3]f},`+
+				`{"type":"way","id":9,"nodes":[1,2,3],"tags":{"highway":"path"}}]}`,
+				osmtest.At(0, 0).Lat, osmtest.At(80, 0).Lat, osmtest.Lon0)
+		})
+
+		w, err := osmtest.Client(t, gap).Start(t.Context(), osmtest.At(10, 0), 25)
+		require.NoError(t, err)
+		require.Equal(t, []int{10, 80}, walk(t, w, 0))
+	})
+
+	t.Run("two ways as close to the click always snap to the same one", func(t *testing.T) {
+		north := osmtest.Way{Nodes: []osmtest.Node{node(1, 0, 0), node(2, 100, 0)}}
+		east := osmtest.Way{Nodes: []osmtest.Node{node(3, 0, 0), node(4, 0, 100)}} // meets it unjoined
+		c := osmtest.Client(t, osmtest.Handler(east, north))
+
+		for range 20 { // map order is random
+			w, err := c.Start(t.Context(), osmtest.At(0, 0), 25)
+			require.NoError(t, err)
+			require.InDelta(t, 100, northM(w, 1), 0.01)
+		}
+	})
+}
+
+func Test_Walker_nextCellUnavailable(t *testing.T) {
+	// the way ends in the next cell north, which the server refuses
+	long := osmtest.Way{Nodes: []osmtest.Node{node(1, 0, 0), node(2, 600, 0), node(3, 700, 0)}}
+	ok := osmtest.Handler(long)
+	c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.FormValue("data"), "(51.51,") {
+			w.WriteHeader(http.StatusBadGateway)
+
+			return
+		}
+
+		ok.ServeHTTP(w, r)
+	}))
+
+	w, err := c.Start(t.Context(), osmtest.At(10, 0), 25)
+	require.NoError(t, err, "an unexplored way is still a way")
+
+	_, err = w.Branches(t.Context())
+	require.ErrorIs(t, err, osm.ErrUnavailable)
+	require.ErrorIs(t, w.Next(t.Context(), ""), osm.ErrUnavailable)
+	require.Len(t, w.Points(), 2)
+}
+
+// held is a handler that serves the road once gate is closed, counting the requests.
+func held(gate <-chan struct{}, calls *atomic.Int64) http.HandlerFunc {
+	h := osmtest.Handler(road)
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		<-gate
+		h.ServeHTTP(w, r)
+	}
+}
+
+func Test_Client_cancelledWhileWaiting(t *testing.T) {
+	t.Run("for another download", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var calls atomic.Int64
+
+			gate := make(chan struct{})
+			c := osmtest.MemoryClient(t, held(gate, &calls))
+			ctx, cancel := context.WithCancel(t.Context())
+
+			var first, second error
+
+			var wg sync.WaitGroup
+
+			wg.Go(func() { _, first = c.Start(t.Context(), osmtest.At(50, 0), 25) })
+			synctest.Wait()
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+
+				_, second = c.Start(ctx, osmtest.At(50, 0), 25)
+			}()
+
+			synctest.Wait()
+			cancel()
+			synctest.Wait()
+
+			select {
+			case <-done:
+			default:
+				t.Error("still waiting for the other download")
+			}
+
+			close(gate)
+			wg.Wait()
+			<-done
+
+			require.NoError(t, first)
+			require.ErrorIs(t, second, context.Canceled)
+			require.Equal(t, int64(1), calls.Load())
+		})
+	})
+
+	t.Run("for the next request's turn", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var calls atomic.Int64
+
+			gate := make(chan struct{})
+			close(gate)
+
+			c := osmtest.MemoryClient(t, held(gate, &calls))
+			c.Interval = time.Hour
+
+			_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+
+			before := time.Now()
+			_, err = c.Start(ctx, osmtest.At(2000, 0), 25) // another cell
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.Equal(t, time.Minute, time.Since(before))
+			require.Equal(t, int64(1), calls.Load())
+		})
+	})
+}
+
+func Test_Client_brokenCache(t *testing.T) {
+	for name, breakIt := range map[string]func(t *testing.T, dir string, files []string){
+		"the cache dir can't be made": func(t *testing.T, dir string, _ []string) {
+			require.NoError(t, os.RemoveAll(dir))
+			require.NoError(t, os.WriteFile(dir, nil, 0o600))
+		},
+		"the file can't be written": func(t *testing.T, _ string, files []string) {
+			for _, f := range files {
+				require.NoError(t, os.Remove(f))
+				require.NoError(t, os.Mkdir(f+".tmp", 0o700))
+			}
+		},
+		"the file can't be read or replaced": func(t *testing.T, _ string, files []string) {
+			for _, f := range files {
+				require.NoError(t, os.Remove(f))
+				require.NoError(t, os.Mkdir(f, 0o700))
+			}
+		},
+		"a fresh file is garbage": func(t *testing.T, _ string, files []string) {
+			for _, f := range files {
+				require.NoError(t, os.WriteFile(f, []byte("{"), 0o600))
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, calls, dir := cached(t, 0, http.StatusOK)
+			files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+			require.NoError(t, err)
+
+			breakIt(t, dir, files)
+
+			_, err = c.Start(t.Context(), osmtest.At(50, 0), 25)
+			require.NoError(t, err)
+			require.Equal(t, int64(2), calls.Load(), "downloaded again")
+		})
+	}
+}
+
+func Test_Client_brokenServer(t *testing.T) {
+	t.Run("a bad address", func(t *testing.T) {
+		c := osm.NewClient("test", t.TempDir())
+		c.BaseURL = "://"
+
+		_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+		require.ErrorIs(t, err, osm.ErrUnavailable)
+	})
+
+	t.Run("an answer cut off", func(t *testing.T) {
+		cut := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte(`{`))
+		})
+
+		_, err := osmtest.Client(t, cut).Start(t.Context(), osmtest.At(50, 0), 25)
+		require.ErrorIs(t, err, osm.ErrUnavailable)
+	})
 }
 
 func Test_Client_spacing(t *testing.T) {
@@ -329,7 +546,7 @@ func Test_Client_sameCellAtOnce(t *testing.T) {
 }
 
 // cached is a client that has cached the road's cell age ago, against a server that then answers with status.
-func cached(t *testing.T, age time.Duration, status int) (*osm.Client, *atomic.Int64) {
+func cached(t *testing.T, age time.Duration, status int) (*osm.Client, *atomic.Int64, string) {
 	t.Helper()
 
 	var calls atomic.Int64
@@ -362,7 +579,7 @@ func cached(t *testing.T, age time.Duration, status int) (*osm.Client, *atomic.I
 		require.NoError(t, os.Chtimes(f, then, then))
 	}
 
-	return c, &calls
+	return c, &calls, dir
 }
 
 func Test_Client_cacheAge(t *testing.T) {
@@ -378,13 +595,32 @@ func Test_Client_cacheAge(t *testing.T) {
 		"a stale copy is used when the download fails": {31 * day, http.StatusBadGateway, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, calls := cached(t, tc.age, tc.status)
+			c, calls, _ := cached(t, tc.age, tc.status)
 
 			_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
 			require.NoError(t, err)
 			require.Equal(t, tc.calls, calls.Load())
 		})
 	}
+}
+
+func Test_Client_cancelledWithStaleCopy(t *testing.T) {
+	c, _, _ := cached(t, 31*24*time.Hour, http.StatusOK)
+	c.Interval = time.Hour
+	ctx, cancel := context.WithCancel(t.Context())
+	c.HTTP = &http.Client{Transport: cancelling(cancel)}
+
+	_, err := c.Start(ctx, osmtest.At(50, 0), 25)
+	require.ErrorIs(t, err, context.Canceled, "a start given up on doesn't fall back to the old copy")
+}
+
+// cancelling is a transport whose request is given up on while in flight.
+type cancelling context.CancelFunc
+
+func (cancel cancelling) RoundTrip(r *http.Request) (*http.Response, error) {
+	cancel()
+
+	return nil, r.Context().Err()
 }
 
 func Test_Client(t *testing.T) {

@@ -119,13 +119,9 @@ func (w *Walker) Next(ctx context.Context, branch string) error {
 	return nil
 }
 
-// Branches lists the ways on from the path's end, left to right, when there is more than one; otherwise, and while
-// a turn-around is retracing, it returns nil. A branch is named by its next node.
+// Branches lists the ways on from the path's end, left to right, when there is more than one; otherwise it returns
+// nil. A branch is named by its next node.
 func (w *Walker) Branches(ctx context.Context) ([]mapillary.Branch, error) {
-	if len(w.pending) > 0 {
-		return nil, nil
-	}
-
 	ways, err := w.waysOn(ctx, len(w.path)-1)
 	if err != nil || len(ways) < 2 {
 		return nil, err
