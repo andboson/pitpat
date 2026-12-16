@@ -281,7 +281,7 @@ async function poll(id) {
       if (id !== session) return;
       stalled = !res.ok && res.status !== 404; // 404: the walk is gone, not a loading failure
       if (res.ok) apply(await res.json());
-    } catch { /* the server may be restarting; the next poll retries */ }
+    } catch { if (id === session) stalled = true; /* the server may be restarting; the next poll retries */ }
   }
 }
 
