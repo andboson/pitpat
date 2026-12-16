@@ -1,0 +1,204 @@
+package osm_test
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/andboson/pitpat/internal/mapillary"
+	"github.com/andboson/pitpat/internal/osm"
+	"github.com/andboson/pitpat/internal/osm/osmtest"
+)
+
+func house(id int, tags map[string]string) map[string]any {
+	return closedWay(id, box(10, 10, 20), tags)
+}
+
+// footway is a walkable way through the points, as the elements of a walk query's answer.
+func footway(points ...mapillary.Point) []map[string]any {
+	ids := make([]int, len(points))
+	out := make([]map[string]any, 0, len(points)+1)
+
+	for i, p := range points {
+		ids[i] = 1000 + i
+		out = append(out, map[string]any{"type": "node", "id": ids[i], "lat": p.Lat, "lon": p.Lon})
+	}
+
+	return append(out, map[string]any{"type": "way", "id": 999, "nodes": ids, "tags": map[string]string{"highway": "footway"}})
+}
+
+func buildings(t *testing.T, elements ...map[string]any) []osm.Building {
+	t.Helper()
+
+	got, partial, err := osmtest.Client(t, &covering{elements: elements}).Buildings(t.Context(), osmtest.At(0, 0), 250)
+
+	require.NoError(t, err)
+	require.False(t, partial)
+	require.NotNil(t, got) // an empty list in JSON, not null
+
+	return got
+}
+
+// clockwise reports the way round a closed ring goes, seen from above with north up.
+func clockwise(ring []mapillary.Point) bool {
+	var area float64
+
+	for i := 1; i < len(ring); i++ {
+		a, b := ring[i-1], ring[i]
+		area += (a.Lon-ring[0].Lon)*(b.Lat-ring[0].Lat) - (b.Lon-ring[0].Lon)*(a.Lat-ring[0].Lat)
+	}
+
+	return area < 0
+}
+
+func Test_Client_Buildings_footprints(t *testing.T) {
+	t.Run("lists a building's outline counterclockwise, whichever way round it was mapped", func(t *testing.T) {
+		mapped := box(10, 10, 20)
+		slices.Reverse(mapped)
+
+		for _, line := range [][]mapillary.Point{box(10, 10, 20), mapped} {
+			got := buildings(t, closedWay(1, line, map[string]string{"building": "yes"}))
+
+			require.Len(t, got, 1)
+			require.Len(t, got[0].Rings, 1)
+			require.False(t, clockwise(got[0].Rings[0]))
+			require.ElementsMatch(t, line[1:], got[0].Rings[0][1:])
+		}
+	})
+
+	t.Run("keeps a courtyard as a clockwise hole, and lists each outline of a multipolygon apart", func(t *testing.T) {
+		got := buildings(t, relation(1, map[string]string{"building": "apartments"},
+			box(0, 0, 50), box(10, 10, 20), box(100, 100, 10), box(15, 15, 5))) // the last stands in the courtyard
+
+		require.Len(t, got, 3)
+
+		courtyards := 0
+
+		for _, b := range got {
+			require.False(t, clockwise(b.Rings[0]))
+
+			for _, hole := range b.Rings[1:] {
+				courtyards++
+
+				require.True(t, clockwise(hole))
+			}
+		}
+
+		require.Equal(t, 1, courtyards)
+	})
+
+	t.Run("leaves out underground ones, open roofs and what is no building", func(t *testing.T) {
+		for name, tags := range map[string]map[string]string{
+			"building=no":            {"building": "no"},
+			"building=roof":          {"building": "roof"},
+			"location=underground":   {"building": "yes", "location": "underground"},
+			"underground parking":    {"building": "yes", "parking": "underground"},
+			"a level below ground":   {"building": "yes", "layer": "-1"},
+			"not tagged as building": {"landuse": "grass"},
+		} {
+			require.Empty(t, buildings(t, house(1, tags)), name)
+		}
+	})
+}
+
+func Test_Client_Buildings_height(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tags map[string]string
+		want float64
+	}{
+		"mapped height":                {map[string]string{"height": "17.5"}, 17.5},
+		"mapped height with its unit":  {map[string]string{"height": "12 m", "building:levels": "9"}, 12},
+		"floor count":                  {map[string]string{"building:levels": "5"}, 15},
+		"floors when height is no use": {map[string]string{"height": "tall", "building:levels": "2"}, 6},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.tags["building"] = "yes"
+
+			got := buildings(t, house(1, tc.tags))
+
+			require.Len(t, got, 1)
+			require.InDelta(t, tc.want, got[0].HeightM, 0.001)
+		})
+	}
+
+	t.Run("gives an unmapped building 1 to 3 storeys, the same on every visit", func(t *testing.T) {
+		elements := make([]map[string]any, 30)
+		for i := range elements {
+			elements[i] = house(i+1, map[string]string{"building": "yes"})
+		}
+
+		first := buildings(t, elements...)
+		require.Equal(t, first, buildings(t, elements...))
+
+		heights := map[float64]bool{}
+		for _, b := range first {
+			heights[b.HeightM] = true
+		}
+
+		require.Equal(t, map[float64]bool{3: true, 6: true, 9: true}, heights)
+	})
+}
+
+func Test_Client_Buildings_passages(t *testing.T) {
+	// the building is the square from 10 to 30 m north and east; its courtyard, when it has one, from 15 to 25 m
+	at := osmtest.At
+	plain := house(1, map[string]string{"building": "yes"})
+	yard := relation(1, map[string]string{"building": "yes"}, box(10, 10, 20), box(15, 15, 10))
+
+	for name, tc := range map[string]struct {
+		building map[string]any
+		way      []mapillary.Point
+		drawn    int
+	}{
+		"a passage from wall to wall":           {plain, []mapillary.Point{at(20, 0), at(20, 40)}, 0},
+		"a corridor wholly inside":              {plain, []mapillary.Point{at(15, 15), at(25, 25)}, 0},
+		"a way ending inside":                   {plain, []mapillary.Point{at(20, 0), at(20, 20)}, 0},
+		"a way through two corners":             {plain, []mapillary.Point{at(0, 0), at(40, 40)}, 0},
+		"a passage into the courtyard":          {yard, []mapillary.Point{at(20, 0), at(20, 20)}, 0},
+		"a way ending inside, by the courtyard": {yard, []mapillary.Point{at(12, 0), at(12, 14)}, 0},
+		"a path up to the door":                 {plain, []mapillary.Point{at(20, 0), at(20, 10)}, 1},
+		"a sidewalk along the wall":             {plain, []mapillary.Point{at(10, 0), at(10, 10), at(10, 30), at(10, 40)}, 1},
+		"a path inside the courtyard":           {yard, []mapillary.Point{at(20, 16), at(20, 24)}, 1},
+		"a way passing by":                      {plain, []mapillary.Point{at(0, 0), at(0, 40)}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Len(t, buildings(t, append(footway(tc.way...), tc.building)...), tc.drawn)
+		})
+	}
+}
+
+func Test_Client_Buildings_download(t *testing.T) {
+	t.Run("asks once, then answers from the disk cache", func(t *testing.T) {
+		h := &covering{elements: []map[string]any{house(1, map[string]string{"building": "yes"})}}
+		c := osmtest.Client(t, h)
+
+		for range 2 {
+			got, _, err := c.Buildings(t.Context(), osmtest.At(0, 0), 250)
+
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+		}
+
+		asked := 0
+
+		for _, q := range h.queries {
+			if strings.Contains(q, `way["building"]`) {
+				asked++
+			}
+		}
+
+		require.Equal(t, 1, asked)
+		require.Len(t, h.queries, 2) // and once for the walkable ways
+	})
+
+	t.Run("says when there is no building data", func(t *testing.T) {
+		down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+
+		_, _, err := osmtest.Client(t, down).Buildings(t.Context(), osmtest.At(0, 0), 250)
+
+		require.ErrorIs(t, err, osm.ErrUnavailable)
+	})
+}

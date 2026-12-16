@@ -54,6 +54,50 @@ func Test_Walk_cover(t *testing.T) {
 	}
 }
 
+func Test_Walk_buildings(t *testing.T) {
+	const target = "/api/walk/buildings?lat=51.505&lon=0.005"
+
+	t.Run("lists the footprints and heights around the point, without a token", func(t *testing.T) {
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"elements":[{"type":"way","id":1,"tags":{"building":"yes","height":"8"},` +
+				`"geometry":[{"lat":51.505,"lon":0.005},{"lat":51.505,"lon":0.006},{"lat":51.506,"lon":0.006},` +
+				`{"lat":51.505,"lon":0.005}]}]}`))
+		}))
+
+		rec := e.do(t, get(target))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.JSONEq(t, `{"partial":false,"buildings":[{"heightM":8,"rings":[[`+
+			`{"lat":51.505,"lon":0.005},{"lat":51.505,"lon":0.006},{"lat":51.506,"lon":0.006},`+
+			`{"lat":51.505,"lon":0.005}]]}]}`, rec.Body.String())
+	})
+
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+
+	for name, tc := range map[string]struct {
+		req    call
+		code   int
+		errKey string
+	}{
+		"map data unavailable": {get(target), http.StatusBadGateway, "map_unavailable"},
+		"no point":             {get("/api/walk/buildings"), http.StatusBadRequest, "bad_request"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := newEnv(t, false, "", down).do(t, tc.req)
+
+			require.Equal(t, tc.code, rec.Code)
+			require.JSONEq(t, `{"error":"`+tc.errKey+`"}`, rec.Body.String())
+		})
+	}
+
+	t.Run("refuses another site", func(t *testing.T) {
+		req := get(target)
+		req.mutate = func(r *http.Request) { r.Host = "evil.example" }
+
+		require.Equal(t, http.StatusForbidden, newEnv(t, false, "", down).do(t, req).Code)
+	})
+}
+
 func Test_Walk_elevation(t *testing.T) {
 	t.Run("answers the heights of a grid from the south, without a token", func(t *testing.T) {
 		e := newEnv(t, false, "", osmtest.Handler(park))

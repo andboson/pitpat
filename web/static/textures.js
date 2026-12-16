@@ -80,3 +80,27 @@ export function groundPatterns() {
     ]),
   };
 }
+
+// One storey of a wall, a window bay wide: it repeats along a wall and up it.
+export function wallTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = PX;
+  const g = canvas.getContext('2d');
+  const next = random(9);
+  g.fillStyle = '#c9b8a0';
+  g.fillRect(0, 0, PX, PX);
+  for (let i = 0; i < 2500; i++) {
+    g.fillStyle = next() < 0.5 ? '#bfae96' : '#d2c2ab';
+    g.fillRect(Math.floor(next() * (PX - 2)), Math.floor(next() * (PX - 2)), 2, 2);
+  }
+  g.fillStyle = '#ece6da'; // the frame and sill
+  g.fillRect(68, 52, 120, 148);
+  g.fillRect(60, 198, 136, 10);
+  g.fillStyle = '#41566b'; // the glass
+  g.fillRect(76, 60, 104, 132);
+  g.fillStyle = 'rgba(190,215,240,.3)';
+  g.fillRect(76, 60, 104, 40);
+  g.fillStyle = '#ece6da';
+  g.fillRect(125, 60, 6, 132);
+  return canvas;
+}

@@ -107,6 +107,7 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 	require.Contains(t, world, "/api/walk/ways")
 	require.Contains(t, world, "/api/walk/cover")
 	require.Contains(t, world, "/api/walk/elevation")
+	require.Contains(t, world, "/api/walk/buildings")
 	require.Contains(t, world, "./textures.js")
 
 	// The data sources and textures are credited, with the elevation sources' required wording.

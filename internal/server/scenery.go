@@ -38,6 +38,25 @@ func (k *walks) cover(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"areas": areas, "partial": partial})
 }
 
+// buildings answers GET /api/walk/buildings?lat=&lon=: the buildings around the point, which a Generated walk draws.
+func (k *walks) buildings(w http.ResponseWriter, r *http.Request) {
+	at, ok := parsePoint(r.URL.Query())
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	}
+
+	found, partial, err := k.paths.Buildings(r.Context(), at, nearbyM)
+	if err != nil {
+		k.pathFailed(w, "buildings failed", err)
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"buildings": found, "partial": partial})
+}
+
 // elevation answers GET /api/walk/elevation?lat=&lon=&dlat=&dlon=&rows=&cols=: the ground's height in meters on the
 // grid with its south-west sample at lat, lon, row by row from the south, each from the west.
 func (k *walks) elevation(w http.ResponseWriter, r *http.Request) {
