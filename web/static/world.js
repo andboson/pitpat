@@ -10,6 +10,7 @@ const PAVING = 0xd9d0bf;
 const FOG_M = [40, 180]; // where the haze starts and where it hides everything, within what the server lists
 const REFETCH_M = 50; // ask for the ways again this far from where they were last asked for
 const RETRY_MS = 5000;
+const RETRY_MAX_MS = 60000; // a cell that stays broken mustn't keep the public map service busy
 const TURN_S = 0.35; // time constant of a turn of the view
 const M_PER_DEG = 111195;
 
@@ -43,6 +44,13 @@ export function createWorld(canvas, origin) {
   let loadedAt = null; // where the drawn ways were asked for
   let loading = false;
   let retryAt = 0;
+  let retryMs = RETRY_MS;
+
+  // Waits twice as long after each failed or partial answer in a row.
+  function retryLater() {
+    retryAt = performance.now() + retryMs;
+    retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
+  }
 
   async function load(lat, lon, x, z) {
     loading = true;
@@ -52,9 +60,10 @@ export function createWorld(canvas, origin) {
       const { ways: lines, partial } = await res.json();
       draw(lines);
       loadedAt = partial ? null : [x, z];
-      if (partial) retryAt = performance.now() + RETRY_MS; // ask again for the missing part
+      if (partial) retryLater(); // ask again for the missing part
+      else retryMs = RETRY_MS;
     } catch {
-      retryAt = performance.now() + RETRY_MS; // keep what is drawn
+      retryLater(); // keep what is drawn
     }
     loading = false;
   }
