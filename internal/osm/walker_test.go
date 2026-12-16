@@ -283,19 +283,21 @@ func Test_Client_busyPause(t *testing.T) {
 }
 
 func Test_Client_cancelledDownload(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	h := osmtest.Handler(road)
-	c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
-		cancel() // the walker gives up while the first request is in flight
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		h := osmtest.Handler(road)
+		c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
+			cancel() // the walker gives up while the first request is in flight
 
-		h.ServeHTTP(w, r)
+			h.ServeHTTP(w, r)
+		})
+
+		_, err := c.Start(ctx, osmtest.At(50, 0), 25)
+		require.ErrorIs(t, err, context.Canceled)
+
+		_, err = c.Start(t.Context(), osmtest.At(50, 0), 25)
+		require.NoError(t, err, "giving up must not pause downloads")
 	})
-
-	_, err := c.Start(ctx, osmtest.At(50, 0), 25)
-	require.ErrorIs(t, err, context.Canceled)
-
-	_, err = c.Start(t.Context(), osmtest.At(50, 0), 25)
-	require.NoError(t, err, "giving up must not pause downloads")
 }
 
 func Test_Client_sameCellAtOnce(t *testing.T) {
