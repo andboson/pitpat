@@ -26,6 +26,7 @@ let steps = []; // {id, cumM} along the path so far
 let baseM = 0; // the events stream's distance when the walk started
 let junction = null;
 let end = false;
+let stalled = false; // the last poll couldn't load more of the path
 let walked = 0; // meters, never decreases
 let shown = -1; // index of the photo on the front layer
 let front = 0; // which layer is in front
@@ -244,6 +245,7 @@ document.addEventListener('pitpat:cancel-walk', () => {
 function begin(view) {
   session++;
   steps = [];
+  stalled = false;
   walked = 0;
   shown = -1;
   picked = null;
@@ -276,7 +278,9 @@ async function poll(id) {
     if (id !== session) return;
     try {
       const res = await fetch(`/api/walk/path?from=${steps.length}`);
-      if (res.ok && id === session) apply(await res.json());
+      if (id !== session) return;
+      stalled = !res.ok && res.status !== 404; // 404: the walk is gone, not a loading failure
+      if (res.ok) apply(await res.json());
     } catch { /* the server may be restarting; the next poll retries */ }
   }
 }
@@ -334,7 +338,9 @@ function zoom(i) {
 }
 
 function hud(i) {
-  status.textContent = end && i === steps.length - 1 ? 'End of the road. No unvisited way on.' : '';
+  let text = end && i === steps.length - 1 ? 'End of the road. No unvisited way on.' : '';
+  if (stalled) text = "Couldn't load more of the path, retrying…";
+  if (status.textContent !== text) status.textContent = text; // a rewrite would be announced again
   status.hidden = !status.textContent;
 
   const choosing = junction && !end;

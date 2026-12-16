@@ -75,6 +75,11 @@ func Test_Start(t *testing.T) {
 		require.Equal(t, []int{110, 80}, walk(t, start(t, osmtest.At(110, 0), road), 0))
 	})
 
+	t.Run("the longer way is judged past its first segment", func(t *testing.T) {
+		fork := osmtest.Way{Nodes: []osmtest.Node{node(1, -25, 0), node(2, 0, 0), node(3, 5, 0), node(4, 405, 0)}}
+		require.Equal(t, []int{0, 5}, walk(t, start(t, osmtest.At(0, 0), fork), 0))
+	})
+
 	t.Run("no way near the click", func(t *testing.T) {
 		_, err := osmtest.Client(t, osmtest.Handler(road)).Start(t.Context(), osmtest.At(50, 100), 25)
 		require.ErrorIs(t, err, osm.ErrNoWay)
@@ -636,7 +641,6 @@ func Test_Client_cacheAge(t *testing.T) {
 
 func Test_Client_cancelledWithStaleCopy(t *testing.T) {
 	c, _, _ := cached(t, 31*24*time.Hour, http.StatusOK)
-	c.Interval = time.Hour
 	ctx, cancel := context.WithCancel(t.Context())
 	c.HTTP = &http.Client{Transport: cancelling(cancel)}
 

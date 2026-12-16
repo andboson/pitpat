@@ -17,6 +17,8 @@ const (
 	Generated Kind = "generated" // along mapped OpenStreetMap ways
 )
 
+//go:generate mockgen -source=$GOFILE -destination=mock_route_test.go -package=walk
+
 // Route is the way a walk follows, from either source. Not safe for concurrent use.
 type Route interface {
 	// Steps is the path so far, from the start; it only ever grows and is never empty.
