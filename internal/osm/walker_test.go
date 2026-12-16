@@ -212,6 +212,36 @@ func Test_Walker_cells(t *testing.T) {
 	require.Equal(t, []int{520, 600, 700}, walk(t, w, 1))
 }
 
+func Test_Start_nextCellEastWest(t *testing.T) {
+	// The click is 0.0003 degrees of longitude inside its cell and the way 0.00001 past the edge: 21 m, but more
+	// degrees than 25 m of latitude.
+	for name, tc := range map[string]struct {
+		clickLon, wayLon float64
+		bbox             string
+	}{
+		"east": {0.0097, 0.01001, "(51.50,0.01,"},
+		"west": {0.0003, -0.00001, "(51.50,-0.01,"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			near := osmtest.Handler(osmtest.Way{Nodes: []osmtest.Node{
+				{ID: 1, At: mapillary.Point{Lat: osmtest.Lat0, Lon: tc.wayLon}},
+				{ID: 2, At: mapillary.Point{Lat: osmtest.Lat0 + 0.001, Lon: tc.wayLon}},
+			}})
+			empty := osmtest.Handler()
+			c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.FormValue("data"), tc.bbox) {
+					near.ServeHTTP(w, r)
+				} else {
+					empty.ServeHTTP(w, r)
+				}
+			}))
+
+			_, err := c.Start(t.Context(), mapillary.Point{Lat: osmtest.Lat0, Lon: tc.clickLon}, 25)
+			require.NoError(t, err)
+		})
+	}
+}
+
 func Test_Start_walkable(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tags   map[string]string
