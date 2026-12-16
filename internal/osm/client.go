@@ -90,13 +90,15 @@ func cellsWithin(p mapillary.Point, radiusM float64) []cell {
 
 // way is one walkable way: its nodes in order, with their positions.
 type way struct {
+	id     int64
 	ids    []int64
 	points []mapillary.Point
 }
 
 // Nearby lists the walkable ways within radiusM of p; partial means some of the map data there couldn't be loaded.
 func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([][]mapillary.Point, bool, error) {
-	out := [][]mapillary.Point{} // a way that crosses two cells may be listed twice
+	out := [][]mapillary.Point{}
+	listed := map[int64]bool{} // every cell a way crosses answers with it
 
 	var failed error // the first cell's: later ones may only say "backing off"
 
@@ -122,7 +124,7 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 
 		loaded = true
 
-		for _, w := range ways {
+		for _, w := range unlisted(listed, ways) {
 			if passes(w.points, p, radiusM) {
 				out = append(out, w.points)
 			}
@@ -138,6 +140,16 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 	}
 
 	return out, failed != nil, nil
+}
+
+// unlisted drops the ways an earlier cell already answered with: a way is in every cell it crosses.
+func unlisted(listed map[int64]bool, ways []way) []way {
+	return slices.DeleteFunc(ways, func(w way) bool {
+		seen := listed[w.id]
+		listed[w.id] = true
+
+		return seen
+	})
 }
 
 // failedAt is when at last failed to download, zero if it never did.
@@ -363,7 +375,7 @@ func walkableWays(elements []element) []way {
 			continue
 		}
 
-		w := way{}
+		w := way{id: e.ID}
 
 		for _, id := range e.Nodes {
 			if p, ok := nodes[id]; ok {

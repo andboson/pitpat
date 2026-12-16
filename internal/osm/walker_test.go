@@ -739,6 +739,15 @@ func Test_Client_Nearby(t *testing.T) {
 		require.Equal(t, int64(2), calls.Load())
 	})
 
+	t.Run("lists a way crossing several cells once", func(t *testing.T) {
+		c := osmtest.Client(t, osmtest.Handler(road)) // answers every cell with the same way
+
+		ways, _, err := c.Nearby(t.Context(), osmtest.At(400, 0), 500)
+
+		require.NoError(t, err)
+		require.Len(t, ways, 1)
+	})
+
 	t.Run("fails with no map data", func(t *testing.T) {
 		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusBadGateway)
