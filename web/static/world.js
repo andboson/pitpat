@@ -273,14 +273,18 @@ export function createWorld(canvas, origin) {
       const flats = rings.map((ring) => ring.slice(1).map((p) => new THREE.Vector2(...flat(p))));
       // The server turns outlines counterclockwise and courtyards clockwise, so the right of each edge is outside.
       for (const ring of flats) {
+        let run = 0; // windows' worth of the short edges just before, so a curved facade gets windows too
         ring.forEach((a, k) => {
           const b = ring[(k + 1) % ring.length];
           const long = a.distanceTo(b);
           if (long === 0) return;
-          const bays = Math.round(long / BAY_M); // whole windows; a short edge has none
+          const bays = Math.round(long / BAY_M); // whole windows, else the edge carries on where the last one stopped
+          const from = bays ? 0 : run;
+          const to = bays || run + long / BAY_M;
+          run = bays ? 0 : to;
           const v = (low - top) / STOREY_M; // storeys are counted down from the roof
-          for (const [p, u, y, t] of [[a, 0, low, v], [b, bays, low, v], [b, bays, top, 0],
-            [a, 0, low, v], [b, bays, top, 0], [a, 0, top, 0]]) {
+          for (const [p, u, y, t] of [[a, from, low, v], [b, to, low, v], [b, to, top, 0],
+            [a, from, low, v], [b, to, top, 0], [a, from, top, 0]]) {
             wall.xyz.push(p.x, y, p.y);
             wall.normal.push((a.y - b.y) / long, 0, (b.x - a.x) / long);
             wall.uv.push(u, t);

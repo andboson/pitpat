@@ -3,6 +3,7 @@ package osm
 import (
 	"context"
 	"hash/fnv"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,9 @@ const (
 	maxHeight = 1000.0 // taller is a mapping mistake
 	// insideM is how far within a footprint a way must run to be going through it, not along its wall.
 	insideM = 0.3
+	// reachM is how far past the walker's cells a building's ways are looked for, so that a mis-mapped giant can't
+	// ask for cell after cell.
+	reachM = 1000.0
 )
 
 // Building is one block: its outline counterclockwise (north up), then its courtyards clockwise, each ring closed.
@@ -53,10 +57,18 @@ func (c *Client) Buildings(ctx context.Context, p mapillary.Point, radiusM float
 		return nil, false, err
 	}
 
+	found = slices.DeleteFunc(found, func(f footprint) bool { return slices.ContainsFunc(ways, f.entered) })
+
+	// and in the other cells those left reach into
+	beyond, beyondPartial, err := c.waysBeyond(ctx, circle{p, radiusM}, found)
+	if err != nil {
+		return nil, false, err
+	}
+
 	out := []Building{}
 
 	for _, f := range found {
-		if slices.ContainsFunc(ways, f.entered) {
+		if slices.ContainsFunc(beyond, f.entered) {
 			continue
 		}
 
@@ -65,7 +77,49 @@ func (c *Client) Buildings(ctx context.Context, p mapillary.Point, radiusM float
 		}
 	}
 
-	return out, partial || waysPartial, nil
+	return out, partial || waysPartial || beyondPartial, nil
+}
+
+// waysBeyond lists the ways of the cells the footprints reach outside those around at; it fails only when ctx ends.
+func (c *Client) waysBeyond(ctx context.Context, at circle, found []footprint) ([]way, bool, error) {
+	near := cellsWithin(at.p, at.radiusM)
+	cells := slices.DeleteFunc(cellsWithin(at.p, at.radiusM+reachM), func(in cell) bool {
+		return slices.Contains(near, in) || !slices.ContainsFunc(found, func(f footprint) bool { return f.spans(in) })
+	})
+	// as in around: a cell that failed waits behind the others
+	slices.SortStableFunc(cells, func(a, b cell) int {
+		return c.failedAt(walkLayer.file(a)).Compare(c.failedAt(walkLayer.file(b)))
+	})
+
+	var out []way
+
+	partial := false
+
+	for _, in := range cells {
+		ways, err := c.ways(ctx, in)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, false, err
+			}
+
+			slog.Warn("part of the map data is missing", "err", err)
+
+			partial = true
+
+			continue
+		}
+
+		out = append(out, ways...)
+	}
+
+	return out, partial, nil
+}
+
+// spans reports whether the footprint's bounding box is in the cell.
+func (f footprint) spans(in cell) bool {
+	lo, hi := cellAt(f.lo), cellAt(f.hi)
+
+	return in.x >= lo.x && in.x <= hi.x && in.y >= lo.y && in.y <= hi.y
 }
 
 // entered reports whether the way runs inside the footprint; a courtyard is outside it.

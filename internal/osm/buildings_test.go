@@ -202,6 +202,89 @@ func Test_Client_Buildings_passages(t *testing.T) {
 	}
 }
 
+func Test_Client_Buildings_cornerPassage(t *testing.T) {
+	// in steps of 2^-13 degrees, so that the way meets the corner exactly and not just beside it
+	p := func(north, east float64) mapillary.Point {
+		return mapillary.Point{Lat: 51.5048828125 + north/8192, Lon: 0.0048828125 + east/8192}
+	}
+	square := []mapillary.Point{p(1, 1), p(1, 3), p(3, 3), p(3, 1), p(1, 1)}
+
+	// in at the south-west corner and out through the north wall
+	got := buildings(t, append(footway(p(-5, -2), p(5, 3)), closedWay(1, square, map[string]string{"building": "yes"}))...)
+
+	require.Empty(t, got)
+}
+
+func Test_Client_Buildings_reach(t *testing.T) {
+	at := osmtest.At
+	yes := map[string]string{"building": "yes"}
+
+	t.Run("leaves out a building beyond the radius", func(t *testing.T) {
+		require.Empty(t, buildings(t, closedWay(1, box(300, 300, 20), yes)))
+	})
+
+	t.Run("leaves out a building run through beyond the radius", func(t *testing.T) {
+		long := closedWay(1, box(100, 10, 300), yes)
+
+		require.Empty(t, buildings(t, append(footway(at(350, 0), at(350, 400)), long)...))
+	})
+
+	// a building from the walker's cell into the next one north, and a passage through it there
+	long := closedWay(1, box(200, 10, 500), yes)
+	passage := footway(at(650, 0), at(650, 600))
+
+	const north = "(51.51,0.00," // the next cell's box starts so
+
+	t.Run("leaves out a building run through in a cell the walker isn't in", func(t *testing.T) {
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			elements := []map[string]any{long}
+
+			if q := r.FormValue("data"); strings.Contains(q, "highway") {
+				elements = nil
+				if strings.Contains(q, north) {
+					elements = passage
+				}
+			}
+
+			(&covering{elements: elements}).ServeHTTP(w, r)
+		})
+
+		got, partial, err := osmtest.Client(t, h).Buildings(t.Context(), at(0, 0), 250)
+
+		require.NoError(t, err)
+		require.False(t, partial)
+		require.Empty(t, got)
+	})
+
+	t.Run("says partial when the ways there can't be loaded", func(t *testing.T) {
+		h := &covering{elements: []map[string]any{long}}
+		refusing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if q := r.FormValue("data"); strings.Contains(q, "highway") && strings.Contains(q, north) {
+				w.WriteHeader(http.StatusBadGateway)
+
+				return
+			}
+
+			h.ServeHTTP(w, r)
+		})
+
+		got, partial, err := osmtest.Client(t, refusing).Buildings(t.Context(), at(0, 0), 250)
+
+		require.NoError(t, err)
+		require.True(t, partial)
+		require.Len(t, got, 1)
+	})
+
+	t.Run("doesn't ask far and wide for an impossibly large building", func(t *testing.T) {
+		h := &covering{elements: []map[string]any{closedWay(1, box(10, 10, 20000), yes)}}
+
+		_, _, err := osmtest.Client(t, h).Buildings(t.Context(), at(0, 0), 250)
+
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(h.queries), 1+9) // the buildings, and the ways of at most these cells
+	})
+}
+
 func Test_Client_Buildings_download(t *testing.T) {
 	t.Run("asks once, then answers from the disk cache", func(t *testing.T) {
 		h := &covering{elements: []map[string]any{house(1, map[string]string{"building": "yes"})}}
@@ -214,15 +297,16 @@ func Test_Client_Buildings_download(t *testing.T) {
 			require.Len(t, got, 1)
 		}
 
-		asked := 0
+		var asked []string
 
 		for _, q := range h.queries {
 			if strings.Contains(q, `way["building"]`) {
-				asked++
+				asked = append(asked, q)
 			}
 		}
 
-		require.Equal(t, 1, asked)
+		require.Len(t, asked, 1)
+		require.Contains(t, asked[0], `rel["building"]["type"="multipolygon"](`)
 		require.Len(t, h.queries, 2) // and once for the walkable ways
 	})
 
