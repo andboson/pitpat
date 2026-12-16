@@ -744,14 +744,19 @@ func Test_Client_Nearby(t *testing.T) {
 			w.WriteHeader(http.StatusBadGateway)
 		}))
 
-		_, _, err := c.Nearby(t.Context(), origin, 100)
+		_, _, err := c.Nearby(t.Context(), origin, 400) // several cells: the pause refuses all after the first
 
 		require.ErrorIs(t, err, osm.ErrUnavailable)
+		require.ErrorContains(t, err, "status 502")
 	})
 
 	t.Run("lists what it has when one cell fails", func(t *testing.T) {
+		var calls atomic.Int64
+
 		ok := osmtest.Handler(road)
 		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+
 			if strings.Contains(r.FormValue("data"), "(51.51,") {
 				w.WriteHeader(http.StatusBadGateway)
 
@@ -761,11 +766,12 @@ func Test_Client_Nearby(t *testing.T) {
 			ok.ServeHTTP(w, r)
 		}))
 
-		ways, partial, err := c.Nearby(t.Context(), osmtest.At(500, 0), 400) // two cells, the north one refused
+		ways, partial, err := c.Nearby(t.Context(), osmtest.At(400, 0), 300) // two cells, the north one refused
 
 		require.NoError(t, err)
 		require.True(t, partial)
 		require.Len(t, ways, 1)
+		require.Equal(t, int64(2), calls.Load())
 	})
 
 	t.Run("gives up with the caller, cached cells or not", func(t *testing.T) {

@@ -108,7 +108,7 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 	// The 3D view is imported only when needed, so a Photo walk never loads it.
 	player, _ := get("/player.js")
 	require.Contains(t, player, "import('./world.js')")
-	require.NotContains(t, player, "from './world.js'")
+	require.NotRegexp(t, `(from|import)\s*["']\./world\.js`, player)
 }
 
 func Test_Handler_pinsScriptType(t *testing.T) {

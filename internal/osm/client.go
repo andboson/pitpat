@@ -95,7 +95,7 @@ type way struct {
 func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([][]mapillary.Point, bool, error) {
 	out := [][]mapillary.Point{} // a way that crosses two cells may be listed twice
 
-	var failed error // of the last cell left out
+	var failed error // the first cell's: later ones may only say "backing off"
 
 	loaded := false
 
@@ -106,7 +106,9 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 				return nil, false, err
 			}
 
-			failed = err
+			if failed == nil {
+				failed = err
+			}
 
 			continue
 		}
