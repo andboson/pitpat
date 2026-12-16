@@ -16,7 +16,7 @@ import (
 
 // testHandler is Handler with a throwaway config and the real Mapillary client, for tests that only use /api/events.
 func testHandler(events *Events) http.Handler {
-	h, _ := Handler(events, config.NewStore("", config.Default()), mapillary.NewClient(), nominatim.NewClient("test"), nil, nil, nil)
+	h, _ := Handler(events, config.NewStore("", config.Default()), mapillary.NewClient(), nominatim.NewClient("test"), nil, nil, nil, nil)
 
 	return h
 }
@@ -71,7 +71,7 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 	require.NotContains(t, index, `id="metrics"`)
 
 	// A Generated walk draws on the canvas, credits OpenStreetMap and leaves the mini-map in its corner.
-	for _, part := range []string{`id="world"`, `id="world-credit"`, "openstreetmap.org/copyright"} {
+	for _, part := range []string{`id="world"`, `id="world-credit"`, "openstreetmap.org/copyright", "Terrain Tiles", "credits.html"} {
 		require.Contains(t, index, part)
 	}
 
@@ -85,6 +85,7 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 		"/vendor/maplibre-gl/LICENSE.txt":            "text/plain",
 		"/start.js":                                  "text/javascript",
 		"/world.js":                                  "text/javascript",
+		"/textures.js":                               "text/javascript",
 		"/vendor/three/three.module.min.js":          "text/javascript",
 		"/vendor/three/three.core.min.js":            "text/javascript",
 		"/vendor/three/LICENSE":                      "text/plain",
@@ -104,6 +105,15 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 	world, _ := get("/world.js")
 	require.Contains(t, world, "vendor/three/three.module.min.js")
 	require.Contains(t, world, "/api/walk/ways")
+	require.Contains(t, world, "/api/walk/cover")
+	require.Contains(t, world, "/api/walk/elevation")
+	require.Contains(t, world, "./textures.js")
+
+	// The data sources and textures are credited, with the elevation sources' required wording.
+	credits, _ := get("/credits.html")
+	for _, part := range []string{"OpenStreetMap", "courtesy of the U.S. Geological Survey", "Kartverket", "textures"} {
+		require.Contains(t, credits, part)
+	}
 
 	// The 3D view is imported only when needed, so a Photo walk never loads it.
 	player, _ := get("/player.js")

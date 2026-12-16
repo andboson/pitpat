@@ -716,9 +716,9 @@ func Test_Client_Nearby(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, partial)
 		require.Len(t, ways, 2)
-		require.Len(t, ways[0], 5)
-		require.InDelta(t, osmtest.At(40, 0).Lat, ways[0][1].Lat, 1e-9)
-		require.Len(t, ways[1], 2)
+		require.Len(t, ways[0].Points, 5)
+		require.InDelta(t, osmtest.At(40, 0).Lat, ways[0].Points[1].Lat, 1e-9)
+		require.Len(t, ways[1].Points, 2)
 	})
 
 	t.Run("loads the neighbouring cell only when the radius reaches into it", func(t *testing.T) {
@@ -805,7 +805,7 @@ func Test_Client_Nearby(t *testing.T) {
 			})
 
 			var (
-				ways    [][]mapillary.Point
+				ways    []osm.Line
 				partial bool
 				err     error
 			)

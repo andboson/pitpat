@@ -1,9 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/andboson/pitpat/internal/config"
+	"github.com/andboson/pitpat/internal/elevation"
 	"github.com/andboson/pitpat/internal/imgcache"
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/mapillary/mapillarytest"
@@ -31,6 +35,7 @@ type walkEnv struct {
 	events     *Events
 	dir        string // the saved walks
 	geoDown    *atomic.Bool
+	groundDown *atomic.Bool
 	closeWalks func() // waits for walks being saved
 }
 
@@ -74,13 +79,15 @@ func newEnv(t *testing.T, branch bool, token string, overpass http.Handler) walk
 	geo.BaseURL = geoSrv.URL
 	dir := filepath.Join(t.TempDir(), "walks")
 
+	groundDown := new(atomic.Bool)
+
 	ev := NewEvents()
 	h, closeWalks := Handler(ev, config.NewStore("", config.Config{MapillaryToken: token}), mapillarytest.Client(t, net...),
-		geo, images, walk.NewHistory(dir), osmtest.Client(t, overpass))
+		geo, images, walk.NewHistory(dir), osmtest.Client(t, overpass), flatGround(t, groundDown))
 
 	t.Cleanup(closeWalks) // before the cache's temp dir goes: prefetching writes there
 
-	return walkEnv{h: h, events: ev, dir: dir, geoDown: down, closeWalks: closeWalks}
+	return walkEnv{h: h, events: ev, dir: dir, geoDown: down, groundDown: groundDown, closeWalks: closeWalks}
 }
 
 // call is one request to the handler.
@@ -678,14 +685,18 @@ func Test_Walk_ways(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 		var body struct {
-			Ways    [][]struct{ Lat, Lon float64 }
+			Ways []struct {
+				Points []struct{ Lat, Lon float64 }
+				Paved  bool
+			}
 			Partial bool
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		require.False(t, body.Partial)
 		require.Len(t, body.Ways, 2) // the one 200 m off is within reach, the one 400 m off is not
-		require.Len(t, body.Ways[0], 3)
-		require.InDelta(t, osmtest.At(200, 0).Lat, body.Ways[0][2].Lat, 1e-6)
+		require.Len(t, body.Ways[0].Points, 3)
+		require.True(t, body.Ways[0].Paved) // a footway
+		require.InDelta(t, osmtest.At(200, 0).Lat, body.Ways[0].Points[2].Lat, 1e-6)
 		require.Contains(t, rec.Body.String(), `"lat":`) // the names the player reads
 	})
 
@@ -752,4 +763,33 @@ func Test_Walk_ways(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, e.do(t, req).Code)
 		}
 	})
+}
+
+// flatGround is an elevation client of a service where all ground is 200 m up, unless down.
+func flatGround(t *testing.T, down *atomic.Bool) *elevation.Client {
+	t.Helper()
+
+	img := image.NewNRGBA(image.Rect(0, 0, 256, 256))
+	for i := 0; i < len(img.Pix); i += 4 {
+		copy(img.Pix[i:], []byte{128, 200, 0, 255}) // 128*256 + 200 - 32768
+	}
+
+	var tile bytes.Buffer
+	require.NoError(t, png.Encode(&tile, img))
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+
+			return
+		}
+
+		_, _ = w.Write(tile.Bytes())
+	}))
+	t.Cleanup(srv.Close)
+
+	c := elevation.NewClient("test", t.TempDir())
+	c.BaseURL = srv.URL
+
+	return c
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/andboson/pitpat/internal/browser"
 	"github.com/andboson/pitpat/internal/config"
+	"github.com/andboson/pitpat/internal/elevation"
 	"github.com/andboson/pitpat/internal/imgcache"
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/nominatim"
@@ -87,13 +88,13 @@ func run() error {
 	userAgent := "pitpat/" + version + " (virtual walking app; https://github.com/andboson/pitpat)"
 	mly := mapillary.NewClient()
 
-	images, paths, err := openCaches(store, mly, userAgent)
+	images, paths, ground, err := openCaches(store, mly, userAgent)
 	if err != nil {
 		return err
 	}
 
 	handler, closeWalk := server.Handler(events, store, mly, nominatim.NewClient(userAgent), images,
-		walk.NewHistory(filepath.Join(filepath.Dir(path), "walks")), paths)
+		walk.NewHistory(filepath.Join(filepath.Dir(path), "walks")), paths, ground)
 	defer closeWalk()
 
 	srv := &http.Server{
@@ -132,11 +133,12 @@ func run() error {
 	return nil
 }
 
-// openCaches opens the image cache (capped by the config) and the map path client, both in the OS cache dir.
-func openCaches(store *config.Store, mly *mapillary.Client, userAgent string) (*imgcache.Cache, *osm.Client, error) {
+// openCaches opens the image cache (capped by the config), the map data client and the elevation client, all in the
+// OS cache dir.
+func openCaches(store *config.Store, mly *mapillary.Client, userAgent string) (*imgcache.Cache, *osm.Client, *elevation.Client, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
-		return nil, nil, fmt.Errorf("find cache dir: %w", err)
+		return nil, nil, nil, fmt.Errorf("find cache dir: %w", err)
 	}
 
 	dir := filepath.Join(base, "pitpat")
@@ -146,8 +148,10 @@ func openCaches(store *config.Store, mly *mapillary.Client, userAgent string) (*
 
 	images, err := imgcache.New(dir, int64(store.Get().CacheMaxMB)<<20, fetch)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open image cache: %w", err)
+		return nil, nil, nil, fmt.Errorf("open image cache: %w", err)
 	}
 
-	return images, osm.NewClient(userAgent, filepath.Join(dir, "paths")), nil
+	paths := osm.NewClient(userAgent, filepath.Join(dir, "paths"))
+
+	return images, paths, elevation.NewClient(userAgent, filepath.Join(dir, "elevation")), nil
 }
