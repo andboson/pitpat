@@ -711,9 +711,10 @@ func Test_Client_Nearby(t *testing.T) {
 		long := osmtest.Way{Nodes: []osmtest.Node{node(30, 30, -300), node(31, 30, 300)}}
 		c := osmtest.Client(t, osmtest.Handler(road, far, motorway, long))
 
-		ways, err := c.Nearby(t.Context(), origin, 100)
+		ways, partial, err := c.Nearby(t.Context(), origin, 100)
 
 		require.NoError(t, err)
+		require.False(t, partial)
 		require.Len(t, ways, 2)
 		require.Len(t, ways[0], 5)
 		require.InDelta(t, osmtest.At(40, 0).Lat, ways[0][1].Lat, 1e-9)
@@ -729,11 +730,11 @@ func Test_Client_Nearby(t *testing.T) {
 			ways.ServeHTTP(w, r)
 		}))
 
-		_, err := c.Nearby(t.Context(), origin, 100)
+		_, _, err := c.Nearby(t.Context(), origin, 100)
 		require.NoError(t, err)
 		require.Equal(t, int64(1), calls.Load())
 
-		_, err = c.Nearby(t.Context(), osmtest.At(500, 0), 100) // the cell ends about 555 m north
+		_, _, err = c.Nearby(t.Context(), osmtest.At(500, 0), 100) // the cell ends about 555 m north
 		require.NoError(t, err)
 		require.Equal(t, int64(2), calls.Load())
 	})
@@ -743,8 +744,40 @@ func Test_Client_Nearby(t *testing.T) {
 			w.WriteHeader(http.StatusBadGateway)
 		}))
 
-		_, err := c.Nearby(t.Context(), origin, 100)
+		_, _, err := c.Nearby(t.Context(), origin, 100)
 
 		require.ErrorIs(t, err, osm.ErrUnavailable)
+	})
+
+	t.Run("lists what it has when one cell fails", func(t *testing.T) {
+		ok := osmtest.Handler(road)
+		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.FormValue("data"), "(51.51,") {
+				w.WriteHeader(http.StatusBadGateway)
+
+				return
+			}
+
+			ok.ServeHTTP(w, r)
+		}))
+
+		ways, partial, err := c.Nearby(t.Context(), osmtest.At(500, 0), 400) // two cells, the north one refused
+
+		require.NoError(t, err)
+		require.True(t, partial)
+		require.Len(t, ways, 1)
+	})
+
+	t.Run("gives up with the caller, cached cells or not", func(t *testing.T) {
+		c := osmtest.Client(t, osmtest.Handler(road))
+		_, _, err := c.Nearby(t.Context(), origin, 100) // caches the south cell only
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, _, err = c.Nearby(ctx, osmtest.At(500, 0), 400)
+
+		require.ErrorIs(t, err, context.Canceled)
 	})
 }

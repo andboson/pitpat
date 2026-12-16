@@ -49,8 +49,10 @@ export function createWorld(canvas, origin) {
     try {
       const res = await fetch(`/api/walk/ways?lat=${lat}&lon=${lon}`, { signal: abort.signal });
       if (!res.ok) throw new Error(`map ways: ${res.status}`);
-      draw((await res.json()).ways);
-      loadedAt = [x, z];
+      const { ways: lines, partial } = await res.json();
+      draw(lines);
+      loadedAt = partial ? null : [x, z];
+      if (partial) retryAt = performance.now() + RETRY_MS; // ask again for the missing part
     } catch {
       retryAt = performance.now() + RETRY_MS; // keep what is drawn
     }
@@ -127,9 +129,11 @@ export function createWorld(canvas, origin) {
 
     const { clientWidth: w, clientHeight: h } = canvas;
     const size = renderer.getSize(new THREE.Vector2());
-    if (w !== size.x || h !== size.y) {
+    const aspect = w / Math.max(1, h);
+    // The renderer outlives a walk and keeps its size, so a new walk's camera is told apart by its aspect.
+    if (w !== size.x || h !== size.y || camera.aspect !== aspect) {
       renderer.setSize(w, h, false);
-      camera.aspect = w / Math.max(1, h);
+      camera.aspect = aspect;
       camera.updateProjectionMatrix();
     }
     renderer.render(scene, camera);

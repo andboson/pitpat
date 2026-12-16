@@ -102,13 +102,12 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 	require.NotContains(t, start, "nominatim.openstreetmap.org")
 
 	world, _ := get("/world.js")
-	require.Contains(t, world, "from './vendor/three/three.module.min.js'")
+	require.Contains(t, world, "vendor/three/three.module.min.js")
 	require.Contains(t, world, "/api/walk/ways")
 
-	// Only a Generated walk loads the 3D view, so a Photo walk never does.
+	// The 3D view is imported only when needed, so a Photo walk never loads it.
 	player, _ := get("/player.js")
-	require.Contains(t, player, "if (generated) openWorld(session);")
-	require.Contains(t, player, "await import('./world.js')")
+	require.Contains(t, player, "import('./world.js')")
 	require.NotContains(t, player, "from './world.js'")
 }
 

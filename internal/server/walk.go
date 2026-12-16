@@ -350,14 +350,14 @@ func (k *walks) ways(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ways, err := k.paths.Nearby(r.Context(), at, nearbyM)
+	ways, partial, err := k.paths.Nearby(r.Context(), at, nearbyM)
 	if err != nil {
 		k.pathFailed(w, "map ways failed", err)
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"ways": ways})
+	writeJSON(w, http.StatusOK, map[string]any{"ways": ways, "partial": partial})
 }
 
 // choose answers POST /api/walk/choice {"index","branch"}: pick a way at the junction the path waits at.

@@ -670,17 +670,20 @@ func Test_Walk_ways(t *testing.T) {
 
 	t.Run("lists the ways around the point, without a token", func(t *testing.T) {
 		far := osmtest.Way{Nodes: []osmtest.Node{{ID: 8, At: osmtest.At(0, 400)}, {ID: 9, At: osmtest.At(100, 400)}}}
-		e := newEnv(t, false, "", osmtest.Handler(park, far))
+		near := osmtest.Way{Nodes: []osmtest.Node{{ID: 6, At: osmtest.At(0, 200)}, {ID: 7, At: osmtest.At(100, 200)}}}
+		e := newEnv(t, false, "", osmtest.Handler(park, near, far))
 
 		rec := e.do(t, get(at))
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 		var body struct {
-			Ways [][]struct{ Lat, Lon float64 }
+			Ways    [][]struct{ Lat, Lon float64 }
+			Partial bool
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-		require.Len(t, body.Ways, 1)
+		require.False(t, body.Partial)
+		require.Len(t, body.Ways, 2) // the one 200 m off is within reach, the one 400 m off is not
 		require.Len(t, body.Ways[0], 3)
 		require.InDelta(t, osmtest.At(200, 0).Lat, body.Ways[0][2].Lat, 1e-6)
 		require.Contains(t, rec.Body.String(), `"lat":`) // the names the player reads
@@ -691,10 +694,28 @@ func Test_Walk_ways(t *testing.T) {
 
 		rec := e.do(t, get(osmtest.At(0, 500)))
 
-		require.JSONEq(t, `{"ways":[]}`, rec.Body.String())
+		require.JSONEq(t, `{"ways":[],"partial":false}`, rec.Body.String())
 	})
 
 	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+
+	t.Run("says when part of the map is missing", func(t *testing.T) {
+		ok := osmtest.Handler(park)
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.FormValue("data"), "(51.51,") {
+				down(w, r)
+
+				return
+			}
+
+			ok.ServeHTTP(w, r)
+		}))
+
+		rec := e.do(t, get(osmtest.At(400, 0))) // the cell ends about 555 m north
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), `"partial":true`)
+	})
 
 	for name, tc := range map[string]struct {
 		req    call

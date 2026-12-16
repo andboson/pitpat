@@ -91,16 +91,27 @@ type way struct {
 	points []mapillary.Point
 }
 
-// Nearby lists the walkable ways passing within radiusM of p, loading the map data around it. A way that crosses two
-// cells may be listed twice.
-func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([][]mapillary.Point, error) {
-	out := [][]mapillary.Point{}
+// Nearby lists the walkable ways within radiusM of p; partial means some of the map data there couldn't be loaded.
+func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([][]mapillary.Point, bool, error) {
+	out := [][]mapillary.Point{} // a way that crosses two cells may be listed twice
+
+	var failed error // of the last cell left out
+
+	loaded := false
 
 	for _, at := range cellsWithin(p, radiusM) {
 		ways, err := c.ways(ctx, at)
 		if err != nil {
-			return nil, err
+			if ctx.Err() != nil {
+				return nil, false, err
+			}
+
+			failed = err
+
+			continue
 		}
+
+		loaded = true
 
 		for _, w := range ways {
 			if passes(w.points, p, radiusM) {
@@ -109,7 +120,15 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 		}
 	}
 
-	return out, nil
+	if !loaded {
+		return nil, false, failed
+	}
+
+	if failed != nil {
+		slog.Warn("part of the map data is missing", "err", failed)
+	}
+
+	return out, failed != nil, nil
 }
 
 // passes reports whether a segment of the line comes within radiusM of p.
