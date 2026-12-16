@@ -1,6 +1,7 @@
-// The walk player: full-screen Mapillary photos paced by the treadmill's distance. The server owns the path
-// (/api/walk); this page shows the photo whose distance the walker has reached, zooms slowly into it until the
-// next one is due, cross-fades to that, and lets the walker pick a branch at junctions.
+// The walk player, paced by the treadmill's distance. The server owns the path (/api/walk). A Photo walk shows the
+// Mapillary photo whose distance the walker has reached, zooming slowly into it until the next one is due and
+// cross-fading to that; a Generated walk shows the walker on a full-screen map. Either lets the walker pick a branch
+// at junctions.
 import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 
 const player = document.getElementById('player');
@@ -17,6 +18,8 @@ const startErrors = {
   no_imagery: 'No imagery at that image, pick another.',
   invalid_token: 'Mapillary rejected the saved token, check it in Settings.',
   unreachable: "Couldn't reach Mapillary, check your connection and try again.",
+  no_way: 'No path or street there. Zoom in and click closer to one.',
+  map_unavailable: "Couldn't get map data, check your connection and try again in a moment.",
 };
 
 let steps = []; // {id, cumM} along the path so far
@@ -28,7 +31,8 @@ let shown = -1; // index of the photo on the front layer
 let front = 0; // which layer is in front
 let picked = null; // branch sequence chosen at the current junction
 let session = 0; // bumps on each start so a replaced walk's loops stop
-let polling = false;
+let generated = false; // a walk along mapped paths, shown on the full-screen map
+let starting = false;
 
 // The overlay's numbers. Time is moving time: the sum of the treadmill's elapsed-time increases, so a reset of its
 // own counter loses nothing. Whether the counter pauses with a stopped belt is unverified: every capture in
@@ -119,7 +123,7 @@ function startMini(first) {
     attributionControl: { compact: false },
     interactive: false,
     center: [first.lon, first.lat],
-    zoom: 16,
+    zoom: generated ? 17 : 16,
     style: {
       version: 8,
       sources: {
@@ -198,25 +202,35 @@ async function place(pos) {
   placing = false;
 }
 
-document.getElementById('start-walk').addEventListener('click', async () => {
-  let res;
+async function start(body) {
+  if (starting || !player.hidden) return;
+  starting = true;
+  if (body.lat !== undefined) notice.textContent = 'Looking for a path…';
   try {
-    res = await fetch('/api/walk', {
+    const res = await fetch('/api/walk', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageId: document.getElementById('start-choice').dataset.imageId }),
+      body: JSON.stringify(body),
     });
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      notice.textContent = startErrors[answer.error] ?? "Couldn't start the walk, try again.";
+      return;
+    }
+    notice.textContent = '';
+    generated = body.lat !== undefined;
+    begin(answer);
   } catch {
     notice.textContent = 'Could not reach pitpat, is it still running?';
-    return;
+  } finally {
+    starting = false;
   }
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    notice.textContent = startErrors[body.error] ?? "Couldn't start the walk, try again.";
-    return;
-  }
-  begin(await res.json());
+}
+
+document.getElementById('start-walk').addEventListener('click', () => {
+  start({ imageId: document.getElementById('start-choice').dataset.imageId });
 });
+document.addEventListener('pitpat:walk', (e) => start(e.detail));
 
 function begin(view) {
   session++;
@@ -233,6 +247,7 @@ function begin(view) {
   lastElapsed = null;
   placeAt = null;
   mm('hud-place').textContent = '';
+  player.classList.toggle('generated', generated);
   player.hidden = false;
   startMini(steps[0]);
   loop(session);
@@ -267,8 +282,10 @@ function current() {
 function loop(id) {
   if (id !== session) return;
   const i = current();
-  if (i !== shown) show(i);
-  zoom(i);
+  if (!generated) {
+    if (i !== shown) show(i);
+    zoom(i);
+  }
   hud(i);
   renderMetrics();
   renderMini(i);

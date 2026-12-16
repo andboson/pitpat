@@ -131,7 +131,7 @@ func closest(images []Image, q NearestQuery, match func(Image) bool) (Image, boo
 	found := false
 
 	for _, im := range images {
-		if d := distanceM(q.Point, Point{Lat: im.Lat, Lon: im.Lon}); d <= bestD && match(im) {
+		if d := DistanceM(q.Point, Point{Lat: im.Lat, Lon: im.Lon}); d <= bestD && match(im) {
 			best, bestD, found = im, d, true
 		}
 	}
@@ -204,8 +204,8 @@ func badRequest(body io.Reader) error {
 	return fmt.Errorf("%w: status 400", ErrRejected)
 }
 
-// distanceM is the flat-earth distance in meters, accurate at the few-hundred-meter scale used here.
-func distanceM(a, b Point) float64 {
+// DistanceM is the flat-earth distance in meters, accurate at the few-hundred-meter scale used here.
+func DistanceM(a, b Point) float64 {
 	dy := (b.Lat - a.Lat) * metersPerDeg
 	dx := (b.Lon - a.Lon) * metersPerDeg * math.Cos(a.Lat*math.Pi/180)
 

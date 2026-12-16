@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/mapillary/mapillarytest"
 	"github.com/andboson/pitpat/internal/nominatim"
+	"github.com/andboson/pitpat/internal/osm/osmtest"
 	"github.com/andboson/pitpat/internal/walk"
 )
 
@@ -32,6 +34,17 @@ type walkEnv struct {
 }
 
 func newWalkEnv(t *testing.T, branch bool) walkEnv {
+	t.Helper()
+
+	return newEnv(t, branch, "tok", osmtest.Handler(park))
+}
+
+// park is a mapped footway going north, 200 m long.
+var park = osmtest.Way{Nodes: []osmtest.Node{
+	{ID: 1, At: osmtest.At(0, 0)}, {ID: 2, At: osmtest.At(100, 0)}, {ID: 3, At: osmtest.At(200, 0)},
+}}
+
+func newEnv(t *testing.T, branch bool, token string, overpass http.Handler) walkEnv {
 	t.Helper()
 
 	road := mapillarytest.Line(mapillarytest.Road{Seq: "seqA", Lat: 51.5, North: 1, StepM: 20, N: 6})
@@ -61,8 +74,8 @@ func newWalkEnv(t *testing.T, branch bool) walkEnv {
 	dir := filepath.Join(t.TempDir(), "walks")
 
 	ev := NewEvents()
-	h, closeWalks := Handler(ev, config.NewStore("", config.Config{MapillaryToken: "tok"}), mapillarytest.Client(t, net...),
-		geo, images, walk.NewHistory(dir))
+	h, closeWalks := Handler(ev, config.NewStore("", config.Config{MapillaryToken: token}), mapillarytest.Client(t, net...),
+		geo, images, walk.NewHistory(dir), osmtest.Client(t, overpass))
 
 	t.Cleanup(closeWalks) // before the cache's temp dir goes: prefetching writes there
 
@@ -93,7 +106,9 @@ func (e walkEnv) do(t *testing.T, c call) *httptest.ResponseRecorder {
 
 type walkView struct {
 	Images []struct {
-		ID string `json:"id"`
+		ID  string  `json:"id"`
+		Lat float64 `json:"lat"`
+		Lon float64 `json:"lon"`
 	} `json:"images"`
 	Junction *struct {
 		Index    int `json:"index"`
@@ -378,4 +393,91 @@ func Test_Walk_saving(t *testing.T) {
 			require.Equal(t, http.StatusNotFound, rec.Code, id)
 		}
 	})
+}
+
+func Test_Walk_generated(t *testing.T) {
+	// 20 m north of the footway's south end, so the longer way is north
+	begin := call{method: http.MethodPost, target: "/api/walk", body: fmt.Sprintf(`{"lat":%f,"lon":%f}`, osmtest.At(20, 0).Lat, osmtest.Lon0)}
+	noToken := func(t *testing.T) walkEnv {
+		t.Helper()
+
+		return newEnv(t, false, "", osmtest.Handler(park))
+	}
+
+	t.Cleanup(func() { clock = time.Now })
+
+	t.Run("starts without a token and is saved as a Generated walk", func(t *testing.T) {
+		e := noToken(t)
+
+		v := decodeView(t, e.do(t, begin))
+		require.Len(t, v.Images, 3) // the start, then north to the end
+		require.Greater(t, v.Images[1].Lat, v.Images[0].Lat)
+
+		e.walked(30, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))
+		require.Equal(t, http.StatusNoContent, e.do(t, call{method: http.MethodPost, target: "/api/walk/end"}).Code)
+
+		all := e.saved(t)
+		require.Len(t, all, 1)
+		require.Equal(t, walk.Generated, all[0].Kind)
+		require.InDelta(t, 30, all[0].DistanceM, 0)
+
+		rec := e.do(t, call{method: http.MethodGet, target: "/api/walks/" + all[0].ID})
+		require.Contains(t, rec.Body.String(), "<trkpt")
+	})
+
+	t.Run("distance moves the walker to a junction with branches, and a dead end turns around", func(t *testing.T) {
+		side := osmtest.Way{Nodes: []osmtest.Node{park.Nodes[1], {ID: 4, At: osmtest.At(100, 80)}}}
+		e := newEnv(t, false, "", osmtest.Handler(park, side))
+
+		v := decodeView(t, e.do(t, begin))
+		require.NotNil(t, v.Junction)
+		require.Equal(t, 1, v.Junction.Index)
+		require.Len(t, v.Junction.Branches, 2)
+
+		choice := fmt.Sprintf(`{"index":1,"branch":%q}`, "4")
+		require.Equal(t, http.StatusNoContent, e.do(t, call{method: http.MethodPost, target: "/api/walk/choice", body: choice}).Code)
+
+		e.events.setDistance(100) // past the junction: up the side path to its end, and back
+
+		v = decodeView(t, e.do(t, call{method: http.MethodGet, target: "/api/walk/path"}))
+		require.Greater(t, v.Images[2].Lon, v.Images[1].Lon, "took the picked branch")
+		require.InDelta(t, v.Images[1].Lon, v.Images[3].Lon, 1e-9, "turned around at its end")
+	})
+
+	t.Run("a Photo walk is saved as one", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"imageId":"A0"}`})
+		e.walked(30, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))
+		e.do(t, call{method: http.MethodPost, target: "/api/walk/end"})
+
+		all := e.saved(t)
+		require.Len(t, all, 1)
+		require.Equal(t, walk.Photo, all[0].Kind)
+	})
+
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+
+	for name, tc := range map[string]struct {
+		overpass http.Handler
+		body     string
+		code     int
+		errKey   string
+	}{
+		"no way near the click": {
+			osmtest.Handler(park), `{"lat":51.505,"lon":0.008}`, http.StatusNotFound, "no_way",
+		},
+		"map data unavailable":  {down, begin.body, http.StatusBadGateway, "map_unavailable"},
+		"latitude out of range": {down, `{"lat":91,"lon":0}`, http.StatusBadRequest, "bad_request"},
+		"half a point":          {down, `{"lat":51}`, http.StatusBadRequest, "bad_request"},
+		"radius too wide":       {down, `{"lat":51,"lon":0,"radius":5000}`, http.StatusBadRequest, "bad_request"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, false, "", tc.overpass)
+
+			rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: tc.body})
+			require.Equal(t, tc.code, rec.Code)
+			require.JSONEq(t, `{"error":"`+tc.errKey+`"}`, rec.Body.String())
+			require.Equal(t, http.StatusNotFound, e.do(t, call{method: http.MethodGet, target: "/api/walk/path"}).Code, "no walk")
+		})
+	}
 }

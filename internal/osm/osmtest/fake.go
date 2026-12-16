@@ -1,0 +1,78 @@
+// Package osmtest is a fake Overpass API over a fixed set of ways, for tests.
+package osmtest
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/andboson/pitpat/internal/mapillary"
+	"github.com/andboson/pitpat/internal/osm"
+)
+
+// MetersPerDeg is the length of one degree of latitude.
+const MetersPerDeg = 111_195.0
+
+// Lat0 and Lon0 are the origin of At: the middle of a download cell.
+const (
+	Lat0 = 51.505
+	Lon0 = 0.005
+)
+
+// At is the point north and east meters from the origin.
+func At(north, east float64) mapillary.Point {
+	return mapillary.Point{Lat: Lat0 + north/MetersPerDeg, Lon: Lon0 + east/(MetersPerDeg*0.6224)}
+}
+
+// Node is one node of a fake way.
+type Node struct {
+	ID int64
+	At mapillary.Point
+}
+
+// Way is a fake way with a highway tag, "footway" when empty.
+type Way struct {
+	Highway string
+	Nodes   []Node
+}
+
+// Handler answers every query with all of the ways.
+func Handler(ways ...Way) http.Handler {
+	var elements []map[string]any
+
+	for i, w := range ways {
+		ids := make([]int64, len(w.Nodes))
+
+		for j, n := range w.Nodes {
+			ids[j] = n.ID
+			elements = append(elements, map[string]any{"type": "node", "id": n.ID, "lat": n.At.Lat, "lon": n.At.Lon})
+		}
+
+		highway := w.Highway
+		if highway == "" {
+			highway = "footway"
+		}
+
+		elements = append(elements, map[string]any{
+			"type": "way", "id": i + 1, "nodes": ids, "tags": map[string]string{"highway": highway},
+		})
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"elements": elements})
+	})
+}
+
+// Client returns a client of a server running h, caching in a temp dir, with no spacing between requests.
+func Client(t *testing.T, h http.Handler) *osm.Client {
+	t.Helper()
+
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+
+	c := osm.NewClient("test", t.TempDir())
+	c.BaseURL, c.Interval = srv.URL, 0
+
+	return c
+}

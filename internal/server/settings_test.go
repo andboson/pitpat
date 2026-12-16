@@ -53,7 +53,7 @@ func newSettingsEnv(t *testing.T, initialToken string, mapillaryStatus int) sett
 	store := config.NewStore(path, cfg)
 	mly := &mapillary.Client{HTTP: fake.Client(), BaseURL: fake.URL}
 
-	h, _ := Handler(NewEvents(), store, mly, nominatim.NewClient("test"), nil, nil)
+	h, _ := Handler(NewEvents(), store, mly, nominatim.NewClient("test"), nil, nil, nil)
 
 	return settingsEnv{h: h, path: path, store: store, mlyCalls: &calls}
 }

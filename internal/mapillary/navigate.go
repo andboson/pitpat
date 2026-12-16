@@ -49,7 +49,7 @@ func (c *Client) ImagesNear(ctx context.Context, token string, p Point, radiusM 
 		return nil, err
 	}
 
-	return slices.DeleteFunc(images, func(im Image) bool { return distanceM(p, Point{Lat: im.Lat, Lon: im.Lon}) > radiusM }), nil
+	return slices.DeleteFunc(images, func(im Image) bool { return DistanceM(p, Point{Lat: im.Lat, Lon: im.Lon}) > radiusM }), nil
 }
 
 // Image fetches one image's metadata, or ErrNoImagery when it does not exist.
@@ -168,7 +168,7 @@ func (p *Path) LengthM() float64 { return p.Images[len(p.Images)-1].CumM }
 
 func (p *Path) push(im PathImage) PathImage {
 	last := p.Images[len(p.Images)-1]
-	im.CumM = last.CumM + distanceM(Point{Lat: last.Lat, Lon: last.Lon}, Point{Lat: im.Lat, Lon: im.Lon})
+	im.CumM = last.CumM + DistanceM(Point{Lat: last.Lat, Lon: last.Lon}, Point{Lat: im.Lat, Lon: im.Lon})
 	p.Images = append(p.Images, im)
 	p.visited[im.ID] = true
 
@@ -288,7 +288,7 @@ func (w *Walker) Branches(ctx context.Context, p *Path) ([]Branch, error) {
 		b := Branch{Sequence: best.img.Sequence, ImageID: best.img.ID, Default: best.img.Sequence == def.img.Sequence}
 
 		if known {
-			b.TurnDeg = math.Mod(bearing(here, Point{Lat: best.img.Lat, Lon: best.img.Lon})-travel+540, 360) - 180
+			b.TurnDeg = math.Mod(Bearing(here, Point{Lat: best.img.Lat, Lon: best.img.Lon})-travel+540, 360) - 180
 		}
 
 		out = append(out, b)
@@ -412,7 +412,7 @@ func offHeading(travel float64, known bool, here Point, im Image) float64 {
 		return 0
 	}
 
-	return angleDiff(travel, bearing(here, Point{Lat: im.Lat, Lon: im.Lon}))
+	return angleDiff(travel, Bearing(here, Point{Lat: im.Lat, Lon: im.Lon}))
 }
 
 // imagesNear is Client.ImagesNear within junctionRadiusM of cur, asked once per image.
@@ -445,7 +445,7 @@ func travelBearing(p *Path, idx int) (float64, bool) {
 
 	prev := p.Images[idx-1]
 
-	return bearing(Point{Lat: prev.Lat, Lon: prev.Lon}, Point{Lat: cur.Lat, Lon: cur.Lon}), true
+	return Bearing(Point{Lat: prev.Lat, Lon: prev.Lon}, Point{Lat: cur.Lat, Lon: cur.Lon}), true
 }
 
 // anchors maps each sequence among the near images to its image closest to cur; cur anchors its own sequence.
@@ -455,7 +455,7 @@ func anchors(cur Image, near []Image) map[string]Image {
 
 	for _, im := range near {
 		o, ok := at[im.Sequence]
-		if im.Sequence != cur.Sequence && (!ok || distanceM(here, Point{Lat: im.Lat, Lon: im.Lon}) < distanceM(here, Point{Lat: o.Lat, Lon: o.Lon})) {
+		if im.Sequence != cur.Sequence && (!ok || DistanceM(here, Point{Lat: im.Lat, Lon: im.Lon}) < DistanceM(here, Point{Lat: o.Lat, Lon: o.Lon})) {
 			at[im.Sequence] = im
 		}
 	}
@@ -483,8 +483,8 @@ func (w *Walker) sequence(ctx context.Context, id string) (sequence, error) {
 	return sq, nil
 }
 
-// bearing is the compass bearing from a to b in degrees [0, 360), flat-earth like distanceM.
-func bearing(a, b Point) float64 {
+// Bearing is the compass bearing from a to b in degrees [0, 360), flat-earth like DistanceM.
+func Bearing(a, b Point) float64 {
 	dy := b.Lat - a.Lat
 	dx := (b.Lon - a.Lon) * math.Cos(a.Lat*math.Pi/180)
 

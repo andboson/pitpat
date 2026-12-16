@@ -29,6 +29,9 @@
     #places button:hover, #places button:focus-visible { background: #e6f0ff; }
     #notice, #start-choice { margin: .25rem 0 0; padding: .4rem .6rem; border-radius: .25rem; background: #fff; }
     #notice:empty { display: none; }
+    #mode { margin: .25rem 0 0; padding: .4rem .6rem; border: 0; border-radius: .25rem; background: #fff; }
+    #mode label { margin-right: 1rem; }
+    #mode p { margin: .25rem 0 0; font-size: .85rem; }
     #start-choice { font-weight: 600; }
     #history-link { margin: .25rem 0 0; padding: .4rem .6rem; border-radius: .25rem; background: #fff; }
     #history-link a { color: #0b57d0; }
@@ -53,6 +56,9 @@
     #hud-place:empty { display: none; }
     #minimap { width: 15rem; height: 11rem; border-radius: .5rem; overflow: hidden; }
     #player-credit { position: absolute; right: .5rem; bottom: .5rem; padding: .2rem .5rem; border-radius: .25rem; background: rgba(0,0,0,.6); font-size: .8rem; }
+    /* A Generated walk has no photos: the mini-map fills the screen, under the rest of the overlay. */
+    #player.generated .photo, #player.generated #player-credit { display: none; }
+    #player.generated #minimap { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; border-radius: 0; }
     #settings-note { position: fixed; bottom: 4rem; z-index: 10; left: 0; right: 0; text-align: center; color: #fcd34d; }
   </style>
 </head>
@@ -60,7 +66,7 @@
   <div id="banner" role="status" hidden></div>
   <section id="setup" hidden>
     <h1>pitpat</h1>
-    <p id="setup-intro">pitpat needs a Mapillary token to show street photos.</p>
+    <p id="setup-intro">pitpat needs a Mapillary token to show street photos. A Generated walk, along mapped paths, needs none.</p>
     <p id="setup-saved" hidden>A token is saved. Paste a new one to replace it.</p>
     <p>
       <a href="https://www.mapillary.com/dashboard/developers" target="_blank" rel="noopener">Create a Mapillary token</a>
@@ -71,6 +77,7 @@
       <input id="token" name="token" type="text" autocomplete="off" spellcheck="false" required>
       <button type="submit">Save</button>
       <button type="button" id="token-cancel" hidden>Cancel</button>
+      <button type="button" id="token-skip">Skip: walk without photos</button>
     </form>
     <p id="token-error" role="alert"></p>
   </section>
@@ -84,6 +91,11 @@
         <button type="submit">Search</button>
       </form>
       <ul id="places"></ul>
+      <fieldset id="mode" class="pick">
+        <label><input type="radio" name="mode" value="photo" checked> Photo</label>
+        <label><input type="radio" name="mode" value="generated"> Generated</label>
+        <p id="mode-hint"></p>
+      </fieldset>
       <p id="notice" role="status"></p>
       <p id="history-link" class="pick"><a href="history.html">Walk history</a></p>
       <p id="start-choice" role="status" hidden>Start: image <span id="start-image"></span><button type="button" id="start-walk">Walk</button></p>
@@ -129,22 +141,30 @@
       unreachable: "Couldn't reach Mapillary, check your connection and try again.",
     };
 
+    const skip = document.getElementById('token-skip');
+    let hasToken = false;
+
     // The server only says whether a token is set; the page never holds the stored value.
     function show(tokenSet, editing) {
-      const form = !tokenSet || editing;
+      hasToken = tokenSet;
+      app.dataset.token = tokenSet ? 'yes' : '';
+      const form = editing;
       setup.hidden = !form;
       app.hidden = form;
       if (!form) document.dispatchEvent(new Event('pitpat:app-shown'));
       settingsOpen.hidden = form;
       cancel.hidden = !tokenSet;
+      skip.hidden = tokenSet;
       document.getElementById('setup-intro').hidden = tokenSet;
       document.getElementById('setup-saved').hidden = !tokenSet;
       tokenError.textContent = '';
       tokenInput.value = '';
     }
 
-    settingsOpen.addEventListener('click', () => show(true, true));
-    cancel.addEventListener('click', () => show(true, false));
+    settingsOpen.addEventListener('click', () => show(hasToken, true));
+    cancel.addEventListener('click', () => show(hasToken, false));
+    skip.addEventListener('click', () => show(false, false));
+    document.addEventListener('pitpat:need-token', () => show(false, true));
 
     document.getElementById('token-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -167,8 +187,9 @@
     // no token is set gets the setup page.
     fetch('/api/settings')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((s) => show(s.mapillaryTokenSet, false))
+      .then((s) => show(s.mapillaryTokenSet, !s.mapillaryTokenSet))
       .catch(() => {
+        app.dataset.token = 'yes'; // unknown: the server says so if there is none
         app.hidden = false;
         document.dispatchEvent(new Event('pitpat:app-shown'));
         document.getElementById('settings-note').hidden = false;

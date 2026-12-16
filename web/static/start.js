@@ -1,5 +1,5 @@
-// The start screen: an OpenStreetMap map with place search and Mapillary coverage lines; clicking a line picks the
-// nearest image as the walk's start. Everything but the OSM raster tiles goes through the local server.
+// The start screen: an OpenStreetMap map with place search. A Photo walk shows Mapillary coverage lines, and clicking
+// one picks the nearest image as the start; a Generated walk starts at a click near a mapped path. Everything but the OSM raster tiles goes through the local server.
 import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 
 const app = document.getElementById('app');
@@ -21,6 +21,32 @@ const searchErrors = {
 let map;
 let pickMarker;
 let pickToken = 0;
+let hadToken;
+
+const modes = Object.fromEntries([...document.querySelectorAll('input[name=mode]')].map((r) => [r.value, r]));
+const hints = {
+  photo: 'Click a green line to pick a start.',
+  generated: 'Click near a path or street to start walking.',
+};
+const mode = () => (modes.generated.checked ? 'generated' : 'photo');
+
+function applyMode() {
+  pickToken++; // a lookup still on its way belongs to the other mode
+  clearPick();
+  choice.hidden = true;
+  say('');
+  document.getElementById('mode-hint').textContent = hints[mode()];
+  // A hidden layer requests no tiles, so no token is needed.
+  if (map?.getLayer('coverage')) map.setLayoutProperty('coverage', 'visibility', mode() === 'photo' ? 'visible' : 'none');
+}
+
+Object.values(modes).forEach((r) => r.addEventListener('change', () => {
+  if (modes.photo.checked && !app.dataset.token) {
+    modes.generated.checked = true;
+    document.dispatchEvent(new Event('pitpat:need-token'));
+  }
+  applyMode();
+}));
 
 function say(text) {
   notice.textContent = text;
@@ -54,7 +80,7 @@ function createMap() {
         { id: 'osm', type: 'raster', source: 'osm' },
         {
           id: 'coverage', type: 'line', source: 'mapillary', 'source-layer': 'sequence',
-          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          layout: { 'line-cap': 'round', 'line-join': 'round', visibility: mode() === 'photo' ? 'visible' : 'none' },
           paint: { 'line-color': '#05cb63', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1, 16, 4] },
         },
       ],
@@ -64,6 +90,7 @@ function createMap() {
   m.addControl(new maplibregl.AttributionControl({ compact: false }));
   m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   m.on('click', onMapClick);
+  m.on('load', applyMode);
   m.on('mouseenter', 'coverage', () => { m.getCanvas().style.cursor = 'pointer'; });
   m.on('mouseleave', 'coverage', () => { m.getCanvas().style.cursor = ''; });
   return m;
@@ -74,7 +101,17 @@ function metersPerPixel(lat, zoom) {
   return (78271.517 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
 }
 
+// How far from a click still counts, in meters, within what the server accepts.
+function clickRadius(lat) {
+  return Math.round(Math.min(300, Math.max(25, CLICK_PX * metersPerPixel(lat, map.getZoom()))));
+}
+
 async function onMapClick(e) {
+  if (mode() === 'generated') {
+    const { lat, lng: lon } = e.lngLat.wrap();
+    document.dispatchEvent(new CustomEvent('pitpat:walk', { detail: { lat, lon, radius: clickRadius(lat) } }));
+    return;
+  }
   const { x, y } = e.point;
   const lines = map.queryRenderedFeatures(
     [[x - CLICK_PX / 2, y - CLICK_PX / 2], [x + CLICK_PX / 2, y + CLICK_PX / 2]],
@@ -83,7 +120,7 @@ async function onMapClick(e) {
   if (lines.length === 0) return;
 
   const token = ++pickToken;
-  const radius = Math.round(Math.min(300, Math.max(25, CLICK_PX * metersPerPixel(e.lngLat.lat, map.getZoom()))));
+  const radius = clickRadius(e.lngLat.lat);
   const q = new URLSearchParams({ lat: e.lngLat.lat, lon: e.lngLat.lng, radius, sequence: lines[0].properties.id ?? '' });
   say('');
 
@@ -170,8 +207,15 @@ document.getElementById('search-form').addEventListener('submit', async (e) => {
 
 // The page shows the app once it knows a token is saved; the map needs a visible container to size itself.
 function init() {
+  // Photo when a token appears, Generated while there is none.
+  const hasToken = Boolean(app.dataset.token);
+  if (hasToken !== hadToken) {
+    hadToken = hasToken;
+    modes[hasToken ? 'photo' : 'generated'].checked = true;
+  }
   if (map) map.resize();
   else map = createMap();
+  applyMode();
 }
 
 document.addEventListener('pitpat:app-shown', init);

@@ -1,6 +1,6 @@
 # pitpat
 
-Walk real streets and trails on screen as photos, paced by a PitPat treadmill's belt.
+Walk real streets and trails on screen, paced by a PitPat treadmill's belt.
 
 ## Language
 
@@ -24,17 +24,31 @@ _Avoid_: Distance, odometer
 One session of walking from a start point until it ends, saved as a GPX file and listed in the history.
 _Avoid_: Session, run, workout
 
+**Photo walk**:
+A walk through Mapillary images, shown to the walker as photos.
+_Avoid_: Mapillary walk, street view mode
+
+**Generated walk**:
+A walk along mapped OpenStreetMap paths, needing no Mapillary token.
+_Avoid_: Map walk, virtual mode, 3D walk
+
 **Start point**:
-The Mapillary image where a walk begins, chosen on the start screen.
+Where a walk begins, chosen on the start screen: a Mapillary image for a Photo walk, a point on a mapped path for a Generated walk.
 _Avoid_: Origin, start location
 
 **Position**:
-Where the walker currently is along the Mapillary photos, advanced by distance deltas.
+Where the walker currently is along the walk's path, advanced by distance deltas.
 _Avoid_: Location, cursor
 
 **Pause**:
 The state of a walk while the belt is stopped; after 5 minutes paused, the walk ends.
 _Avoid_: Idle, stop
+
+### Mapped paths
+
+**Walkable way**:
+A mapped way open to walking: footpaths, trails, pedestrian areas and streets, never motorways.
+_Avoid_: Road, route
 
 ### Street imagery
 
@@ -43,7 +57,7 @@ A single Mapillary photo, shown to the walker at a position.
 _Avoid_: Photo, frame, picture
 
 **Sequence**:
-An ordered run of images captured in one trip; the path a walk follows between junctions.
+An ordered run of images captured in one trip; the path a Photo walk follows between junctions.
 _Avoid_: Track, trace, route
 
 **Coverage line**:
@@ -51,7 +65,7 @@ A line on the start screen's map showing where Mapillary has sequences.
 _Avoid_: Coverage layer, tracks
 
 **Junction**:
-A place where sequences cross or branch, so the walker can go more than one way.
+A place where sequences or walkable ways cross or branch, so the walker can go more than one way.
 _Avoid_: Intersection, fork
 
 **Branch**:
@@ -59,7 +73,7 @@ One way onward from a junction. The walk takes the branch closest to straight ah
 _Avoid_: Option, turn
 
 **Dead end**:
-The end of a sequence with no way onward; the walk turns around and takes a different branch at the last junction.
+The end of a sequence or walkable way with no way onward; the walk turns around and takes a different branch at the last junction.
 _Avoid_: End of road
 
 **Gap**:
@@ -69,7 +83,7 @@ _Avoid_: Jump, missing images
 ### Screens
 
 **Start screen**:
-The map with place search and coverage lines where the walker picks a start point.
+The map with place search where the walker picks Photo (with coverage lines) or Generated, and a start point.
 _Avoid_: Home, picker
 
 **Overlay**:

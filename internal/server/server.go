@@ -9,6 +9,7 @@ import (
 	"github.com/andboson/pitpat/internal/imgcache"
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/nominatim"
+	"github.com/andboson/pitpat/internal/osm"
 	"github.com/andboson/pitpat/internal/walk"
 	"github.com/andboson/pitpat/web"
 )
@@ -17,12 +18,12 @@ import (
 // prefetching, so call it after the server has shut down.
 //
 //nolint:revive // argument-limit: one dependency per feature, wired once in main
-func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache, saved *walk.History) (http.Handler, func()) {
+func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *nominatim.Client, images *imgcache.Cache, saved *walk.History, paths *osm.Client) (http.Handler, func()) {
 	mux := http.NewServeMux()
 	s := settings{store: store, mly: mly}
 	st := start{store: store, mly: mly, geo: geo, images: images}
 
-	k := &walks{start: st, events: events, prefetch: images.Prefetch, history: saved}
+	k := &walks{start: st, events: events, prefetch: images.Prefetch, history: saved, paths: paths}
 
 	events.OnSpeed(k.speed)
 

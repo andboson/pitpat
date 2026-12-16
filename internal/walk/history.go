@@ -23,7 +23,8 @@ var ErrNoWalk = errors.New("no such walk")
 
 // Summary is one saved walk, as walks/index.json holds it.
 type Summary struct {
-	ID        string    `json:"id"` // the GPX file's name without .gpx
+	ID        string    `json:"id"`   // the GPX file's name without .gpx
+	Kind      string    `json:"kind"` // Photo or Generated; empty in an entry saved before there were two
 	Start     time.Time `json:"start"`
 	Place     string    `json:"place"` // of the start; empty when the lookup failed
 	Lat       float64   `json:"lat"`   // of the start, for a page to show when Place is empty
@@ -37,7 +38,7 @@ type Summary struct {
 // moving time, 0 when no time was counted.
 func NewSummary(r Record, place string) Summary {
 	s := Summary{
-		ID: r.Start.Format(idLayout), Start: r.Start, Place: place, Lat: r.Points[0].Lat, Lon: r.Points[0].Lon,
+		ID: r.Start.Format(idLayout), Kind: r.Kind, Start: r.Start, Place: place, Lat: r.Points[0].Lat, Lon: r.Points[0].Lon,
 		DistanceM: r.DistanceM, MovingS: r.Moved.Seconds(),
 	}
 
