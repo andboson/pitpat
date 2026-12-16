@@ -120,7 +120,7 @@ export function createWorld(canvas, origin) {
   }
 
   const abort = new AbortController();
-  let areas = []; // land cover, larger first
+  let areas = []; // land cover, in the order to draw it
   let lines = []; // walkable ways
   let version = 0; // of areas and lines
   const tiles = new Map();
@@ -319,7 +319,10 @@ export function createWorld(canvas, origin) {
       g.beginPath();
       for (const line of on) if (line.paved === paved) trace(line.points);
       g.strokeStyle = paved ? patterns.asphalt : patterns.dirt;
+      // The square canvas covers a tile that isn't: stretch the pen, so a way is as wide whichever way it runs.
+      g.setTransform(1, 0, 0, tileE / tileN, 0, 0);
       g.stroke();
+      g.resetTransform();
     }
     tile.texture.needsUpdate = true;
     return true;
@@ -400,7 +403,7 @@ export function createWorld(canvas, origin) {
 
     elevation.tick(x, z);
     ways.tick(x, z);
-    // One request for map data at a time: the browser has few connections, and the walk's own requests need some.
+    // Land cover, the slowest, waits for the ways: the browser has few connections, and the walk's own requests need some.
     if (!ways.loading) cover.tick(x, z);
     build(x, z);
 
@@ -429,7 +432,12 @@ export function createWorld(canvas, origin) {
   }
 
   // What the walker should be told about the scenery, if anything.
-  const notice = () => (elevation.failed ? "Couldn't load elevation data, the ground is flat." : '');
+  const notice = () => {
+    if (!elevation.failed) return '';
+    return heights.size
+      ? "Couldn't load more elevation data, the ground further on is flat."
+      : "Couldn't load elevation data, the ground is flat.";
+  };
 
   return { render, close, notice };
 }

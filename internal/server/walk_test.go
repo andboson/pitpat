@@ -83,7 +83,7 @@ func newEnv(t *testing.T, branch bool, token string, overpass http.Handler) walk
 
 	ev := NewEvents()
 	h, closeWalks := Handler(ev, config.NewStore("", config.Config{MapillaryToken: token}), mapillarytest.Client(t, net...),
-		geo, images, walk.NewHistory(dir), osmtest.Client(t, overpass), flatGround(t, groundDown))
+		geo, images, walk.NewHistory(dir), osmtest.Client(t, overpass), slopingGround(t, groundDown))
 
 	t.Cleanup(closeWalks) // before the cache's temp dir goes: prefetching writes there
 
@@ -765,13 +765,14 @@ func Test_Walk_ways(t *testing.T) {
 	})
 }
 
-// flatGround is an elevation client of a service where all ground is 200 m up, unless down.
-func flatGround(t *testing.T, down *atomic.Bool) *elevation.Client {
+// slopingGround is an elevation client of a service where the ground rises 10 m a pixel northwards, unless down.
+func slopingGround(t *testing.T, down *atomic.Bool) *elevation.Client {
 	t.Helper()
 
 	img := image.NewNRGBA(image.Rect(0, 0, 256, 256))
 	for i := 0; i < len(img.Pix); i += 4 {
-		copy(img.Pix[i:], []byte{128, 200, 0, 255}) // 128*256 + 200 - 32768
+		h := 32768 + 1000 - 10*(i/img.Stride)
+		copy(img.Pix[i:], []byte{byte(h / 256), byte(h % 256), 0, 255})
 	}
 
 	var tile bytes.Buffer

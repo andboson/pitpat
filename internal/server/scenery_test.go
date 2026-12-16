@@ -55,13 +55,13 @@ func Test_Walk_cover(t *testing.T) {
 }
 
 func Test_Walk_elevation(t *testing.T) {
-	t.Run("answers the heights of a grid, without a token", func(t *testing.T) {
+	t.Run("answers the heights of a grid from the south, without a token", func(t *testing.T) {
 		e := newEnv(t, false, "", osmtest.Handler(park))
 
 		rec := e.do(t, get(grid))
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		require.JSONEq(t, `{"heights":[200,200,200,200,200,200]}`, rec.Body.String())
+		require.JSONEq(t, `{"heights":[304.5,304.5,304.5,313.8,313.8,313.8]}`, rec.Body.String())
 	})
 
 	t.Run("says when there is no elevation data", func(t *testing.T) {

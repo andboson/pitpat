@@ -10,12 +10,15 @@ import (
 	"github.com/andboson/pitpat/internal/mapillary"
 )
 
+// Kind is what a piece of ground is covered with.
+type Kind string
+
 // The kinds of ground cover.
 const (
-	Water  = "water"
-	Forest = "forest"
-	Grass  = "grass"
-	Paved  = "paved"
+	Water  Kind = "water"
+	Forest Kind = "forest"
+	Grass  Kind = "grass"
+	Paved  Kind = "paved"
 )
 
 // coverFilters pick the areas that coverKind knows.
@@ -29,7 +32,10 @@ var coverFilters = []string{
 	`["highway"="pedestrian"]["type"="multipolygon"]`,
 }
 
-var coverKinds = map[string]string{
+// sportSurfaces are the hard surfaces only sports grounds are tagged with, besides hardSurfaces.
+var sportSurfaces = []string{"acrylic", "decoturf", "hard", "tartan"}
+
+var coverKinds = map[string]Kind{
 	"natural=water": Water, "landuse=reservoir": Water, "landuse=basin": Water,
 	"natural=wood": Forest, "landuse=forest": Forest,
 	"natural=grassland": Grass, "natural=heath": Grass, "natural=scrub": Grass,
@@ -41,7 +47,7 @@ var coverKinds = map[string]string{
 
 // Area is ground of one kind. A point is inside when it is inside an odd number of the rings, so holes are rings too.
 type Area struct {
-	Kind  string              `json:"kind"`
+	Kind  Kind                `json:"kind"`
 	Rings [][]mapillary.Point `json:"rings"`
 }
 
@@ -55,21 +61,32 @@ type area struct {
 // size is only for ordering areas of one neighbourhood.
 func (a area) size() float64 { return (a.hi.Lat - a.lo.Lat) * (a.hi.Lon - a.lo.Lon) }
 
+// rank puts water over the rest: a river's box can be larger than that of the park it crosses.
+func (a area) rank() int {
+	if a.Kind == Water {
+		return 1
+	}
+
+	return 0
+}
+
 var coverLayer = layer[area]{
 	dir: "cover", query: coverQuery, parse: parseCover,
 	id:   func(a area) string { return a.id },
 	near: reaches,
 }
 
-// Cover lists the ground cover within radiusM of p, larger areas first, so smaller ones are drawn over them; partial
-// means some of the map data there couldn't be loaded.
+// Cover lists the ground cover within radiusM of p in the order to draw it: larger areas first, so smaller ones show
+// over them, and water last; partial means some of the map data there couldn't be loaded.
 func (c *Client) Cover(ctx context.Context, p mapillary.Point, radiusM float64) ([]Area, bool, error) {
 	found, partial, err := around(ctx, c, coverLayer, circle{p, radiusM})
 	if err != nil {
 		return nil, false, err
 	}
 
-	slices.SortStableFunc(found, func(a, b area) int { return cmp.Compare(b.size(), a.size()) })
+	slices.SortStableFunc(found, func(a, b area) int {
+		return cmp.Or(cmp.Compare(a.rank(), b.rank()), cmp.Compare(b.size(), a.size()))
+	})
 
 	out := make([]Area, len(found))
 	for i, a := range found {
@@ -90,6 +107,8 @@ func reaches(a area, at circle) bool {
 }
 
 // coverQuery asks for the areas crossing the cell and, since those have no outline in it, the ones around its centre.
+// ponytail: is_in knows no unnamed multipolygon, so a cell wholly inside one shows default ground; finding those takes
+// a much wider, slower search for relations.
 func coverQuery(at cell) string {
 	deg := func(n int) string { return strconv.FormatFloat((float64(n)+0.5)*cellDeg, 'f', 3, 64) }
 
@@ -131,14 +150,14 @@ func parseCover(data []byte) ([]area, error) {
 }
 
 // coverKind is what an area with these tags looks like from above, "" for nothing that shows on the ground.
-func coverKind(tags map[string]string) string {
+func coverKind(tags map[string]string) Kind {
 	if tags["location"] == "underground" || tags["parking"] == "underground" || tags["covered"] == "yes" {
 		return ""
 	}
 
 	for _, key := range []string{"natural", "landuse", "leisure", "amenity", "place"} {
 		if kind := coverKinds[key+"="+tags[key]]; kind != "" {
-			return kind
+			return surfaced(kind, tags["surface"])
 		}
 	}
 
@@ -147,6 +166,15 @@ func coverKind(tags map[string]string) string {
 	}
 
 	return ""
+}
+
+// surfaced is what an area of this kind looks like with this surface: a hard sports pitch is not grass.
+func surfaced(kind Kind, surface string) Kind {
+	if kind == Grass && (slices.Contains(hardSurfaces, surface) || slices.Contains(sportSurfaces, surface)) {
+		return Paved
+	}
+
+	return kind
 }
 
 // outline is the closed rings of a way or a multipolygon; what doesn't close is left out.

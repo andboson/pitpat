@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -20,7 +22,8 @@ import (
 // park is in the middle of zoom 14 tile 8192/5448.
 var park = mapillary.Point{Lat: 51.505, Lon: 0.005}
 
-// ramp is a Terrarium tile whose ground is base meters at its west edge and rises 1 m per pixel eastwards.
+// ramp is a Terrarium tile whose ground is base meters at its north-west corner and rises 1 m per pixel eastwards and
+// 10 m per pixel southwards.
 func ramp(t *testing.T, base int) []byte {
 	t.Helper()
 
@@ -28,7 +31,7 @@ func ramp(t *testing.T, base int) []byte {
 
 	for x := range 256 {
 		for y := range 256 {
-			v := base + x + 32768
+			v := base + x + 10*y + 32768
 			img.SetNRGBA(x, y, color.NRGBA{R: uint8(v / 256), G: uint8(v % 256), B: 128, A: 255}) // B adds half a metre
 		}
 	}
@@ -70,11 +73,11 @@ func Test_Heights(t *testing.T) {
 
 			_, _ = w.Write(tile)
 		})
-		// lon 0.005 is 0.005/360 * 2^22 = 58.25 pixels into the tile; pixel centres are at half pixels
+		// park is 58.254 pixels east and 70.054 south of the tile's corner; pixel centres are at half pixels
 		got, err := c.Heights(t.Context(), []mapillary.Point{park})
 
 		require.NoError(t, err)
-		require.InDelta(t, 100+57.754+0.5, got[0], 0.01)
+		require.InDelta(t, 100+57.754+10*69.554+0.5, got[0], 0.01)
 		require.Equal(t, "/elevation-tiles-prod/terrarium/14/8192/5448.png", path.Load())
 		require.Equal(t, "pitpat-test", agent.Load())
 	})
@@ -117,12 +120,34 @@ func Test_Heights(t *testing.T) {
 		})
 	}
 
-	t.Run("a request the caller gave up on doesn't pause the next", func(t *testing.T) {
+	t.Run("downloads a corrupt cached tile again", func(t *testing.T) {
 		var asked atomic.Int32
 
-		c := client(t, t.TempDir(), serve(ramp(t, 100), &asked))
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "14_8192_5448.png"), []byte("half a tile"), 0o600))
+
+		got, err := client(t, dir, serve(ramp(t, 100), &asked)).Heights(t.Context(), []mapillary.Point{park})
+
+		require.NoError(t, err)
+		require.InDelta(t, 100+57.754+10*69.554+0.5, got[0], 0.01)
+		require.Equal(t, int32(1), asked.Load())
+	})
+
+	t.Run("a download the caller gave up on doesn't pause the next", func(t *testing.T) {
+		var asked atomic.Int32
+
 		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
+		tile := ramp(t, 100)
+		c := client(t, t.TempDir(), func(w http.ResponseWriter, r *http.Request) {
+			if asked.Add(1) == 1 {
+				cancel()
+				<-r.Context().Done() // answer nothing: the caller has gone
+
+				return
+			}
+
+			_, _ = w.Write(tile)
+		})
 
 		_, err := c.Heights(ctx, []mapillary.Point{park})
 		require.ErrorIs(t, err, context.Canceled)

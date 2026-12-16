@@ -55,7 +55,7 @@ func (h *covering) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func kinds(areas []osm.Area) []string {
 	out := make([]string, len(areas))
 	for i, a := range areas {
-		out[i] = a.Kind
+		out[i] = string(a.Kind)
 	}
 
 	return out
@@ -64,7 +64,7 @@ func kinds(areas []osm.Area) []string {
 func Test_Client_Cover(t *testing.T) {
 	origin := osmtest.At(0, 0)
 
-	t.Run("names the land cover by its tags, larger areas first so smaller ones are drawn over them", func(t *testing.T) {
+	t.Run("names the land cover by its tags, larger areas first so smaller ones are drawn over them, water last", func(t *testing.T) {
 		tagged := []map[string]string{
 			{"natural": "water"},
 			{"landuse": "reservoir"},
@@ -77,7 +77,7 @@ func Test_Client_Cover(t *testing.T) {
 			{"place": "square"},
 			{"highway": "pedestrian", "area": "yes"},
 		}
-		want := []string{"water", "water", "forest", "forest", "grass", "grass", "grass", "paved", "paved", "paved"}
+		want := []string{"forest", "forest", "grass", "grass", "grass", "paved", "paved", "paved", "water", "water"}
 		h := &covering{}
 
 		for i, tags := range tagged { // each smaller than the one before, handed over smallest first
@@ -90,7 +90,35 @@ func Test_Client_Cover(t *testing.T) {
 		require.False(t, partial)
 		require.Equal(t, want, kinds(areas))
 		require.Len(t, areas[0].Rings, 1)
-		require.Equal(t, box(0, 0, 100), areas[0].Rings[0])
+		require.Equal(t, box(0, 0, 98), areas[0].Rings[0]) // the wood, the largest that isn't water
+	})
+
+	t.Run("draws water over larger areas, so a river isn't lost under the park it crosses", func(t *testing.T) {
+		h := &covering{elements: []map[string]any{
+			closedWay(1, box(0, 0, 90), map[string]string{"natural": "water"}),
+			closedWay(2, box(0, 0, 50), map[string]string{"leisure": "park"}),
+		}}
+
+		areas, _, err := osmtest.Client(t, h).Cover(t.Context(), origin, 100)
+
+		require.NoError(t, err)
+		require.Equal(t, []osm.Kind{osm.Grass, osm.Water}, []osm.Kind{areas[0].Kind, areas[1].Kind})
+	})
+
+	t.Run("paints a hard-surfaced pitch as paved", func(t *testing.T) {
+		for surface, want := range map[string]osm.Kind{
+			"": osm.Grass, "grass": osm.Grass, "artificial_turf": osm.Grass,
+			"asphalt": osm.Paved, "concrete": osm.Paved, "acrylic": osm.Paved,
+		} {
+			h := &covering{elements: []map[string]any{
+				closedWay(1, box(0, 0, 50), map[string]string{"leisure": "pitch", "surface": surface}),
+			}}
+
+			areas, _, err := osmtest.Client(t, h).Cover(t.Context(), origin, 100)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{string(want)}, kinds(areas), surface)
+		}
 	})
 
 	t.Run("leaves out what isn't ground cover", func(t *testing.T) {

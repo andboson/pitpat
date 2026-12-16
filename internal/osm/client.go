@@ -464,15 +464,15 @@ func walkable(tags map[string]string) bool {
 	return true
 }
 
+var hardSurfaces = []string{
+	"paved", "asphalt", "chipseal", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "sett",
+	"cobblestone", "unhewn_cobblestone", "bricks", "metal", "wood",
+}
+
 // paved reports whether a way's surface is a hard one; untagged, only paths and tracks count as soft.
 func paved(tags map[string]string) bool {
-	hard := []string{
-		"paved", "asphalt", "chipseal", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "sett",
-		"cobblestone", "unhewn_cobblestone", "bricks", "metal", "wood",
-	}
-
 	if s := tags["surface"]; s != "" {
-		return slices.Contains(hard, s)
+		return slices.Contains(hardSurfaces, s)
 	}
 
 	return !slices.Contains([]string{"path", "track", "bridleway"}, tags["highway"])
