@@ -96,7 +96,12 @@ func run() error {
 		walk.NewHistory(filepath.Join(filepath.Dir(path), "walks")), paths)
 	defer closeWalk()
 
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		// Requests end with the app: Shutdown would otherwise wait on a slow path load.
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
 	shutdownDone := make(chan error, 1)
 
 	go func() {

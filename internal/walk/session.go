@@ -83,7 +83,7 @@ func NewSession(ctx context.Context, cfg Config) *Session {
 	}
 }
 
-// Close stops the session's background prefetching and waits for it to wind down.
+// Close aborts a path load in flight, stops the background prefetching and waits for it to wind down.
 func (s *Session) Close() {
 	s.cancel()
 
@@ -100,16 +100,17 @@ func (s *Session) Close() {
 // View extends the path lookaheadM past the walker, prefetches any photos ahead and returns the path from index from.
 // It stops at a junction the walker hasn't reached; once reached, the picked or straightest branch is taken.
 func (s *Session) View(ctx context.Context, from int) (View, error) {
+	// A load can take a minute with s.mu held: Close cancels it rather than waiting it out.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.bg, cancel)()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	walked := s.walked()
-	prev := s.waiting // kept if extend fails: the client was already shown it
-	s.waiting = nil
 
-	if err := s.extend(ctx, walked); err != nil {
-		s.waiting = prev
-
+	if err := s.advance(ctx, walked); err != nil {
 		return View{}, err
 	}
 
@@ -181,6 +182,23 @@ func (s *Session) lengthM() float64 {
 	steps := s.route.Steps()
 
 	return steps[len(steps)-1].CumM
+}
+
+// advance extends the path, unless the session is closed: a closed one loads nothing more.
+func (s *Session) advance(ctx context.Context, walked float64) error {
+	if s.bg.Err() != nil {
+		return nil
+	}
+
+	prev := s.waiting // kept if extend fails: the client was already shown it
+	s.waiting = nil
+
+	err := s.extend(ctx, walked)
+	if err != nil {
+		s.waiting = prev
+	}
+
+	return err
 }
 
 func (s *Session) extend(ctx context.Context, walked float64) error {
