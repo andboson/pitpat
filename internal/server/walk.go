@@ -75,7 +75,7 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 	var body startRequest
 
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body)
-	at, onMap := body.point()
+	_, onMap := body.point()
 
 	if err != nil || body.ImageID == "" && !onMap {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
@@ -87,7 +87,7 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 
 	var ok bool
 	if onMap {
-		ok = k.generated(w, r, pointStart{at: at, radiusM: cmp.Or(body.Radius, defaultRadiusM)}, &cfg)
+		ok = k.generated(w, r, body, &cfg)
 	} else {
 		ok = k.photo(w, r, body.ImageID, &cfg)
 	}
@@ -122,15 +122,11 @@ func (k *walks) photo(w http.ResponseWriter, r *http.Request, imageID string, cf
 	return true
 }
 
-// pointStart is where a Generated walk was asked to start.
-type pointStart struct {
-	at      mapillary.Point
-	radiusM int
-}
+// generated fills cfg with a Generated walk from near the point of q; no token is needed.
+func (k *walks) generated(w http.ResponseWriter, r *http.Request, q startRequest, cfg *walk.Config) bool {
+	at, _ := q.point()
 
-// generated fills cfg with a Generated walk from near from.at; no token is needed.
-func (k *walks) generated(w http.ResponseWriter, r *http.Request, from pointStart, cfg *walk.Config) bool {
-	walker, err := k.paths.Start(r.Context(), from.at, float64(from.radiusM))
+	walker, err := k.paths.Start(r.Context(), at, float64(cmp.Or(q.Radius, defaultRadiusM)))
 	if errors.Is(err, osm.ErrNoWay) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_way"})
 
@@ -151,7 +147,7 @@ func (k *walks) generated(w http.ResponseWriter, r *http.Request, from pointStar
 // install makes sess the live walk once its first path is built, so a failed start leaves no walk behind.
 func (k *walks) install(w http.ResponseWriter, r *http.Request, sess *walk.Session) {
 	view, err := sess.View(r.Context(), 0)
-	if err != nil {
+	if err = cmp.Or(err, r.Context().Err()); err != nil { // a start the browser gave up on must not go live
 		sess.Close()
 		k.pathFailed(w, "walk start failed", err)
 

@@ -2,9 +2,14 @@ package osm_test
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -145,10 +150,145 @@ func Test_Walker(t *testing.T) {
 		require.Equal(t, []string{
 			"10,0", "40,0", "80,0", "120,0", "160,0", // to the dead end
 			"120,0", "80,0", "80,40", "80,80", // back, out the branch
-			"80,40", "80,0", "120,0", "160,0", "120,0", // back, retracing the first dead end too, as a Photo walk does
-			"80,0", "40,0", "10,0", "0,0", // to the start and on, the other way
+			"80,40", "80,0", "40,0", "10,0", "0,0", // back to the start, not up the first dead end again, and on
 		}, got)
 	})
+}
+
+func Test_Walker_sidePaths(t *testing.T) {
+	const sides, spacingM, sideM = 6, 40.0, 20.0
+
+	trunk := osmtest.Way{Nodes: []osmtest.Node{node(1, 0, 0)}}
+	ways := []osmtest.Way{}
+	mappedM := 0.0
+
+	for i := range sides {
+		at, north := int64(i+2), float64(i+1)*spacingM
+		trunk.Nodes = append(trunk.Nodes, node(at, north, 0))
+		ways = append(ways, osmtest.Way{Nodes: []osmtest.Node{node(at, north, 0), node(at+100, north, sideM)}})
+		mappedM += spacingM + sideM
+	}
+
+	w := start(t, osmtest.At(10, 0), append(ways, trunk)...)
+
+	for w.Next(t.Context(), "") == nil {
+		require.Less(t, len(w.Points()), 200, "the walk must end")
+	}
+
+	ps := w.Points()
+	require.LessOrEqual(t, ps[len(ps)-1].CumM, 2*mappedM, "each path is walked at most out and back")
+}
+
+func Test_Walker_cells(t *testing.T) {
+	// The cells meet 556 m north of the origin; the way from node 2 to 3 is in both.
+	south := osmtest.Way{Nodes: []osmtest.Node{node(2, 500, 0), node(3, 600, 0)}}
+	north := osmtest.Way{Nodes: []osmtest.Node{node(3, 600, 0), node(4, 700, 0)}}
+	below, above := osmtest.Handler(south), osmtest.Handler(south, north)
+	c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.FormValue("data"), "(51.51,") {
+			above.ServeHTTP(w, r)
+		} else {
+			below.ServeHTTP(w, r)
+		}
+	}))
+
+	w, err := c.Start(t.Context(), osmtest.At(520, 0), 25)
+	require.NoError(t, err)
+	require.Equal(t, []int{520, 600}, walk(t, w, 0))
+
+	bs, err := w.Branches(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, bs, "loading the next cell must not join the divided segment again")
+	require.Equal(t, []int{520, 600, 700}, walk(t, w, 1))
+}
+
+func Test_Start_access(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tags   map[string]string
+		walked bool
+	}{
+		"access=no":                   {map[string]string{"access": "no"}, false},
+		"access=private":              {map[string]string{"access": "private"}, false},
+		"access=private, foot=no":     {map[string]string{"access": "private", "foot": "no"}, false},
+		"access=no, foot=yes":         {map[string]string{"access": "no", "foot": "yes"}, true},
+		"access=private, foot=yes":    {map[string]string{"access": "private", "foot": "yes"}, true},
+		"access=no, foot=designated":  {map[string]string{"access": "no", "foot": "designated"}, true},
+		"access=no, foot=permissive":  {map[string]string{"access": "no", "foot": "permissive"}, true},
+		"foot=no":                     {map[string]string{"foot": "no"}, false},
+		"foot=private":                {map[string]string{"foot": "private"}, false},
+		"access=yes, foot not tagged": {map[string]string{"access": "yes"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			way := road
+			way.Tags = tc.tags
+
+			_, err := osmtest.Client(t, osmtest.Handler(way)).Start(t.Context(), osmtest.At(50, 0), 25)
+			if tc.walked {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, osm.ErrNoWay)
+			}
+		})
+	}
+}
+
+// cached is a client that has cached the road's cell age ago, against a server that then answers with status.
+func cached(t *testing.T, age time.Duration, status int) (*osm.Client, *atomic.Int64) {
+	t.Helper()
+
+	var calls atomic.Int64
+
+	h := osmtest.Handler(road)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) > 1 && status != http.StatusOK {
+			w.WriteHeader(status)
+
+			return
+		}
+
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	dir := t.TempDir()
+	c := osm.NewClient("test", dir)
+	c.BaseURL, c.Interval = srv.URL, 0
+
+	_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+	require.NoError(t, err)
+
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+
+	then := time.Now().Add(-age)
+	for _, f := range files {
+		require.NoError(t, os.Chtimes(f, then, then))
+	}
+
+	return c, &calls
+}
+
+func Test_Client_cacheAge(t *testing.T) {
+	const day = 24 * time.Hour
+
+	for name, tc := range map[string]struct {
+		age    time.Duration
+		status int
+		calls  int64
+	}{
+		"younger than 30 days is not asked again":      {29 * day, http.StatusOK, 1},
+		"older than 30 days is downloaded again":       {31 * day, http.StatusOK, 2},
+		"a stale copy is used when the download fails": {31 * day, http.StatusBadGateway, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, calls := cached(t, tc.age, tc.status)
+
+			_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+			require.NoError(t, err)
+			require.Equal(t, tc.calls, calls.Load())
+		})
+	}
 }
 
 func Test_Client(t *testing.T) {
@@ -176,19 +316,21 @@ func Test_Client(t *testing.T) {
 		require.Equal(t, int64(1), calls.Load())
 	})
 
-	t.Run("a refusal is not retried at once", func(t *testing.T) {
-		var calls atomic.Int64
+	t.Run("a refusal or a failure is not retried at once", func(t *testing.T) {
+		for _, status := range []int{http.StatusTooManyRequests, http.StatusBadGateway} {
+			var calls atomic.Int64
 
-		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			calls.Add(1)
-			w.WriteHeader(http.StatusTooManyRequests)
-		}))
+			c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(status)
+			}))
 
-		for range 3 {
-			_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
-			require.ErrorIs(t, err, osm.ErrUnavailable)
+			for range 3 {
+				_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+				require.ErrorIs(t, err, osm.ErrUnavailable)
+			}
+
+			require.Equal(t, int64(1), calls.Load(), status)
 		}
-
-		require.Equal(t, int64(1), calls.Load())
 	})
 }

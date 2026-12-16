@@ -3,6 +3,7 @@ package osmtest
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -31,9 +32,10 @@ type Node struct {
 	At mapillary.Point
 }
 
-// Way is a fake way with a highway tag, "footway" when empty.
+// Way is a fake way with a highway tag, "footway" when empty, and any other tags.
 type Way struct {
 	Highway string
+	Tags    map[string]string
 	Nodes   []Node
 }
 
@@ -54,9 +56,10 @@ func Handler(ways ...Way) http.Handler {
 			highway = "footway"
 		}
 
-		elements = append(elements, map[string]any{
-			"type": "way", "id": i + 1, "nodes": ids, "tags": map[string]string{"highway": highway},
-		})
+		tags := map[string]string{"highway": highway}
+		maps.Copy(tags, w.Tags)
+
+		elements = append(elements, map[string]any{"type": "way", "id": i + 1, "nodes": ids, "tags": tags})
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -455,6 +455,32 @@ func Test_Walk_generated(t *testing.T) {
 		require.Equal(t, walk.Photo, all[0].Kind)
 	})
 
+	t.Run("a start the browser gave up on leaves no walk", func(t *testing.T) {
+		// the way runs into the next cell, which is only fetched to tell which way is longer
+		long := osmtest.Way{Nodes: []osmtest.Node{{ID: 1, At: osmtest.At(300, 0)}, {ID: 2, At: osmtest.At(500, 0)}, {ID: 3, At: osmtest.At(600, 0)}}}
+		ways := osmtest.Handler(long)
+		ctx, cancel := context.WithCancel(t.Context())
+
+		var calls atomic.Int64
+
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) > 1 {
+				cancel()
+			}
+
+			ways.ServeHTTP(w, r)
+		}))
+
+		e.do(t, call{
+			method: http.MethodPost, target: "/api/walk",
+			body:   fmt.Sprintf(`{"lat":%f,"lon":%f}`, osmtest.At(310, 0).Lat, osmtest.Lon0),
+			mutate: func(r *http.Request) { *r = *r.WithContext(ctx) },
+		})
+
+		require.Equal(t, int64(2), calls.Load())
+		require.Equal(t, http.StatusNotFound, e.do(t, call{method: http.MethodGet, target: "/api/walk/path"}).Code, "no walk")
+	})
+
 	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 
 	for name, tc := range map[string]struct {

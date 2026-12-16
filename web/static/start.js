@@ -45,8 +45,14 @@ Object.values(modes).forEach((r) => r.addEventListener('change', () => {
     modes.generated.checked = true;
     document.dispatchEvent(new Event('pitpat:need-token'));
   }
+  cancelWalk();
   applyMode();
 }));
+
+// A Generated start still looking for its path is no longer wanted.
+function cancelWalk() {
+  document.dispatchEvent(new Event('pitpat:cancel-walk'));
+}
 
 function say(text) {
   notice.textContent = text;
@@ -189,6 +195,7 @@ function showPlaces(places) {
 
 document.getElementById('search-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  cancelWalk();
   placesList.replaceChildren();
   say('Searching…');
   try {

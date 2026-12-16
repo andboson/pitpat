@@ -215,7 +215,6 @@ func (w *Walker) push(to int64) {
 }
 
 // turnAround retraces the path back to the latest junction with a way not yet walked.
-// ponytail: a second dead end retraces through the first excursion too, as in a Photo walk; prune it if paths get long.
 func (w *Walker) turnAround(ctx context.Context) error {
 	for len(w.junctions) > 0 {
 		j := w.junctions[len(w.junctions)-1]
@@ -226,9 +225,7 @@ func (w *Walker) turnAround(ctx context.Context) error {
 		}
 
 		if len(ways) > 0 {
-			for t := len(w.path) - 2; t >= j; t-- {
-				w.pending = append(w.pending, w.path[t].id)
-			}
+			w.pending = wayBack(w.path[j:])
 
 			return w.Next(ctx, "")
 		}
@@ -237,6 +234,24 @@ func (w *Walker) turnAround(ctx context.Context) error {
 	}
 
 	return mapillary.ErrEndOfPath
+}
+
+// wayBack lists the nodes from the end of path to its first one, skipping every loop on it, so that excursions
+// already retraced are not walked again.
+func wayBack(path []Point) []int64 {
+	ids := make([]int64, 0, len(path))
+
+	for _, p := range path {
+		if i := slices.Index(ids, p.id); i >= 0 {
+			ids = ids[:i+1]
+		} else {
+			ids = append(ids, p.id)
+		}
+	}
+
+	slices.Reverse(ids)
+
+	return ids[1:]
 }
 
 // longer is the neighbour of start whose straightest way on goes furthest, looking up to exploreM.

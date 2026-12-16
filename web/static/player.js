@@ -33,6 +33,7 @@ let picked = null; // branch sequence chosen at the current junction
 let session = 0; // bumps on each start so a replaced walk's loops stop
 let generated = false; // a walk along mapped paths, shown on the full-screen map
 let starting = false;
+let pending = null; // aborts a Generated start still on its way
 
 // The overlay's numbers. Time is moving time: the sum of the treadmill's elapsed-time increases, so a reset of its
 // own counter loses nothing. Whether the counter pauses with a stopped belt is unverified: every capture in
@@ -205,14 +206,20 @@ async function place(pos) {
 async function start(body) {
   if (starting || !player.hidden) return;
   starting = true;
-  if (body.lat !== undefined) notice.textContent = 'Looking for a path…';
+  const abort = new AbortController();
+  if (body.lat !== undefined) {
+    pending = abort;
+    notice.textContent = 'Looking for a path…';
+  }
   try {
     const res = await fetch('/api/walk', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: abort.signal,
     });
     const answer = await res.json().catch(() => ({}));
+    if (abort.signal.aborted) return;
     if (!res.ok) {
       notice.textContent = startErrors[answer.error] ?? "Couldn't start the walk, try again.";
       return;
@@ -221,7 +228,7 @@ async function start(body) {
     generated = body.lat !== undefined;
     begin(answer);
   } catch {
-    notice.textContent = 'Could not reach pitpat, is it still running?';
+    if (!abort.signal.aborted) notice.textContent = 'Could not reach pitpat, is it still running?';
   } finally {
     starting = false;
   }
@@ -231,6 +238,7 @@ document.getElementById('start-walk').addEventListener('click', () => {
   start({ imageId: document.getElementById('start-choice').dataset.imageId });
 });
 document.addEventListener('pitpat:walk', (e) => start(e.detail));
+document.addEventListener('pitpat:cancel-walk', () => pending?.abort());
 
 function begin(view) {
   session++;

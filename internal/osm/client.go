@@ -40,7 +40,7 @@ const (
 var ErrUnavailable = errors.New("map data unavailable")
 
 // Client downloads map path data; HTTP, BaseURL and Interval are injectable for tests. Use one Client for all walks
-// so the usage limits hold across them.
+// so the usage limits hold across them. Make it with NewClient: the zero value is not usable.
 type Client struct {
 	HTTP      *http.Client
 	BaseURL   string
@@ -277,7 +277,7 @@ func walkable(tags map[string]string) bool {
 	allowed := slices.Contains([]string{"yes", "designated", "permissive"}, tags["foot"])
 
 	switch {
-	case slices.Contains(closed, tags["highway"]), tags["motorroad"] == "yes", tags["foot"] == "no":
+	case slices.Contains(closed, tags["highway"]), tags["motorroad"] == "yes", tags["foot"] == "no", tags["foot"] == "private":
 		return false
 	case tags["access"] == "no" || tags["access"] == "private":
 		return allowed
