@@ -51,6 +51,56 @@ assert.equal(grown({ areas: [area('grass', all)] }).length, 0, 'no path, no unde
 assert.ok(count(grown({ areas: [area('grass', all, { growth: 'scrub' })], lines: [path] }), 'bush')
   > 2 * count(grown({ lines: [path] }), 'bush'));
 assert.equal(grown({ areas: [area('grass', all), area('grass', all, { growth: 'pitch' })], lines: [path] }).length, 0);
+assert.ok(count(grown({ areas: [area('forest', all)], lines: [path] }), 'bush')
+  > 2 * count(grown({ lines: [path] }), 'bush'), 'thicker in woods');
+// a pitch mapped in a park has no trees either
+const lawnPark = area('grass', all, { growth: 'park' });
+assert.equal(grown({ areas: [lawnPark, area('grass', all, { growth: 'pitch' })] }).length, 0);
+
+// Water, lawns and scrub count by what is drawn on top; a pitch counts wherever it lies.
+const lawn = area('grass', all);
+assert.equal(trees(grown({ areas: [area('forest', all), lawn] })).length, 0, 'a clearing');
+assert.equal(count(grown({ areas: [area('grass', all, { growth: 'scrub' }), lawn], lines: [path] }), 'bush'),
+  count(grown({ lines: [path] }), 'bush'), 'a lawn in scrub');
+assert.equal(grown({ areas: [area('grass', all, { growth: 'pitch' }), lawn], lines: [path] }).length, 0);
+
+// Plants of a kind are not copies of each other, and tiles don't repeat one another.
+for (const field of ['size', 'turn', 'tint']) {
+  for (const plants of [trees(wood), wood.filter((p) => !isTree(p))]) {
+    assert.ok(new Set(plants.map((p) => p[field])).size > 20, `${field} varies`);
+  }
+}
+const open = { areas: [area('forest', ring(-500, -500, 500, 500))], lines: [way(at(-500, 30), at(500, 30)), way(at(-500, H + 30), at(500, H + 30))] };
+const offsets = (di, dj) => plantTile(i + di, j + dj, step, data(open))
+  .map((p) => `${p.type === 'grass' || p.type === 'bush'} ${p.turn}`);
+for (const next of [offsets(1, 0), offsets(0, 1)]) {
+  for (const under of ['true', 'false']) {
+    const here = new Set(offsets(0, 0).filter((o) => o.startsWith(under)));
+    assert.ok(next.filter((o) => here.has(o)).length < here.size / 2, 'another tile, other plants');
+  }
+}
+
+// What lies just across an edge of the tile still counts: a way there is lined with plants on this side.
+for (const line of [way(at(-20, -5), at(90, -5)), way(at(-20, H + 5), at(90, H + 5)),
+  way(at(-5, -20), at(-5, 90)), way(at(W + 5, -20), at(W + 5, 90))]) {
+  assert.ok(grown({ lines: [line] }).length > 10, JSON.stringify(line.points.map(xy)));
+}
+
+// A way ends where it ends, and a vertex mapped twice changes nothing.
+const stub = grown({ areas: [area('forest', all)], lines: [way(at(25, 30), at(40, 30))] });
+assert.ok(stub.length > 0 && stub.filter((p) => !isTree(p)).every((p) => xy(p)[0] > 15.9 && xy(p)[0] < 49.1));
+assert.deepEqual(grown({ areas: [area('forest', all)], lines: [way(at(-20, 30), at(-20, 30), at(90, 30))] }),
+  grown({ areas: [area('forest', all)], lines: [way(at(-20, 30), at(90, 30))] }));
+
+// Each plant keeps its own distance from the way, and tall grass stays closer to it than bushes.
+const thick = grown({ areas: [area('forest', all)], lines: [path] });
+const nearest = (plants) => Math.min(...plants.map(fromPath));
+const farthest = (plants) => Math.max(...plants.map(fromPath));
+const only = (plants, type) => plants.filter((p) => p.type === type);
+assert.ok(nearest(trees(thick)) >= 2.3, 'trees clear of the way');
+assert.ok(nearest(only(thick, 'bush')) >= 2.4, 'bushes clear of the way');
+assert.ok(farthest(only(thick, 'grass')) <= 6, 'grass by the way');
+assert.ok(farthest(only(thick, 'bush')) > 6, 'bushes further out');
 
 // Nothing on a way, in a building, on water or on paved ground.
 assert.ok(wood.every((p) => fromPath(p) >= 2), 'clear of the way');
@@ -58,6 +108,11 @@ const block = ring(10, 10, 50, 50);
 const built = grown({ areas: [area('forest', all)], lines: [path], buildings: [house(block)] });
 assert.ok(built.every((p) => !(xy(p)[0] > 10 && xy(p)[0] < 50 && xy(p)[1] > 10 && xy(p)[1] < 50)), 'clear of the house');
 assert.ok(built.length > 0);
+// nor right against its walls, each plant at its own distance
+const walls = block.slice(1).map((b, k) => [...xy(block[k]), ...xy(b)]);
+for (const [plants, clear] of [[trees(built), 1], [only(built, 'bush'), 0.8], [only(built, 'grass'), 0.4]]) {
+  assert.ok(plants.length > 0 && plants.every((p) => distance(xy(p), walls) >= clear - 1e-6), `${clear} m from walls`);
+}
 for (const kind of ['water', 'paved']) {
   const areas = [area('forest', all), area(kind, all)];
   assert.equal(grown({ areas, lines: [path], trees: [tree([at(20, 50)])] }).length, 0, kind);
@@ -71,6 +126,26 @@ assert.deepEqual(street.map((p) => xy(p).map(Math.round)).sort((a, b) => a[0] - 
 assert.ok(['fir', 'pine'].includes(street.find((p) => Math.round(xy(p)[1]) === 50).type));
 assert.equal(trees(grown({ trees: mapped, buildings: [house(all)] })).length, 0);
 assert.equal(trees(grown({ trees: [tree([at(W + 5, H / 2)])] })).length, 0, "another tile's");
+
+// An untagged mapped tree matches the leaf type of its area.
+const stand = [tree([at(5, 10), at(45, 10)]), tree([at(20, 50)])];
+for (const [leaf, kinds] of [['needleleaved', ['fir', 'pine']], ['broadleaved', ['oak', 'poplar']]]) {
+  const got = trees(grown({ areas: [area('grass', all, { leaf })], trees: stand }));
+  assert.equal(got.length, 7);
+  assert.ok(got.every((p) => kinds.includes(p.type)), leaf);
+}
+
+// Its own leaf type comes first, else that of the last area there that has one.
+const leafy = (...leaves) => leaves.map((leaf) => area('grass', all, { leaf }));
+const fir = (d) => trees(grown(d)).map((p) => ['fir', 'pine'].includes(p.type));
+assert.deepEqual(fir({ areas: leafy('broadleaved'), trees: [tree([at(5, 10), at(45, 10)], 'needleleaved')] }),
+  Array(6).fill(true));
+for (const areas of [leafy('broadleaved', 'needleleaved'), leafy('needleleaved', '')]) {
+  assert.deepEqual(fir({ areas, trees: stand }), Array(7).fill(true));
+}
+// and a mapped tree looks the same every time; a row shorter than the spacing has one at each end
+assert.deepEqual(grown({ trees: stand }), grown({ trees: stand }));
+assert.equal(trees(grown({ trees: [tree([at(20, 20), at(23, 20)])] })).length, 2);
 
 // A row is spaced by its length, not by how many vertices draw it, and a tree mapped on it is drawn once.
 const spots = (plants) => trees(plants).map((p) => xy(p).map(Math.round)).sort((a, b) => a[0] - b[0]);
