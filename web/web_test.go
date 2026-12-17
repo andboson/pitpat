@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -100,27 +101,66 @@ func runNodeCases(t *testing.T, module, casesFile string) {
 
 // Every History row, one saved before walks had a kind included, has a Continue button that opens the walk.
 func Test_history_continue(t *testing.T) {
+	runScriptCases(t, inlineScript(t, "history.html"), "testdata/history_test.js", "")
+}
+
+// A walk to continue starts once the app is shown, as the kind it names, and leaves the address.
+func Test_player_continue(t *testing.T) {
+	src, err := fs.ReadFile(web.Static, "player.js")
+	require.NoError(t, err)
+
+	// The map library can't load here; the cases stand in for it.
+	script := regexp.MustCompile(`(?m)^import .*$`).ReplaceAllString(string(src), "")
+
+	for _, kind := range []string{"photo", "generated"} {
+		t.Run(kind, func(t *testing.T) {
+			runScriptCases(t, script, "testdata/player_test.js", kind)
+		})
+	}
+}
+
+// Without a token the setup page comes first, except to continue a Generated walk.
+func Test_index_setupBeforeContinue(t *testing.T) {
+	for _, kind := range []string{"photo", "generated"} {
+		t.Run(kind, func(t *testing.T) {
+			runScriptCases(t, inlineScript(t, "index.html"), "testdata/index_test.js", kind)
+		})
+	}
+}
+
+// inlineScript is the body of the page's one inline <script>.
+func inlineScript(t *testing.T, page string) string {
+	t.Helper()
+
+	html, err := fs.ReadFile(web.Static, page)
+	require.NoError(t, err)
+
+	_, rest, ok := strings.Cut(string(html), "<script>")
+	require.True(t, ok)
+	script, _, ok := strings.Cut(rest, "</script>")
+	require.True(t, ok)
+
+	return script
+}
+
+// runScriptCases runs a page's script between the two halves of the cases file, which stand in for the page and
+// then check it; the cases read kind as KIND.
+func runScriptCases(t *testing.T, script, casesFile, kind string) {
+	t.Helper()
+
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
 
-	page, err := fs.ReadFile(web.Static, "history.html")
+	cases, err := os.ReadFile(casesFile) //nolint:gosec // G304: a testdata path the test names.
 	require.NoError(t, err)
 
-	_, rest, ok := strings.Cut(string(page), "<script>")
-	require.True(t, ok)
-	script, _, ok := strings.Cut(rest, "</script>")
-	require.True(t, ok)
-
-	cases, err := os.ReadFile("testdata/history_test.js")
-	require.NoError(t, err)
-
-	stubs, run, ok := strings.Cut(string(cases), "// PAGE\n")
+	stubs, checks, ok := strings.Cut(string(cases), "// PAGE\n")
 	require.True(t, ok)
 
 	cmd := exec.CommandContext(t.Context(), node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(stubs + script + run)
+	cmd.Stdin = strings.NewReader("const KIND = '" + kind + "';\n" + stubs + script + checks)
 
 	out, err := cmd.CombinedOutput()
 

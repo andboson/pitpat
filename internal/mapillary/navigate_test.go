@@ -124,7 +124,7 @@ func (k walk) to(steps int, branch string) {
 	}
 }
 
-func Test_Path_Head(t *testing.T) {
+func Test_Path_Head_firstStep(t *testing.T) {
 	// A2 is mid-road: A3 is north of it, A1 south. The camera faces south, and with no heading at all the tie goes to A1.
 	for name, tc := range map[string]struct {
 		heading float64

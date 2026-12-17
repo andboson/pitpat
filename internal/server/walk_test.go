@@ -975,3 +975,54 @@ func Test_Walk_continue(t *testing.T) {
 		})
 	}
 }
+
+func Test_Walk_continueFails(t *testing.T) {
+	begin := call{method: http.MethodPost, target: "/api/walk", body: `{"continue":"old"}`}
+	path := call{method: http.MethodGet, target: "/api/walk/path"}
+	at := mapillary.Point{Lat: 51.5}
+	noWalk := func(t *testing.T, e walkEnv, code int, errKey string) {
+		t.Helper()
+
+		rec := e.do(t, begin)
+		require.Equal(t, code, rec.Code, rec.Body.String())
+		require.JSONEq(t, `{"error":"`+errKey+`"}`, rec.Body.String())
+		require.Equal(t, http.StatusNotFound, e.do(t, path).Code, "no walk")
+	}
+
+	for name, tc := range map[string]struct {
+		mapillary int
+		code      int
+		errKey    string
+	}{
+		"a rejected token":      {http.StatusUnauthorized, http.StatusUnauthorized, "invalid_token"},
+		"unreachable Mapillary": {http.StatusBadGateway, http.StatusBadGateway, "unreachable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.mapillary)
+			}))
+			t.Cleanup(srv.Close)
+
+			dir := t.TempDir()
+			h, closeWalks := Handler(NewEvents(), config.NewStore("", config.Config{MapillaryToken: "tok"}),
+				&mapillary.Client{HTTP: srv.Client(), BaseURL: srv.URL}, nil, nil, walk.NewHistory(dir), nil, nil)
+			t.Cleanup(closeWalks)
+
+			e := walkEnv{h: h, dir: dir}
+			e.keep(t, walk.Photo, at)
+			noWalk(t, e, tc.code, tc.errKey)
+		})
+	}
+
+	for name, damage := range map[string]func(file string) error{
+		"a broken GPX file":  func(file string) error { return os.WriteFile(file, []byte("<gpx"), 0o600) },
+		"a missing GPX file": os.Remove,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newWalkEnv(t, false)
+			id, _ := e.keep(t, walk.Photo, at)
+			require.NoError(t, damage(filepath.Join(e.dir, id+".gpx")))
+			noWalk(t, e, http.StatusInternalServerError, "internal")
+		})
+	}
+}

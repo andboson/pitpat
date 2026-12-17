@@ -110,21 +110,9 @@ func (h *History) Add(s Summary, pts []gpx.Point) error {
 
 // GPX returns the file of the saved walk id; an id the index doesn't hold (a path included) is ErrNoWalk.
 func (h *History) GPX(id string) ([]byte, error) {
-	all, err := h.List()
-	if err != nil {
-		return nil, err
-	}
+	_, data, err := h.find(id)
 
-	if !slices.ContainsFunc(all, func(s Summary) bool { return s.ID == id }) {
-		return nil, ErrNoWalk
-	}
-
-	data, err := os.ReadFile(filepath.Join(h.dir, id+".gpx")) //nolint:gosec // G304: id is one the index holds, which Add built from a time.
-	if err != nil {
-		return nil, fmt.Errorf("read walk: %w", err)
-	}
-
-	return data, nil
+	return data, err
 }
 
 // End is where a saved walk stopped.
@@ -136,7 +124,7 @@ type End struct {
 
 // End reads where the saved walk id stopped; an unknown id is ErrNoWalk.
 func (h *History) End(id string) (End, error) {
-	data, err := h.GPX(id)
+	saved, data, err := h.find(id)
 	if err != nil {
 		return End{}, err
 	}
@@ -150,26 +138,40 @@ func (h *History) End(id string) (End, error) {
 		return End{}, fmt.Errorf("walk %s: %w", id, errEmptyTrack)
 	}
 
-	all, err := h.List()
-	if err != nil {
-		return End{}, err
-	}
-
 	end := End{Kind: Photo, At: mapillary.Point{Lat: pts[len(pts)-1].Lat, Lon: pts[len(pts)-1].Lon}}
-	if slices.ContainsFunc(all, func(s Summary) bool { return s.ID == id && s.Kind == Generated }) {
+	if saved.Kind == Generated {
 		end.Kind = Generated
 	}
 
 	for _, p := range slices.Backward(pts) {
 		if from := (mapillary.Point{Lat: p.Lat, Lon: p.Lon}); from != end.At {
-			heading := mapillary.Bearing(from, end.At)
-			end.Heading = &heading
+			end.Heading = new(mapillary.Bearing(from, end.At))
 
 			break
 		}
 	}
 
 	return end, nil
+}
+
+// find reads the index once for the entry of the saved walk id, and its GPX file.
+func (h *History) find(id string) (Summary, []byte, error) {
+	all, err := h.List()
+	if err != nil {
+		return Summary{}, nil, err
+	}
+
+	i := slices.IndexFunc(all, func(s Summary) bool { return s.ID == id })
+	if i < 0 {
+		return Summary{}, nil, ErrNoWalk
+	}
+
+	data, err := os.ReadFile(filepath.Join(h.dir, id+".gpx")) //nolint:gosec // G304: id is one the index holds, which Add built from a time.
+	if err != nil {
+		return Summary{}, nil, fmt.Errorf("read walk: %w", err)
+	}
+
+	return all[i], data, nil
 }
 
 func (h *History) load() ([]Summary, error) {

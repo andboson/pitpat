@@ -102,10 +102,9 @@ func Test_History_write_failedRenameLeavesNoTempFile(t *testing.T) {
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
-func Test_History_End(t *testing.T) {
+func Test_History_End_savedWalk(t *testing.T) {
 	at := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	pt := func(lat, lon float64) gpx.Point { return gpx.Point{Lat: lat, Lon: lon, Time: at} }
-	east := 90.0
 
 	for name, tc := range map[string]struct {
 		kind    Kind
@@ -114,7 +113,7 @@ func Test_History_End(t *testing.T) {
 		heading *float64
 	}{
 		"the last two distinct points give the direction": {
-			Generated, []gpx.Point{pt(50, 0), pt(51, 0), pt(51, 0.001), pt(51, 0.001)}, Generated, &east,
+			Generated, []gpx.Point{pt(50, 0), pt(51, 0), pt(51, 0.001), pt(51, 0.001)}, Generated, new(90.0),
 		},
 		"an entry with no kind is a Photo walk": {"", []gpx.Point{pt(51, 0.001)}, Photo, nil},
 		"one spot has no direction":             {Photo, []gpx.Point{pt(51, 0.001), pt(51, 0.001)}, Photo, nil},
@@ -122,6 +121,8 @@ func Test_History_End(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := NewHistory(t.TempDir())
 			require.NoError(t, h.Add(Summary{ID: "w", Kind: tc.kind, Start: at}, tc.points))
+			// Another walk's kind must not leak into this one.
+			require.NoError(t, h.Add(Summary{ID: "other", Kind: Generated, Start: at}, tc.points))
 
 			end, err := h.End("w")
 			require.NoError(t, err)
@@ -146,6 +147,6 @@ func Test_History_End(t *testing.T) {
 
 		require.NoError(t, h.Add(Summary{ID: "w", Start: at}, nil))
 		_, err = h.End("w")
-		require.Error(t, err)
+		require.ErrorIs(t, err, errEmptyTrack)
 	})
 }

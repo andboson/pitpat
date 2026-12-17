@@ -117,7 +117,7 @@ func Test_Start(t *testing.T) {
 	})
 }
 
-func Test_StartToward(t *testing.T) {
+func Test_StartToward_heading(t *testing.T) {
 	// From 50 m up the road, north is the longer way (110 m) and south the shorter (50 m).
 	for name, tc := range map[string]struct {
 		heading float64
