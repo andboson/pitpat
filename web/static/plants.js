@@ -60,6 +60,27 @@ function distance([x, y], segments) {
   return Math.sqrt(near);
 }
 
+// Where the trees of a mapped row stand: evenly along its whole length, about ROW_M apart. Measured from the row
+// alone, so every tile it crosses finds the same ones.
+function rowStems(points) {
+  const east = M_PER_DEG * Math.cos((points[0].lat * Math.PI) / 180);
+  const legs = points.slice(1).map((b, k) => {
+    const a = points[k];
+    return { a, b, long: Math.hypot((b.lon - a.lon) * east, (b.lat - a.lat) * M_PER_DEG) };
+  });
+  const total = legs.reduce((sum, leg) => sum + leg.long, 0);
+  const n = Math.max(1, Math.round(total / ROW_M));
+  let k = 0;
+  let before = 0; // the length of the legs passed
+  return Array.from({ length: n + 1 }, (_, t) => {
+    const d = (total * t) / n;
+    while (k < legs.length - 1 && d > before + legs[k].long) before += legs[k++].long;
+    const { a, b, long } = legs[k];
+    const part = long ? (d - before) / long : 0;
+    return { lat: a.lat + (b.lat - a.lat) * part, lon: a.lon + (b.lon - a.lon) * part };
+  });
+}
+
 // The plants of tile i, j of the grid whose tiles are step.lon by step.lat degrees. The data's features are boxed; its
 // areas are in the order to draw them. Each plant is {type, lat, lon, size, turn, tint}, type being a tree species,
 // "bush" or "grass".
@@ -141,20 +162,15 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
   }
 
   // Mapped trees and rows, streets included. A tree belongs to the one tile it stands on.
-  for (const { points, leaf } of trees.filter(onTile)) {
-    const stems = points.length === 1 ? [points[0]] : [];
-    for (let k = 1; k < points.length; k++) {
-      const a = points[k - 1];
-      const b = points[k];
-      const long = Math.hypot((b.lon - a.lon) * east, (b.lat - a.lat) * M_PER_DEG);
-      const n = Math.max(1, Math.round(long / ROW_M));
-      for (let t = k === 1 ? 0 : 1; t <= n; t++) {
-        stems.push({ lat: a.lat + ((b.lat - a.lat) * t) / n, lon: a.lon + ((b.lon - a.lon) * t) / n });
-      }
-    }
-    for (const stem of stems) {
+  const mappedTrees = trees.filter(onTile);
+  const singles = mappedTrees.filter((t) => t.points.length === 1).map((t) => local(t.points[0]));
+  const apart = (p) => singles.every(([x, y]) => Math.hypot(p[0] - x, p[1] - y) >= ROW_M / 2);
+  for (const { points, leaf } of mappedTrees) {
+    const single = points.length === 1;
+    for (const stem of single ? points : rowStems(points)) {
       if (Math.floor(stem.lon / step.lon) !== i || Math.floor(stem.lat / step.lat) !== j) continue;
       const p = local(stem);
+      if (!single && !apart(p)) continue; // the mapped tree there is drawn instead
       const g = at(p);
       if (g.bare || distance(p, ways) < FROM_WAY_M.tree || built(p, 'tree')) continue;
       growTree(p, leaf || g.leaf, random(Math.round(stem.lat * 1e6), Math.round(stem.lon * 1e6), 3));

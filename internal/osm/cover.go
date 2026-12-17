@@ -61,7 +61,7 @@ var coverKinds = map[string]Kind{
 type Area struct {
 	Kind   Kind                `json:"kind"`
 	Growth Growth              `json:"growth,omitempty"`
-	Leaf   string              `json:"leaf,omitempty"` // as leafType says
+	Leaf   string              `json:"leaf,omitempty"` // "broadleaved" or "needleleaved" where the map says, else ""
 	Rings  [][]mapillary.Point `json:"rings"`
 }
 

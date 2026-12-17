@@ -10,7 +10,7 @@ import (
 // Tree is a mapped tree, one point, or a row of them, the line they stand along.
 type Tree struct {
 	Points []mapillary.Point `json:"points"`
-	Leaf   string            `json:"leaf,omitempty"` // as leafType says
+	Leaf   string            `json:"leaf,omitempty"` // "broadleaved" or "needleleaved" where the map says, else ""
 }
 
 type tree struct {

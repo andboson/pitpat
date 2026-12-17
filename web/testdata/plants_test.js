@@ -1,4 +1,4 @@
-// Appended to static/plants.js and run by node: see Test_plantTile.
+// Appended to static/plants.js and run by node: see Test_plantTile_growsByTheMap.
 import assert from 'node:assert/strict';
 
 const step = { lon: 0.00096, lat: 0.0006 }; // the world's tiles
@@ -71,6 +71,17 @@ assert.deepEqual(street.map((p) => xy(p).map(Math.round)).sort((a, b) => a[0] - 
 assert.ok(['fir', 'pine'].includes(street.find((p) => Math.round(xy(p)[1]) === 50).type));
 assert.equal(trees(grown({ trees: mapped, buildings: [house(all)] })).length, 0);
 assert.equal(trees(grown({ trees: [tree([at(W + 5, H / 2)])] })).length, 0, "another tile's");
+
+// A row is spaced by its length, not by how many vertices draw it, and a tree mapped on it is drawn once.
+const spots = (plants) => trees(plants).map((p) => xy(p).map(Math.round)).sort((a, b) => a[0] - b[0]);
+const dense = tree(Array.from({ length: 21 }, (_, k) => at(5 + 2 * k, 10)));
+const spaced = [5, 13, 21, 29, 37, 45].map((x) => [x, 10]);
+assert.deepEqual(spots(grown({ trees: [dense] })), spaced);
+assert.deepEqual(spots(grown({ trees: [dense, tree([at(23, 10)])] })), spaced.map((s) => (s[0] === 21 ? [23, 10] : s)));
+// and across the edge of a tile, each of its trees is on one side only
+const column = tree([at(20, H - 20), at(20, H + 20)]);
+const both = [j, j + 1].flatMap((v) => plantTile(i, v, step, data({ trees: [column] })));
+assert.deepEqual(both.map((p) => Math.round(xy(p)[1] - H)).sort((a, b) => a - b), [-20, -12, -4, 4, 12, 20]);
 
 // The same plants on every visit: nothing but the tile and the data there decides them.
 const here = { areas: [area('forest', all)], lines: [path, way(at(30, -20), at(30, 90))] };

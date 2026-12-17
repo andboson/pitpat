@@ -26,6 +26,7 @@ func Test_Client_Trees(t *testing.T) {
 			treeNode(3, origin, map[string]string{"highway": "crossing"}),
 			closedWay(1, row, map[string]string{"natural": "tree_row", "leaf_type": "mixed"}),
 			closedWay(2, row, map[string]string{"barrier": "hedge"}),
+			closedWay(3, []mapillary.Point{osmtest.At(5, 0)}, map[string]string{"natural": "tree_row"}), // not a line
 		}}
 		c := osmtest.Client(t, h)
 
