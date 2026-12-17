@@ -1,5 +1,5 @@
-// Runs player.js, opened to continue a walk, over a stand-in for the page. APP_SHOWN says whether the app is already
-// shown when the script runs.
+// Runs player.js, opened to continue a walk of KIND (plainly when it is empty), over a stand-in for the page.
+// APP_SHOWN says whether the app is already shown when the script runs.
 import assert from 'node:assert/strict';
 
 const elements = {};
@@ -21,7 +21,7 @@ globalThis.document = {
 };
 if (APP_SHOWN) elements.app = { hidden: false };
 globalThis.EventSource = class { addEventListener() {} };
-globalThis.location = { search: `?continue=old&kind=${KIND}`, pathname: '/' };
+globalThis.location = { search: KIND && `?continue=old&kind=${KIND}`, pathname: '/' };
 const replaced = [];
 globalThis.history = { replaceState: (_state, _title, url) => replaced.push(url) };
 globalThis.maplibregl = {
@@ -43,6 +43,10 @@ globalThis.fetch = (url, opts) => {
 const settle = () => new Promise((r) => setImmediate(r));
 
 // PAGE
+if (!KIND) {
+  assert.deepEqual([starts, replaced, listeners['pitpat:app-shown']], [[], [], undefined]);
+  process.exit(0);
+}
 assert.deepEqual(replaced, ['/'], 'a reload would start it again');
 if (APP_SHOWN) {
   assert.equal(listeners['pitpat:app-shown'], undefined);
@@ -73,3 +77,15 @@ assert.equal(elements.player.hidden, true);
 listeners['pitpat:walk']({ detail: { continue: 'old', kind: KIND } });
 listeners['pitpat:cancel-walk']();
 assert.equal(signals.at(-1).aborted, generatedKind);
+
+// A new walk still takes its view from where it starts: a point on the map is Generated, an image is Photo.
+answer(false, {}); // end the start still pending
+await settle();
+for (const [detail, onMap] of [[{ lat: 1, lon: 2 }, true], [{ imageId: 'a' }, false]]) {
+  elements.player.hidden = true;
+  listeners['pitpat:walk']({ detail });
+  assert.equal(elements.notice.textContent, onMap ? 'Looking for a path…' : 'Loading the walk…');
+  answer(true, { images: [{ id: 'a', cumM: 0, lat: 1, lon: 2 }], junction: null, end: false, baseM: 0 });
+  await settle();
+  assert.equal(elements.player.classList.toggled.generated, onMap);
+}

@@ -142,6 +142,30 @@ func Test_Path_Head_firstStep(t *testing.T) {
 	}
 }
 
+func Test_Path_Head_onlyFirstStep(t *testing.T) {
+	w := newNetworkClient(t).NewWalker(testToken)
+	p, err := w.Start(t.Context(), "A3")
+	require.NoError(t, err)
+
+	// 60 is nearer A4, to the north, than A2. At A4 it would take A5, north-east; the way walked goes on to B1.
+	p.Head(60)
+	walk{t, w, p}.to(2, "")
+
+	require.Equal(t, []string{"A3", "A4", "B1"}, ids(p))
+}
+
+func Test_Path_Head_noCompass(t *testing.T) {
+	w := newNetworkClient(t).NewWalker(testToken)
+	p, err := w.Start(t.Context(), "A2")
+	require.NoError(t, err)
+
+	p.Images[0].CompassAngle = nil
+	p.Head(0) // with no direction at all the tie goes to A1
+	walk{t, w, p}.to(1, "")
+
+	require.Equal(t, []string{"A2", "A3"}, ids(p))
+}
+
 func Test_Walker(t *testing.T) {
 	ctx := t.Context()
 

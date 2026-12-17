@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/andboson/pitpat/internal/config"
@@ -1013,6 +1014,31 @@ func Test_Walk_continueFails(t *testing.T) {
 			noWalk(t, e, tc.code, tc.errKey)
 		})
 	}
+
+	t.Run("a Photo walk looks within 50 m first, then 300 m", func(t *testing.T) {
+		var radii []float64
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var west, south, east, north float64
+
+			_, err := fmt.Sscanf(r.URL.Query().Get("bbox"), "%f,%f,%f,%f", &west, &south, &east, &north)
+			assert.NoError(t, err)
+
+			radii = append(radii, (north-south)/2*mapillarytest.MetersPerDeg)
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		dir := t.TempDir()
+		h, closeWalks := Handler(NewEvents(), config.NewStore("", config.Config{MapillaryToken: "tok"}),
+			&mapillary.Client{HTTP: srv.Client(), BaseURL: srv.URL}, nil, nil, walk.NewHistory(dir), nil, nil)
+		t.Cleanup(closeWalks)
+
+		e := walkEnv{h: h, dir: dir}
+		e.keep(t, walk.Photo, at)
+		noWalk(t, e, http.StatusNotFound, "no_imagery")
+		require.InDeltaSlice(t, []float64{defaultRadiusM, maxRadiusM}, radii, 1)
+	})
 
 	for name, damage := range map[string]func(file string) error{
 		"a broken GPX file":  func(file string) error { return os.WriteFile(file, []byte("<gpx"), 0o600) },

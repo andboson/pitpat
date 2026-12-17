@@ -133,6 +133,13 @@ func Test_StartToward_heading(t *testing.T) {
 		})
 	}
 
+	t.Run("a heading just west of north is nearer north than south", func(t *testing.T) {
+		// From 110 m up, north is the shorter way, and 350 is only 10 degrees off it across 0.
+		w, err := osmtest.Client(t, osmtest.Handler(road)).StartToward(t.Context(), osmtest.At(110, 0), 25, 350)
+		require.NoError(t, err)
+		require.Equal(t, []int{110, 120}, walk(t, w, 0))
+	})
+
 	_, err := osmtest.Client(t, osmtest.Handler(road)).StartToward(t.Context(), osmtest.At(50, 100), 25, 0)
 	require.ErrorIs(t, err, osm.ErrNoWay)
 }

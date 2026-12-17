@@ -1,4 +1,5 @@
-// Runs index.html's inline script, opened to continue a walk while no token is set.
+// Runs index.html's inline script, while no token is set, opened to continue a walk of KIND, or
+// plainly when it is empty.
 import assert from 'node:assert/strict';
 
 const elements = {};
@@ -10,7 +11,7 @@ globalThis.document = {
   dispatchEvent: (e) => dispatched.push(e.type),
 };
 globalThis.EventSource = class { addEventListener() {} };
-globalThis.location = { search: `?continue=old&kind=${KIND}` };
+globalThis.location = { search: KIND && `?continue=old&kind=${KIND}` };
 globalThis.fetch = async () => ({ ok: true, json: async () => ({ mapillaryTokenSet: false }) });
 
 // PAGE

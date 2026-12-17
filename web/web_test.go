@@ -81,19 +81,26 @@ func Test_paintWater_keepsIslandsAndWaysDry(t *testing.T) {
 func runNodeCases(t *testing.T, module, casesFile string) {
 	t.Helper()
 
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-
 	src, err := fs.ReadFile(web.Static, module)
 	require.NoError(t, err)
 
 	cases, err := os.ReadFile(casesFile)
 	require.NoError(t, err)
 
+	runNode(t, string(src)+string(cases))
+}
+
+// runNode runs an ES module with Node, when it is installed.
+func runNode(t *testing.T, script string) {
+	t.Helper()
+
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+
 	cmd := exec.CommandContext(t.Context(), node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(string(src) + string(cases))
+	cmd.Stdin = strings.NewReader(script)
 
 	out, err := cmd.CombinedOutput()
 
@@ -106,7 +113,7 @@ func Test_history_continue(t *testing.T) {
 }
 
 // A walk to continue starts once the app is shown, or at once when it already is, opens in the view of the kind it
-// names and leaves the address.
+// names and leaves the address. Without one (kind ""), nothing starts.
 func Test_player_continue(t *testing.T) {
 	src, err := fs.ReadFile(web.Static, "player.js")
 	require.NoError(t, err)
@@ -114,7 +121,7 @@ func Test_player_continue(t *testing.T) {
 	// The map library can't load here; the cases stand in for it.
 	script := regexp.MustCompile(`(?m)^import .*$`).ReplaceAllString(string(src), "")
 
-	for _, kind := range []string{"photo", "generated"} {
+	for _, kind := range []string{"", "photo", "generated"} {
 		for _, shown := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s_shown_%t", kind, shown), func(t *testing.T) {
 				consts := fmt.Sprintf("const KIND = '%s';\nconst APP_SHOWN = %t;\n", kind, shown)
@@ -126,8 +133,8 @@ func Test_player_continue(t *testing.T) {
 
 // Without a token the setup page comes first, except to continue a Generated walk.
 func Test_index_setupBeforeContinue(t *testing.T) {
-	for _, kind := range []string{"photo", "generated"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, kind := range []string{"", "photo", "generated"} {
+		t.Run("kind_"+kind, func(t *testing.T) {
 			runScriptCases(t, inlineScript(t, "index.html"), "testdata/index_test.js", "const KIND = '"+kind+"';\n")
 		})
 	}
@@ -153,21 +160,12 @@ func inlineScript(t *testing.T, page string) string {
 func runScriptCases(t *testing.T, script, casesFile, consts string) {
 	t.Helper()
 
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-
 	cases, err := os.ReadFile(casesFile) //nolint:gosec // G304: a testdata path the test names.
 	require.NoError(t, err)
 
-	stubs, checks, ok := strings.Cut(string(cases), "// PAGE\n")
+	// A Windows checkout may end lines with CRLF.
+	stubs, checks, ok := strings.Cut(strings.ReplaceAll(string(cases), "\r\n", "\n"), "// PAGE\n")
 	require.True(t, ok)
 
-	cmd := exec.CommandContext(t.Context(), node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(consts + stubs + script + checks)
-
-	out, err := cmd.CombinedOutput()
-
-	require.NoError(t, err, string(out))
+	runNode(t, consts+stubs+script+checks)
 }
