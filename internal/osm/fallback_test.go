@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/osm"
 	"github.com/andboson/pitpat/internal/osm/osmtest"
 )
@@ -23,14 +24,27 @@ import (
 const (
 	mainHost   = "overpass-api.de"
 	backupHost = "overpass.private.coffee"
+	europeHost = "ovp.dresel.systems"
 )
 
-// servers is a client of the two fixed servers, faked in process.
+// servers is a client of the main server and its backup, faked in process.
 func servers(t *testing.T, main, backup http.HandlerFunc) *osm.Client {
+	t.Helper()
+
+	c := threeServers(t, main, backup, func(http.ResponseWriter, *http.Request) {})
+	c.Servers = c.Servers[:2]
+
+	return c
+}
+
+// threeServers is a client of all the fixed servers, faked in process.
+func threeServers(t *testing.T, main, backup, europe http.HandlerFunc) *osm.Client {
 	t.Helper()
 
 	c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Host {
+		case europeHost:
+			europe(w, r)
 		case mainHost:
 			main(w, r)
 		case backupHost:
@@ -147,6 +161,38 @@ func Test_Client_fallback(t *testing.T) {
 			require.Len(t, main, 2)
 			require.Len(t, backup, 3)
 			require.False(t, backup[2].Before(main[1]))
+		})
+	})
+}
+
+func Test_Client_europeServer(t *testing.T) {
+	// what overpass.private.coffee answered, with status 200, on 2026-12-17
+	page, err := os.ReadFile("testdata/dispatcher_down.html")
+	require.NoError(t, err)
+
+	broken := func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(page) }
+
+	t.Run("starts a walk when both others fail", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var asked []time.Time
+
+			c := threeServers(t, status(http.StatusBadGateway), broken, counted(&asked, ok()))
+
+			_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+
+			require.NoError(t, err)
+			require.Len(t, asked, 1)
+		})
+	})
+
+	t.Run("is not asked about cells outside Europe", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			c := threeServers(t, status(http.StatusBadGateway), broken,
+				func(http.ResponseWriter, *http.Request) { t.Error("the Europe server was asked") })
+
+			_, err := c.Start(t.Context(), mapillary.Point{Lat: 40.7, Lon: -74}, 25)
+
+			require.ErrorIs(t, err, osm.ErrServer)
 		})
 	})
 }

@@ -28,6 +28,7 @@ import (
 const (
 	mainURL   = "https://overpass-api.de"
 	backupURL = "https://overpass.private.coffee" // asked when the main server's download fails
+	europeURL = "https://ovp.dresel.systems"      // asked last, and only about cells inEurope
 	// requestTimeout is how long a server has to answer.
 	requestTimeout = 30 * time.Second
 	// cellDeg is the side of a download cell: about 1 km, several minutes of walking.
@@ -50,7 +51,8 @@ var (
 
 // Server is one Overpass server, with its own request spacing and failure pause.
 type Server struct {
-	URL string
+	URL        string
+	EuropeOnly bool // has Europe's data only
 
 	next    time.Time // no request before this
 	down    time.Time // refused until this after a failure
@@ -76,8 +78,8 @@ type Client struct {
 // NewClient returns a client for the public Overpass API that identifies itself as userAgent and caches in dir.
 func NewClient(userAgent, dir string) *Client {
 	return &Client{
-		HTTP: &http.Client{}, Servers: []Server{{URL: mainURL}, {URL: backupURL}}, UserAgent: userAgent,
-		Interval: minInterval, dir: dir, slot: make(chan struct{}, 1),
+		HTTP: &http.Client{}, Servers: []Server{{URL: mainURL}, {URL: backupURL}, {URL: europeURL, EuropeOnly: true}},
+		UserAgent: userAgent, Interval: minInterval, dir: dir, slot: make(chan struct{}, 1),
 	}
 }
 
@@ -85,6 +87,15 @@ type cell struct{ x, y int }
 
 func cellAt(p mapillary.Point) cell {
 	return cell{x: int(math.Floor(p.Lon / cellDeg)), y: int(math.Floor(p.Lat / cellDeg))}
+}
+
+// inEurope reports whether a Europe-only server surely has the cell: outside its data it answers with nothing
+// rather than an error, which would be cached as an empty cell. The box leaves out North Africa, the Levant and the
+// Caucasus, and with them Europe's southern and eastern edges.
+func inEurope(at cell) bool {
+	lat, lon := float64(at.y)*cellDeg, float64(at.x)*cellDeg
+
+	return lat >= 37.5 && lat < 71.5 && lon >= -11 && lon < 40
 }
 
 // cellsWithin lists the cells within radiusM of p.
@@ -298,6 +309,10 @@ func download[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]byt
 
 	for i := range c.Servers {
 		s := &c.Servers[i]
+		if s.EuropeOnly && !inEurope(at) {
+			continue
+		}
+
 		if time.Now().Before(s.down) {
 			errs = append(errs, fmt.Errorf("%s: backing off: %w", s.URL, s.failure))
 

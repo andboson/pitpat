@@ -15,7 +15,7 @@ photos and no token (a Generated walk).
 | Treadmill | Any device whose name starts with `PitPat`, found by scan. Read-only, never sends commands. |
 | Reconnect | On disconnect: banner in the UI, retry every few seconds, keep the same walk. |
 | Kinds of walk | Photo (Mapillary) or Generated (OpenStreetMap paths), picked on the start screen. Junction, Dead end, Overlay, Pause and end rules, GPX and History are shared. |
-| Map path data | Overpass API (overpass-api.de; when its download fails, the same query goes to overpass.private.coffee), fetched by 0.01° cell and cached in the OS cache dir for 30 days (a stale copy beats none, once both servers have failed). A walk that can't start says whether a map server answered with an error (`map_server_error`) or none answered (`map_unavailable`). Walkable = any `highway` way except motorways and ways closed to foot traffic. |
+| Map path data | Overpass API (overpass-api.de; when its download fails, the same query goes to overpass.private.coffee, then, for Europe only, to ovp.dresel.systems), fetched by 0.01° cell and cached in the OS cache dir for 30 days (a stale copy beats none, once every server asked has failed). A walk that can't start says whether a map server answered with an error (`map_server_error`) or none answered (`map_unavailable`). Walkable = any `highway` way except motorways and ways closed to foot traffic. |
 | Generated start | The click snaps to the closest walkable way; the walk first heads the way that goes further (compared up to 500 m). |
 | Generated view | The Generated world: a first-person Three.js view, no looking around, of the ground around the walker at its true height under a sky lit as a fair-weather summer day. The ground is textured by land cover (grass, forest floor, water, paved areas, a natural default elsewhere) with the walkable ways within 250 m on it (hard or soft surface). The mini-map stays in its corner. ADRs in `docs/adr`. |
 | Plants | Trees (oak, poplar, fir, pine, in varied sizes), bushes and tall grass, as swaying cards of CC0 art shipped in the binary. Trees are dense in mapped woods, scattered in parks and gardens, and stand at mapped single trees and tree rows; `leaf_type` picks conifers or broadleaves, else they are mixed. Grass and bushes line the ways through green and unmapped ground (bushes thicker in woods and scrub), none on sports pitches. Nothing grows on a way, in a building, or on water or paved ground, except that a mapped tree stands on paved ground too. Placement is seeded by the world grid, the same on every visit. Detail within 45 m, simpler trees to 170 m, bushes to 70 m, grass to 40 m. Mapped trees are asked for last; without them woods and parks still grow and the walk says so. |
@@ -83,12 +83,15 @@ Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserC
 - OSM tiles, path data, land cover, buildings and trees: attribution on every map and in the Generated world.
 - Terrain Tiles: credit on screen in the Generated world; the [required source list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
   is in `web/static/credits.html`. No published rate limit; download one tile at a time, pause after a failure.
-- Overpass API (public, shared; overpass-api.de and the backup overpass.private.coffee, fixed in code): identify
+- Overpass API (public, shared; overpass-api.de and the backups overpass.private.coffee and ovp.dresel.systems, fixed in code): identify
   the app, one request at a time at least a second apart, cache what was downloaded, give a server 30 s to answer,
   and pause it after a failure (30 s after `429`; after no answer in time, long enough to outlast a pass through
   the other servers, so the next cell skips it). Each server has its own spacing and pause.
   The backup's rules ([public instances](https://wiki.openstreetmap.org/wiki/Overpass_API)): private.coffee may be
   used in any project, with no rate limit, and asks to be told before large-scale use.
+  dresel.systems ([FAQ](https://ovp.dresel.systems/faq.html)) allows 4 parallel queries per IP and asks to be told
+  before large-scale use; it logs queries with the IP for 14 days. Its Europe database answers a query from outside
+  it with no elements, not an error, so only cells surely in Europe are asked of it.
 
 ## Work breakdown
 
