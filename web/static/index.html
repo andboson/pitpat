@@ -59,6 +59,8 @@
     #world { position: absolute; inset: 0; width: 100%; height: 100%; }
     #player.generated .photo, #player.generated #player-credit { display: none; }
     #player:not(.generated) #world, #player:not(.generated) #world-credit { display: none; }
+    /* hidden, not undisplayed: the 3D view keeps its size and goes on loading */
+    #player.generated.loading #world { visibility: hidden; }
     #player.loading::after, #notice.loading::before { content: ''; border: 3px solid rgba(127,127,127,.35); border-top-color: #05cb63; border-radius: 50%; animation: spin .8s linear infinite; }
     #player.loading::after { position: absolute; inset: 0; margin: auto; width: 3rem; height: 3rem; }
     #notice.loading::before { display: inline-block; width: .8rem; height: .8rem; margin-right: .5rem; vertical-align: -.15rem; }

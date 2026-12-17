@@ -35,6 +35,23 @@ assert.ok(trees(park).length > 2 && trees(park).length < 25, `park: ${trees(park
 assert.equal(trees(grown({ lines: [path] })).length, 0);
 assert.equal(trees(grown({ areas: [area('grass', all)] })).length, 0);
 
+// Nothing lines a bridge, and no tree grows through its deck.
+const deck = boxed(path.points, { points: path.points, bridge: 'yes', widthM: 8 });
+assert.equal(grown({ lines: [deck] }).length, 0, 'no grass below a bridge');
+const beside = grown({ areas: [area('forest', all)], lines: [deck] });
+assert.ok(trees(beside).length > 40 && trees(beside).every((p) => fromPath(p) >= 6), 'trees clear of the deck');
+assert.equal(grown({ lines: [deck], trees: [tree([at(30, 34)])] }).length, 0, 'a mapped tree under it too');
+
+// Grass and bushes of the way up to a bridge stop at its deck.
+const [ramp, over] = [way(at(-20, 30), at(20, 30)), boxed([at(20, 30), at(90, 30)], { points: [at(20, 30), at(90, 30)], bridge: 'yes', widthM: 8 })];
+const up = grown({ areas: [area('forest', all)], lines: [ramp, over] }).filter((p) => !isTree(p));
+for (const [type, room] of [['grass', 4.5], ['bush', 4.9]]) {
+  const own = up.filter((p) => p.type === type);
+  assert.ok(own.some((p) => xy(p)[0] < 15), `${type} along the way up`);
+  assert.ok(own.every((p) => xy(p)[0] <= 20 || fromPath(p) >= room), `no ${type} through the deck`);
+}
+assert.ok(up.some((p) => p.type === 'grass' && xy(p)[0] > 21), 'beside its start the way up is still lined');
+
 // Species: all four where the map doesn't say, else the matching ones.
 assert.deepEqual(species(wood), ['fir', 'oak', 'pine', 'poplar']);
 assert.deepEqual(species(grown({ areas: [area('forest', all, { leaf: 'needleleaved' })] })), ['fir', 'pine']);
@@ -192,3 +209,11 @@ assert.deepEqual(again, grown(here));
 const later = grown({ ...here, buildings: [house(block)] });
 const known = new Set(grown(here).map((p) => JSON.stringify(p)));
 assert.ok(later.length < known.size && later.every((p) => known.has(JSON.stringify(p))));
+
+// The widest deck keeps the trees off, though its line runs well outside the tile.
+const forest = area('forest', all);
+const wide = (x) => boxed([at(x, -100), at(x, 200)], { points: [at(x, -100), at(x, 200)], bridge: 'yes', widthM: 30 });
+const nearEdge = (plants) => trees(plants).filter((p) => xy(p)[0] < 3);
+assert.ok(nearEdge(grown({ areas: [forest] })).length > 0, 'trees there without it');
+assert.equal(nearEdge(grown({ areas: [forest], lines: [wide(-14)] })).length, 0, 'none through its edge');
+assert.equal(grown({ lines: [wide(-14)], trees: [tree([at(1, 30)])] }).length, 0, 'a mapped one neither');

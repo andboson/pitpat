@@ -29,7 +29,9 @@ type Point struct {
 	mapillary.Point
 
 	CumM float64
-	id   int64
+	// Bridge is the id of the bridge way the step to this point is on, 0 when it is on the ground.
+	Bridge int64
+	id     int64
 }
 
 // edge is a segment between two nodes, lower id first.
@@ -45,6 +47,8 @@ type Walker struct {
 	nodes  map[int64]mapillary.Point
 	adj    map[int64]map[int64]bool
 	split  edge // the segment the start point divides; zero when it is a node
+	// bridges holds the way id of each segment on a bridge
+	bridges map[edge]int64
 
 	path      []Point
 	walked    map[edge]bool
@@ -75,7 +79,7 @@ func (c *Client) StartToward(ctx context.Context, p mapillary.Point, radiusM, he
 func (c *Client) start(ctx context.Context, p mapillary.Point, radiusM float64, firstWay func(*Walker, context.Context, int64) int64) (*Walker, error) {
 	w := &Walker{
 		c: c, loaded: map[cell]bool{}, nodes: map[int64]mapillary.Point{}, adj: map[int64]map[int64]bool{},
-		walked: map[edge]bool{},
+		walked: map[edge]bool{}, bridges: map[edge]int64{},
 	}
 
 	if err := w.loadAround(ctx, p, radiusM); err != nil {
@@ -228,7 +232,9 @@ func (w *Walker) push(to int64) {
 	last := w.path[len(w.path)-1]
 	p := w.nodes[to]
 	w.walked[edgeOf(last.id, to)] = true
-	w.path = append(w.path, Point{Point: p, id: to, CumM: last.CumM + mapillary.DistanceM(last.Point, p)})
+	w.path = append(w.path, Point{
+		Point: p, id: to, CumM: last.CumM + mapillary.DistanceM(last.Point, p), Bridge: w.bridges[edgeOf(last.id, to)],
+	})
 }
 
 // turnAround retraces the path back to the latest junction with a way not yet walked.
@@ -334,8 +340,8 @@ func (w *Walker) load(ctx context.Context, at cell) error {
 		for i, id := range wy.ids {
 			w.nodes[id] = wy.points[i]
 
-			if i > 0 && id != wy.ids[i-1] && edgeOf(id, wy.ids[i-1]) != w.split {
-				w.link(id, wy.ids[i-1])
+			if i > 0 && id != wy.ids[i-1] {
+				w.add(edgeOf(id, wy.ids[i-1]), wy)
 			}
 		}
 	}
@@ -343,6 +349,19 @@ func (w *Walker) load(ctx context.Context, at cell) error {
 	w.loaded[at] = true
 
 	return nil
+}
+
+// add puts a segment of a way into the graph, unless the start point has divided it.
+func (w *Walker) add(e edge, of way) {
+	if e == w.split {
+		return
+	}
+
+	if of.bridge != "" {
+		w.bridges[e] = of.id
+	}
+
+	w.link(e[0], e[1])
 }
 
 func (w *Walker) link(a, b int64) {
@@ -389,6 +408,9 @@ func (w *Walker) snap(p mapillary.Point, radiusM float64) (int64, error) {
 	w.nodes[startID] = at
 	w.link(a, startID)
 	w.link(startID, b)
+
+	// both halves are on the bridge the segment was; 0 is the ground
+	w.bridges[edgeOf(a, startID)], w.bridges[edgeOf(startID, b)] = w.bridges[w.split], w.bridges[w.split]
 
 	return startID, nil
 }

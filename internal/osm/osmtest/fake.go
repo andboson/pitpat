@@ -7,6 +7,9 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/andboson/pitpat/internal/mapillary"
@@ -66,6 +69,60 @@ func Handler(ways ...Way) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"elements": elements})
 	})
+}
+
+// Cells answers like Handler, but with only the ways that have a node in the box asked for, as Overpass does.
+func Cells(ways ...Way) http.Handler {
+	all := Handler(ways...)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		south, west, north, east := box(r)
+
+		rec := httptest.NewRecorder()
+		all.ServeHTTP(rec, r)
+
+		var answer struct {
+			Elements []map[string]any `json:"elements"`
+		}
+
+		_ = json.Unmarshal(rec.Body.Bytes(), &answer)
+
+		inside := map[float64]bool{}
+
+		for _, e := range answer.Elements {
+			if lat, ok := e["lat"].(float64); ok {
+				lon, _ := e["lon"].(float64)
+				id, _ := e["id"].(float64)
+				inside[id] = lat >= south && lat < north && lon >= west && lon < east
+			}
+		}
+
+		// every node stays, as a kept way needs those outside the box too
+		answer.Elements = slices.DeleteFunc(answer.Elements, func(e map[string]any) bool {
+			nodes, ok := e["nodes"].([]any)
+
+			return ok && !slices.ContainsFunc(nodes, func(n any) bool {
+				id, _ := n.(float64)
+
+				return inside[id]
+			})
+		})
+
+		_ = json.NewEncoder(w).Encode(answer)
+	})
+}
+
+// box is the box of the query: south, west, north, east.
+func box(r *http.Request) (float64, float64, float64, float64) {
+	_, rest, _ := strings.Cut(r.FormValue("data"), "(")
+	inside, _, _ := strings.Cut(rest, ")")
+
+	var v [4]float64
+	for i, s := range strings.SplitN(inside, ",", len(v)) {
+		v[i], _ = strconv.ParseFloat(s, 64)
+	}
+
+	return v[0], v[1], v[2], v[3]
 }
 
 type roundTrip func(*http.Request) (*http.Response, error)

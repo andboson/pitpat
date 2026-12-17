@@ -25,7 +25,7 @@ globalThis.location = { search: KIND && `?continue=old&kind=${KIND}`, pathname: 
 const replaced = [];
 globalThis.history = { replaceState: (_state, _title, url) => replaced.push(url) };
 globalThis.maplibregl = {
-  Map: class { jumpTo() {} isStyleLoaded() { return false; } },
+  Map: class { jumpTo() {} isStyleLoaded() { return false; } remove() {} },
   Marker: class { setLngLat() { return this; } addTo() { return this; } },
 };
 globalThis.requestAnimationFrame = () => {};
@@ -88,4 +88,25 @@ for (const [detail, onMap] of [[{ lat: 1, lon: 2 }, true], [{ imageId: 'a' }, fa
   answer(true, { images: [{ id: 'a', cumM: 0, lat: 1, lon: 2 }], junction: null, end: false, baseM: 0 });
   await settle();
   assert.equal(elements.player.classList.toggled.generated, onMap);
+  assert.equal(elements.player.classList.toggled.loading, true, 'nothing to show yet');
+  const loader = () => {
+    hud(0);
+    return [elements.player.classList.toggled.loading, elements['player-status'].textContent];
+  };
+  if (!onMap) {
+    shown = 0; // the first photo is up
+    assert.deepEqual(loader(), [false, '']);
+    continue;
+  }
+  // A Generated walk waits for the 3D world to have the map ways, so one starting on a bridge appears on its deck.
+  worldFailed = false;
+  let arrived = false;
+  world = { ready: () => arrived, notice: () => 'Flat.', close() {} };
+  assert.deepEqual(loader(), [true, 'Loading the map\u2026']);
+  arrived = true;
+  assert.deepEqual(loader(), [false, 'Flat.']);
+  world = null;
+  assert.deepEqual(loader(), [true, 'Loading the map\u2026'], 'the 3D view is still on its way');
+  worldFailed = true; // no 3D view to wait for
+  assert.equal(loader()[0], false);
 }

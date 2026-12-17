@@ -80,7 +80,7 @@ func GeneratedRoute(w *osm.Walker) Route { return &mapRoute{Walker: w} }
 // Steps has no image ids: there are no photos along mapped ways.
 func (r *mapRoute) Steps() []Step {
 	for _, p := range r.Points()[len(r.steps):] {
-		r.steps = append(r.steps, Step{CumM: p.CumM, Lat: p.Lat, Lon: p.Lon})
+		r.steps = append(r.steps, Step{CumM: p.CumM, Lat: p.Lat, Lon: p.Lon, Bridge: p.Bridge})
 	}
 
 	return r.steps
