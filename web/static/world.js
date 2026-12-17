@@ -1,8 +1,9 @@
 // The Generated world: the ground around the walker at its true height, textured by mapped land cover with the
-// walkable ways on it, under a summer sky, seen from eye height and facing the way of travel. The player loads this
-// module only for a Generated walk.
+// walkable ways on it and the buildings standing on it, under a summer sky, seen from eye height and facing the way of
+// travel. The player loads this module only for a Generated walk.
 import * as THREE from './vendor/three/three.module.min.js';
-import { grain, groundPatterns } from './textures.js';
+import { roofHeight, sampleSpan } from './roof.js';
+import { grain, groundPatterns, wallTexture } from './textures.js';
 
 const EYE_M = 1.7;
 const WAY_M = 3; // drawn width of every way
@@ -10,7 +11,7 @@ const HORIZON = 0xc4daf0; // the sky at the horizon, and the haze
 const ZENITH = 0x3f7fd0;
 const SUN = new THREE.Vector3(0.4, 0.75, 0.53).normalize(); // a summer day's, in the south-east
 const FOG_M = [50, 200]; // where the haze starts and where it hides everything
-const DATA_M = 250; // how far around the walker the server lists ways and land cover
+const DATA_M = 250; // how far around the walker the server lists ways, land cover and buildings
 const VIEW_M = 220; // ground is built this far around the walker
 const REFETCH_M = 50; // ask for the data again this far from where it was last asked for
 const RETRY_MS = 5000;
@@ -25,10 +26,13 @@ const MAX_SIDE = 127; // samples either side of the walker that the server answe
 const TILE_CELLS = 12; // samples along a side of a ground tile
 const TILE_PX = 512;
 const PAINT_MS = 6; // ground is painted for at most about this long in one frame
+const STOREY_M = 3; // one repeat of the wall texture up
+const BAY_M = 3; // and about one along
 
 let renderer; // one for the page: a canvas keeps one WebGL context
 let patterns;
 let fine; // the grain texture, repeating
+let windows; // the wall texture, repeating
 
 function skyDome() {
   return new THREE.Mesh(
@@ -82,6 +86,12 @@ export function createWorld(canvas, origin) {
     fine = new THREE.CanvasTexture(grain());
     fine.wrapS = fine.wrapT = THREE.RepeatWrapping;
     fine.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  }
+  if (!windows) {
+    windows = new THREE.CanvasTexture(wallTexture());
+    windows.colorSpace = THREE.SRGBColorSpace;
+    windows.wrapS = windows.wrapT = THREE.RepeatWrapping;
+    windows.anisotropy = renderer.capabilities.getMaxAnisotropy();
   }
 
   const scene = new THREE.Scene();
@@ -214,6 +224,88 @@ export function createWorld(canvas, origin) {
     body.heights.forEach((h, i) => heights.set(sample(grid[0] + (i % cols), grid[1] + Math.floor(i / cols)), h));
     loaded = grid;
     tiles.forEach(shape);
+    raise();
+  });
+
+  // All walls are one mesh and all roofs another, so a city block costs two draw calls.
+  let blocks = []; // the buildings: their rings (the outline, then courtyards) and height
+  const walls = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ map: windows }));
+  const roofs = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color: 0x8d6f63 }));
+  scene.add(walls, roofs);
+
+  // The lowest and highest ground under a footprint: of all the samples around it, so no wall can hang above the
+  // ground between them.
+  function groundUnder(outline) {
+    if (!loaded) return [0, 0]; // flat
+    const [west, east, south, north] = sampleSpan(outline, STEP_LON, STEP_LAT, loaded, cols, rows);
+    let low = Infinity;
+    let high = -Infinity;
+    for (let c = west; c <= east; c++) {
+      for (let r = south; r <= north; r++) {
+        const h = heightOf(c, r);
+        low = Math.min(low, h);
+        high = Math.max(high, h);
+      }
+    }
+    return [low, high];
+  }
+
+  function fill(mesh, xyz, normal, uv) {
+    mesh.geometry.dispose();
+    mesh.geometry = new THREE.BufferGeometry()
+      .setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
+      .setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+    if (uv) mesh.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  }
+
+  // Stands the buildings on the ground as it is now known.
+  function raise() {
+    const wall = { xyz: [], normal: [], uv: [] };
+    const roof = { xyz: [], normal: [] };
+    for (const { rings, heightM } of blocks) {
+      const [low, high] = groundUnder(rings[0]);
+      const top = roofHeight(low, high, heightM, STOREY_M);
+      const flats = rings.map((ring) => ring.slice(1).map((p) => new THREE.Vector2(...flat(p))));
+      // The server turns outlines counterclockwise and courtyards clockwise, so the right of each edge is outside.
+      for (const ring of flats) {
+        let run = 0; // windows' worth of the short edges just before, so a curved facade gets windows too
+        ring.forEach((a, k) => {
+          const b = ring[(k + 1) % ring.length];
+          const long = a.distanceTo(b);
+          if (long === 0) return;
+          const bays = Math.round(long / BAY_M); // whole windows, else the edge carries on where the last one stopped
+          const from = bays ? 0 : run;
+          const to = bays || run + long / BAY_M;
+          run = bays ? 0 : to;
+          const v = (low - top) / STOREY_M; // storeys are counted down from the roof
+          for (const [p, u, y, t] of [[a, from, low, v], [b, to, low, v], [b, to, top, 0],
+            [a, from, low, v], [b, to, top, 0], [a, from, top, 0]]) {
+            wall.xyz.push(p.x, y, p.y);
+            wall.normal.push((a.y - b.y) / long, 0, (b.x - a.x) / long);
+            wall.uv.push(u, t);
+          }
+        });
+      }
+      const [outline, ...holes] = flats.map((ring) => ring.slice());
+      const faces = THREE.ShapeUtils.triangulateShape(outline, holes);
+      const corners = [outline, ...holes].flat(); // after it: it drops a doubled end point from the rings
+      for (const [i, j, k] of faces) {
+        const [a, b, c] = [corners[i], corners[j], corners[k]];
+        const up = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y) > 0;
+        for (const p of up ? [a, b, c] : [a, c, b]) {
+          roof.xyz.push(p.x, top, p.y);
+          roof.normal.push(0, 1, 0);
+        }
+      }
+    }
+    fill(walls, wall.xyz, wall.normal, wall.uv);
+    fill(roofs, roof.xyz, roof.normal);
+  }
+
+  const buildings = feed((lat, lon) => `/api/walk/buildings?lat=${lat}&lon=${lon}`, (body) => {
+    blocks = body.buildings;
+    buildings.partial = body.partial;
+    raise();
   });
 
   // Puts a tile's vertices at their heights, with normals from the neighbouring samples so that tiles meet unseen.
@@ -410,6 +502,8 @@ export function createWorld(canvas, origin) {
     ways.tick(x, z);
     // Land cover, the slowest, waits for the ways: the browser has few connections, and the walk's own requests need some.
     if (!ways.loading) cover.tick(x, z);
+    // Buildings wait for both, so they hold neither up in the queue for the map service.
+    if (!ways.loading && !cover.loading) buildings.tick(x, z);
     build(x, z);
 
     camera.position.set(x, heightAt(here.lat, here.lon) + EYE_M, z);
@@ -434,14 +528,22 @@ export function createWorld(canvas, origin) {
     tiles.clear();
     sky.geometry.dispose();
     sky.material.dispose();
+    for (const mesh of [walls, roofs]) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
   }
 
   // What the walker should be told about the scenery, if anything.
   const notice = () => {
-    if (!elevation.failed) return '';
-    return heights.size
-      ? "Couldn't load more elevation data, the ground further on is flat."
-      : "Couldn't load elevation data, the ground is flat.";
+    const said = [];
+    if (elevation.failed) {
+      said.push(heights.size
+        ? "Couldn't load more elevation data, the ground further on is flat."
+        : "Couldn't load elevation data, the ground is flat.");
+    }
+    if (buildings.failed || buildings.partial) said.push("Couldn't load all the buildings.");
+    return said.join(' ');
   };
 
   return { render, close, notice };

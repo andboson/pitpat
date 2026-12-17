@@ -41,8 +41,9 @@ const (
 // ErrUnavailable means the map data could not be downloaded and none is cached.
 var ErrUnavailable = errors.New("map data unavailable")
 
-// Client downloads map paths and land cover; HTTP, BaseURL and Interval are injectable for tests. Use one Client for
-// all walks so the usage limits hold across them. Make it with NewClient: the zero value is not usable.
+// Client downloads map paths, land cover and buildings; HTTP, BaseURL and Interval are injectable for tests.
+// Use one Client for all walks so the usage limits hold across them.
+// Make it with NewClient: the zero value is not usable.
 type Client struct {
 	HTTP      *http.Client
 	BaseURL   string
@@ -187,7 +188,7 @@ func around[T any](ctx context.Context, c *Client, l layer[T], at circle) ([]T, 
 
 // appendNear adds the items near the point that no earlier cell answered with.
 //
-//nolint:revive // argument-limit: the loop body of around, split off for its complexity
+//nolint:revive // argument-limit: a helper for the loops of around and waysBeyond, which pass what each needs
 func appendNear[T any](out []T, listed map[string]bool, items []T, l layer[T], at circle) []T {
 	for _, item := range items {
 		if id := l.id(item); !listed[id] && l.near(item, at) {

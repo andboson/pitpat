@@ -33,6 +33,7 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 	mux.HandleFunc("GET /api/walk/path", localOnly(k.path))
 	mux.HandleFunc("GET /api/walk/ways", localOnly(k.ways))
 	mux.HandleFunc("GET /api/walk/cover", localOnly(k.cover))
+	mux.HandleFunc("GET /api/walk/buildings", localOnly(k.buildings))
 	mux.HandleFunc("GET /api/walk/elevation", localOnly(k.elevation))
 	mux.HandleFunc("POST /api/walk/choice", localOnly(k.choose))
 	mux.HandleFunc("POST /api/walk/end", localOnly(k.end))
