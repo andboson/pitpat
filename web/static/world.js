@@ -17,7 +17,7 @@ const FOG_M = [50, 200]; // where the haze starts and where it hides everything
 // The light falls from the sun's side, but from higher than the sun is seen, so shadows don't swallow the ways.
 const LIGHT = new THREE.Vector3(0.4, 0.45, 0.53).normalize();
 const SHADOW_M = 60; // things this far around the walker cast shadows
-const SHADOW_PX = 2048; // a side of the shadow map
+const SHADOW_PX = 1024; // a side of the shadow map
 const DATA_M = 250; // how far around the walker the server lists ways, land cover, buildings and trees
 const VIEW_M = 220; // ground is built this far around the walker
 const REFETCH_M = 50; // ask for the data again this far from where it was last asked for
@@ -67,8 +67,8 @@ function skyDome(time) {
         void main() {
           vec3 d = normalize(dir);
           float s = max(dot(d, sun), 0.0);
-          vec3 sky = skyColour(d);
-          float clear = 1.0 - 0.85 * cloud(d); // clouds hide the disc and dull its glow
+          vec3 sky = skyColour(d, 5);
+          float clear = 1.0 - 0.85 * cloud(d, 5); // clouds hide the disc and dull its glow
           float disc = smoothstep(0.9993, 0.9996, s);
           sky += vec3(1.0, 0.9, 0.7) * clear * (2.0 * disc + 0.7 * pow(s, 150.0) + 0.3 * pow(s, 10.0));
           gl_FragColor = vec4(sky, 1.0);
@@ -124,9 +124,9 @@ function groundMaterial(texture, water) {
 // createWorld draws a walk starting at origin on canvas. It throws when the browser has no WebGL.
 export function createWorld(canvas, origin) {
   renderer ??= new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1)); // a HiDPI screen's own pixels cost up to 4 times as much
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; // of the lit scenery; the sky keeps the colours of the haze
   renderer.toneMappingExposure = 1.15;
   patterns ??= groundPatterns();

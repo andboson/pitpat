@@ -18,19 +18,20 @@ export const skyColour = `uniform vec3 horizon, zenith, sun;
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
   }
   // How much of the sky in direction dir is cloud, on a flat layer overhead that thins out into the haze.
-  float cloud(vec3 dir) {
+  float cloud(vec3 dir, int layers) {
     vec2 p = dir.xz / (max(dir.y, 0.0) + 0.15) * 1.6 + time * vec2(0.012, 0.004);
-    float sum = 0.0, size = 0.5;
-    for (int i = 0; i < 5; i++) {
+    // layers left out count as their mean, so fewer of them don't thin the clouds
+    float sum = 0.5 * exp2(-float(layers)) - 0.5 * exp2(-5.0), size = 0.5;
+    for (int i = 0; i < layers; i++) {
       sum += size * noise(p);
       p = p * 2.03 + 17.0;
       size *= 0.5;
     }
     return smoothstep(0.48, 0.72, sum) * smoothstep(0.02, 0.2, dir.y);
   }
-  vec3 skyColour(vec3 dir) {
+  vec3 skyColour(vec3 dir, int layers) {
     vec3 blue = mix(horizon, zenith, sqrt(max(dir.y, 0.0)));
-    float c = cloud(dir);
+    float c = cloud(dir, layers);
     // thick middles are greyer than the sunlit rims
     vec3 white = mix(vec3(0.95, 0.96, 0.97), vec3(0.55, 0.6, 0.68), smoothstep(0.5, 1.0, c));
     return mix(blue, white, c);
@@ -97,14 +98,13 @@ const surface = `
   float wet = smoothstep(0.35, 0.65, texture2D(waterMask, mask).r);
   gl_FragColor.rgb *= 1.0 - 0.35 * smoothstep(0.0, 0.4, around) * (1.0 - wet); // damp land beside the water
   if (wet > 0.0) {
-    vec2 slope = ripple(vec2(1.0, 0.3), 4.3, 0.07) + ripple(vec2(-0.4, 1.0), 2.7, 0.07)
-      + ripple(vec2(0.7, -0.8), 1.3, 0.08) + ripple(vec2(-1.0, -0.5), 0.7, 0.07);
+    vec2 slope = ripple(vec2(1.0, 0.3), 4.3, 0.018) + ripple(vec2(-0.4, 1.0), 2.7, 0.015);
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 view = normalize(waterAt - cameraPosition);
     vec3 r = reflect(view, n);
     r.y = abs(r.y); // a ripple's back reflects the sky too, not the ground below
     float fresnel = 0.15 + 0.85 * pow(1.0 - max(dot(-view, n), 0.0), 4.0);
-    vec3 colour = mix(vec3(0.015, 0.07, 0.1), skyColour(r), fresnel);
+    vec3 colour = mix(vec3(0.015, 0.07, 0.1), skyColour(r, 2), fresnel);
     float glint = max(dot(r, sun), 0.0);
     colour += vec3(1.0, 0.9, 0.7) * (2.5 * pow(glint, 250.0) + 0.2 * pow(glint, 25.0));
     // the bed shows through the shallows

@@ -71,7 +71,7 @@ addWater(material, { waterMask: { value: null }, anyWater: { value: false }, tim
 const { vertexShader, fragmentShader, uniforms } = THREE.ShaderLib.lambert;
 const shader = { vertexShader, fragmentShader, uniforms: { ...uniforms } };
 material.onBeforeCompile(shader);
-const [water, haze] = ['skyColour(r)', '#include <fog_fragment>'].map((s) => shader.fragmentShader.lastIndexOf(s));
+const [water, haze] = ['skyColour(r, 2)', '#include <fog_fragment>'].map((s) => shader.fragmentShader.lastIndexOf(s));
 if (water < 0 || water > haze) fail('no water before the haze');
 if (water < shader.fragmentShader.indexOf('#include <tonemapping_fragment>')) fail('the reflected sky is tone mapped');
 // The shader can't run here, so each thing the water does is held to the line that does it.
@@ -85,8 +85,7 @@ const lines = {
   'land beside the water is damp': 'gl_FragColor.rgb *= 1.0 - 0.35 * smoothstep(0.0, 0.4, around) * (1.0 - wet)',
   'ripples move': 'return d * steep * cos(k * dot(d, at) - sqrt(9.8 * k) * time);',
   'ripple crests are crooked': 'vec2 at = waterAt.xz + 0.7 * sin(waterAt.zx * 0.31 + 0.2 * time);',
-  'ripples of four sizes cross': `vec2 slope = ripple(vec2(1.0, 0.3), 4.3, 0.07) + ripple(vec2(-0.4, 1.0), 2.7, 0.07)
-      + ripple(vec2(0.7, -0.8), 1.3, 0.08) + ripple(vec2(-1.0, -0.5), 0.7, 0.07);`,
+  'ripples of two sizes cross': 'vec2 slope = ripple(vec2(1.0, 0.3), 4.3, 0.018) + ripple(vec2(-0.4, 1.0), 2.7, 0.015);',
   'only water is drawn over': 'float wet = smoothstep(0.35, 0.65, texture2D(waterMask, mask).r);',
   'the surface is seen from the camera': 'vec3 view = normalize(waterAt - cameraPosition)',
   "a ripple's back reflects sky": 'r.y = abs(r.y);',
@@ -95,7 +94,7 @@ const lines = {
   'far ripples flatten': 'steep *= 1.0 - 0.85 * smoothstep(',
   'ripples tilt the surface': 'vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y))',
   'the surface mirrors': 'vec3 r = reflect(view, n)',
-  'the sky is reflected': 'skyColour(r), fresnel)',
+  'the sky is reflected': 'skyColour(r, 2), fresnel)',
   'the sun glints': 'colour += vec3(1.0, 0.9, 0.7) * (2.5 * pow(glint, 250.0)',
   'the shallows show the bed': 'mix(gl_FragColor.rgb, colour, wet * mix(0.3, 1.0, smoothstep(0.5, 1.0, around)))',
 };
