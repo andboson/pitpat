@@ -1,10 +1,10 @@
 
 // A canvas context that writes down what is painted. Path points keep the transform they were added under.
-function context(log) {
+function context(log, side = 112) {
   let path = [];
   let at = [1, 0, 0, 1, 0, 0];
   const g = {
-    canvas: { width: 112, height: 112 },
+    canvas: { width: side, height: side },
     setTransform: (...m) => { at = m; },
     resetTransform: () => { at = [1, 0, 0, 1, 0, 0]; },
     fillRect: (...box) => log.push(['fillRect', g.fillStyle, at, box]),
@@ -45,6 +45,16 @@ same(paint([lake], [way], 2).log[2].slice(3, 5), [[[[6, 56], [106, 56]]], 2], 't
 const pond = { kind: 'water', rings: [square(10, 10)] };
 same(paint([lake, pond], []).log[2][3].length, 1, 'each area is filled alone, or overlapping ones would cut holes');
 same(paint([lake], [way]).log, paint([lake], [way]).log, 'the same on every visit');
+// on a canvas twice the size everything lands twice as far, and the pen is twice as wide
+const big = [];
+let pen;
+const large = context(big, 224);
+large.stroke = () => { pen = large.lineWidth; };
+const setTransform = large.setTransform;
+let scaleX;
+large.setTransform = (...m) => { scaleX = m[0]; setTransform(...m); };
+paintWater(large, [lake], [way], trace(large), { tilePx: 100, width: 6, stretch: 1 });
+same([big[1][3][0][0], big[1][3][0][2], Math.round(pen * scaleX)], [[12, 12], [212, 212], 12], 'the mask fills its canvas');
 // a mask canvas is painted again: its black ground has to cover it all, whatever transform was left behind
 const reused = [];
 const again = context(reused);
@@ -69,7 +79,15 @@ const lines = {
   'the mask is read where it was painted': 'texture2D(waterMask, mask).r',
   'the bank is sampled around': 'texture2D(waterMask, mask + reach * (i % 2 == 0 ? 1.0 : 0.5) * vec2(cos(a), sin(a))).r / 8.0',
   'land beside the water is damp': 'gl_FragColor.rgb *= 1.0 - 0.35 * smoothstep(0.0, 0.4, around) * (1.0 - wet)',
-  'ripples move': '- sqrt(9.8 * k) * time)',
+  'ripples move': 'return d * steep * cos(k * dot(d, at) - sqrt(9.8 * k) * time);',
+  'ripple crests are crooked': 'vec2 at = waterAt.xz + 0.7 * sin(waterAt.zx * 0.31 + 0.2 * time);',
+  'ripples of four sizes cross': `vec2 slope = ripple(vec2(1.0, 0.3), 4.3, 0.07) + ripple(vec2(-0.4, 1.0), 2.7, 0.07)
+      + ripple(vec2(0.7, -0.8), 1.3, 0.08) + ripple(vec2(-1.0, -0.5), 0.7, 0.07);`,
+  'only water is drawn over': 'float wet = smoothstep(0.35, 0.65, texture2D(waterMask, mask).r);',
+  'the surface is seen from the camera': 'vec3 view = normalize(waterAt - cameraPosition)',
+  "a ripple's back reflects sky": 'r.y = abs(r.y);',
+  'shallow angles reflect more': 'float fresnel = 0.15 + 0.85 * pow(1.0 - max(dot(-view, n), 0.0), 4.0);',
+  'the glint faces the sun': 'float glint = max(dot(r, sun), 0.0);',
   'far ripples flatten': 'steep *= 1.0 - 0.85 * smoothstep(',
   'ripples tilt the surface': 'vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y))',
   'the surface mirrors': 'vec3 r = reflect(view, n)',
@@ -77,8 +95,9 @@ const lines = {
   'the sun glints': 'colour += vec3(1.0, 0.9, 0.7) * (2.5 * pow(glint, 250.0)',
   'the shallows show the bed': 'mix(gl_FragColor.rgb, colour, wet * mix(0.3, 1.0, smoothstep(0.5, 1.0, around)))',
 };
+const code = shader.fragmentShader.replace(/\/\/.*$/gm, ''); // a line commented out does nothing
 for (const [what, line] of Object.entries(lines)) {
-  if (!shader.fragmentShader.includes(line)) fail(`the fragment shader: not so that ${what}`);
+  if (!code.includes(line)) fail(`the fragment shader: not so that ${what}`);
 }
 // the shader's mask lookup lands where paintWater put the tile's edges, here on a canvas 112 pixels a side
 const lookup = new Function('vMapUv', `return ${shader.fragmentShader.match(/vec2 mask = (.+);/)[1]}`);
@@ -102,6 +121,9 @@ const earlier = { vertexShader, fragmentShader, uniforms: {} };
 keyed(grainy).onBeforeCompile(earlier, 'gl');
 if (!earlier.fragmentShader.includes('//grainy true gl')) fail('the earlier hook did not run');
 same(keyed(grainy).customProgramCacheKey(), keyed(grainy).customProgramCacheKey(), 'one hook, one program');
+const unwatered = new THREE.MeshLambertMaterial();
+unwatered.onBeforeCompile = grainy;
+if (keyed(grainy).customProgramCacheKey() === unwatered.customProgramCacheKey()) fail('water shares a dry program');
 if (keyed(grainy).customProgramCacheKey() === keyed(() => {}).customProgramCacheKey()) fail('two hooks share a program');
 
 // a bank at a tile's edge is in its mask up to 75 degrees of latitude, where a tile is narrowest
