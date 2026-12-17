@@ -127,8 +127,9 @@ export function addWater(material, uniforms) {
       '#include <project_vertex>\nwaterAt = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     )}`;
     shader.fragmentShader = declarations + shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `#include <opaque_fragment>\n${surface}`,
+      // after the tone mapping, which the sky doesn't get either, so water shows the sky in the sky's own colours
+      '#include <tonemapping_fragment>',
+      `#include <tonemapping_fragment>\n${surface}`,
     );
   };
 }

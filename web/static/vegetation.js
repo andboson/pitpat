@@ -157,10 +157,9 @@ function shapes(t) {
   };
 }
 
-// Leaves and grass keep the normals given them on both faces, and move with the wind where the geometry says.
-function material(texture, time) {
-  const m = new THREE.MeshLambertMaterial({ map: texture, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true });
-  m.onBeforeCompile = (shader) => {
+// Moves a shader's vertices with the wind where the geometry says.
+function windy(time) {
+  return (shader) => {
     shader.uniforms.time = time;
     shader.vertexShader = `uniform float time;\nattribute float sway;\n${shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -169,6 +168,15 @@ function material(texture, time) {
       transformed.x += sway * (sin(time * 1.7 + phase) + 0.4 * sin(time * 4.1 + phase * 2.0));
       transformed.z += sway * 0.6 * sin(time * 1.3 + phase);`,
     )}`;
+  };
+}
+
+// Leaves and grass keep the normals given them on both faces, and move with the wind.
+function material(texture, time) {
+  const m = new THREE.MeshLambertMaterial({ map: texture, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true });
+  const wind = windy(time);
+  m.onBeforeCompile = (shader) => {
+    wind(shader);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_begin>',
       '#include <normal_fragment_begin>\nnormal = normalize(vNormal);',
@@ -182,6 +190,17 @@ export function createVegetation(scene, anisotropy) {
   textures ??= load(anisotropy);
   const time = { value: 0 };
   const materials = new Map();
+  // A shadow has to move as its plant does, or swaying leaves flicker in their own. three.js gives these the plant's
+  // cut-out when it draws the shadow.
+  const depths = new Map();
+  const depthOf = (texture) => {
+    if (!depths.has(texture)) {
+      const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+      depth.onBeforeCompile = windy(time);
+      depths.set(texture, depth);
+    }
+    return depths.get(texture);
+  };
   const materialOf = (texture) => {
     if (!materials.has(texture)) materials.set(texture, material(texture, time));
     return materials.get(texture);
@@ -203,8 +222,8 @@ export function createVegetation(scene, anisotropy) {
     meshes = parts.map(([geometry, texture]) => {
       const mesh = new THREE.InstancedMesh(geometry, materialOf(texture), room);
       mesh.frustumCulled = false; // the instances are all around
-      // Shadows don't sway: the wind moves a plant too little to tell. Grass is too small and too much to cast any, and
-      // far trees are many and their shadows lost in the haze.
+      // Grass is too small and too much to cast shadows, and far trees are many and their shadows lost in the haze.
+      mesh.customDepthMaterial = depthOf(texture);
       mesh.castShadow = name.endsWith('near') && !name.startsWith('grass');
       mesh.receiveShadow = true;
       scene.add(mesh);
@@ -261,6 +280,7 @@ export function createVegetation(scene, anisotropy) {
       for (const [geometry] of [...kind.near, ...(kind.far ?? [])]) geometry.dispose();
     }
     materials.forEach((m) => m.dispose());
+    depths.forEach((m) => m.dispose());
   }
 
   return { fill, sway: (seconds) => { time.value = seconds; }, dispose };
