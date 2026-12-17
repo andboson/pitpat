@@ -117,12 +117,14 @@ type way struct {
 	ids    []int64
 	points []mapillary.Point
 	paved  bool
+	tunnel bool
 }
 
-// Line is a walkable way's course and whether its surface is a hard one.
+// Line is a walkable way's course, whether its surface is a hard one and whether it runs in a tunnel.
 type Line struct {
 	Points []mapillary.Point `json:"points"`
 	Paved  bool              `json:"paved"`
+	Tunnel bool              `json:"tunnel,omitempty"`
 }
 
 // layer is one kind of map data, downloaded and cached cell by cell.
@@ -158,7 +160,7 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 
 	out := make([]Line, len(ways))
 	for i, w := range ways {
-		out[i] = Line{Points: w.points, Paved: w.paved}
+		out[i] = Line{Points: w.points, Paved: w.paved, Tunnel: w.tunnel}
 	}
 
 	return out, partial, nil
@@ -506,7 +508,7 @@ func walkableWays(elements []element) []way {
 			continue
 		}
 
-		w := way{id: e.ID, paved: paved(e.Tags)}
+		w := way{id: e.ID, paved: paved(e.Tags), tunnel: e.Tags["tunnel"] != "" && e.Tags["tunnel"] != "no"}
 
 		for _, id := range e.Nodes {
 			if p, ok := nodes[id]; ok {

@@ -721,6 +721,21 @@ func Test_Client_Nearby(t *testing.T) {
 		require.Len(t, ways[1].Points, 2)
 	})
 
+	t.Run("says which ways are tunnels", func(t *testing.T) {
+		tunnel := osmtest.Way{Tags: map[string]string{"tunnel": "yes"}, Nodes: []osmtest.Node{node(10, 0, 20), node(11, 80, 20)}}
+		open := osmtest.Way{Tags: map[string]string{"tunnel": "no"}, Nodes: []osmtest.Node{node(20, 0, 40), node(21, 80, 40)}}
+		plain := osmtest.Way{Nodes: []osmtest.Node{node(30, 0, 60), node(31, 80, 60)}}
+		c := osmtest.Client(t, osmtest.Handler(tunnel, open, plain))
+
+		ways, _, err := c.Nearby(t.Context(), origin, 100)
+
+		require.NoError(t, err)
+		require.Len(t, ways, 3)
+		require.True(t, ways[0].Tunnel)
+		require.False(t, ways[1].Tunnel)
+		require.False(t, ways[2].Tunnel)
+	})
+
 	t.Run("loads the neighbouring cell only when the radius reaches into it", func(t *testing.T) {
 		var calls atomic.Int64
 

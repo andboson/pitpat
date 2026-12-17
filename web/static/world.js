@@ -6,6 +6,7 @@ import { boxed, plantTile } from './plants.js';
 import { roofHeight, sampleSpan } from './roof.js';
 import { grain, groundPatterns, wallTexture } from './textures.js';
 import { createVegetation } from './vegetation.js';
+import { addWater, BANK_M, PAD, paintWater, skyColour } from './water.js';
 
 const EYE_M = 1.7;
 const WAY_M = 3; // drawn width of every way
@@ -27,6 +28,7 @@ const STEP_LON = 0.00008; // and east to west
 const MAX_SIDE = 127; // samples either side of the walker that the server answers
 const TILE_CELLS = 12; // samples along a side of a ground tile
 const TILE_PX = 512;
+const MASK_PX = 256; // a side of a tile's water mask
 const PLANT_M = 170; // tiles this far around the walker have their plants
 const PAINT_MS = 6; // ground is painted for at most about this long in one frame
 const STOREY_M = 3; // one repeat of the wall texture up
@@ -36,27 +38,31 @@ let renderer; // one for the page: a canvas keeps one WebGL context
 let patterns;
 let fine; // the grain texture, repeating
 let windows; // the wall texture, repeating
+let dry; // the water mask of a tile with no water
+
+// The uniforms of everything that shows the sky.
+const skyUniforms = () => ({
+  horizon: { value: new THREE.Color(HORIZON) },
+  zenith: { value: new THREE.Color(ZENITH) },
+  sun: { value: SUN },
+});
 
 function skyDome() {
   return new THREE.Mesh(
     new THREE.SphereGeometry(450, 32, 16),
     new THREE.ShaderMaterial({
-      uniforms: {
-        horizon: { value: new THREE.Color(HORIZON) },
-        zenith: { value: new THREE.Color(ZENITH) },
-        sun: { value: SUN },
-      },
+      uniforms: skyUniforms(),
       vertexShader: `varying vec3 dir;
         void main() {
           dir = position;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
-      fragmentShader: `uniform vec3 horizon, zenith, sun;
+      fragmentShader: `${skyColour}
         varying vec3 dir;
         void main() {
           vec3 d = normalize(dir);
           float s = max(dot(d, sun), 0.0);
-          vec3 sky = mix(horizon, zenith, sqrt(max(d.y, 0.0)));
+          vec3 sky = skyColour(d);
           gl_FragColor = vec4(sky + vec3(1.0, 0.9, 0.7) * (pow(s, 900.0) + 0.12 * pow(s, 12.0)), 1.0);
           #include <colorspace_fragment>
         }`,
@@ -67,8 +73,9 @@ function skyDome() {
   );
 }
 
-// A lit ground material showing texture, with the fine grain over it: one repeat is a couple of meters.
-function groundMaterial(texture) {
+// A lit ground material showing texture, with the fine grain over it: one repeat is a couple of meters. water holds the
+// uniforms of the water on it.
+function groundMaterial(texture, water) {
   const material = new THREE.MeshLambertMaterial({ map: texture });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.grain = { value: fine };
@@ -77,6 +84,7 @@ function groundMaterial(texture) {
       '#include <map_fragment>\ndiffuseColor.rgb *= 0.55 + 0.9 * texture2D(grain, vMapUv * 24.0).r;',
     )}`;
   };
+  addWater(material, water);
   return material;
 }
 
@@ -95,6 +103,11 @@ export function createWorld(canvas, origin) {
     windows.colorSpace = THREE.SRGBColorSpace;
     windows.wrapS = windows.wrapT = THREE.RepeatWrapping;
     windows.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  }
+
+  if (!dry) {
+    dry = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    dry.needsUpdate = true;
   }
 
   const scene = new THREE.Scene();
@@ -116,6 +129,8 @@ export function createWorld(canvas, origin) {
   const cellN = STEP_LAT * M_PER_DEG;
   const tileE = TILE_CELLS * cellE;
   const tileN = TILE_CELLS * cellN;
+  const time = { value: 0 }; // moves the water
+  const reach = { value: new THREE.Vector2(BANK_M / tileE, BANK_M / tileN).divideScalar(1 + 2 * PAD) };
   // The pen that draws ways is stretched to fit the tile; their patterns are squeezed as much, so they still repeat a
   // whole number of times across it and match the next tile's.
   for (const way of [patterns.asphalt, patterns.dirt]) way.setTransform(new DOMMatrix().scale(1, tileN / tileE));
@@ -366,9 +381,10 @@ export function createWorld(canvas, origin) {
     const texture = new THREE.CanvasTexture(image);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const mesh = new THREE.Mesh(geometry, groundMaterial(texture));
+    const water = { waterMask: { value: dry }, anyWater: { value: false }, reach, time, ...skyUniforms() };
+    const mesh = new THREE.Mesh(geometry, groundMaterial(texture, water));
 
-    const tile = { i, j, mesh, texture, g: image.getContext('2d'), version: -1, drawn: null, plants: [], planted: -1, grown: null };
+    const tile = { i, j, mesh, texture, water, mask: null, g: image.getContext('2d'), version: -1, drawn: null, plants: [], planted: -1, grown: null };
     shape(tile);
     scene.add(mesh);
     return tile;
@@ -380,6 +396,7 @@ export function createWorld(canvas, origin) {
     tile.mesh.geometry.dispose();
     tile.mesh.material.dispose();
     tile.texture.dispose();
+    tile.mask?.texture.dispose();
   }
 
   // Draws the land cover and ways on a tile's texture, unless what is on it hasn't changed. It reports whether it drew.
@@ -389,8 +406,9 @@ export function createWorld(canvas, origin) {
     const south = tile.j * TILE_CELLS * STEP_LAT;
     const east = west + TILE_CELLS * STEP_LON;
     const north = south + TILE_CELLS * STEP_LAT;
-    const margin = WAY_M / M_PER_DEG; // a way shows beyond its line
-    const onTile = (f) => f.east >= west - margin && f.west <= east + margin
+    const margin = (WAY_M + BANK_M) / M_PER_DEG; // a way and its bank show beyond its line
+    const marginE = (WAY_M + BANK_M) / eastM; // degrees east are shorter
+    const onTile = (f) => f.east >= west - marginE && f.west <= east + marginE
       && f.north >= south - margin && f.south <= north + margin;
     const under = areas.filter(onTile);
     const on = lines.filter(onTile);
@@ -399,12 +417,13 @@ export function createWorld(canvas, origin) {
     tile.drawn = drawn;
 
     const { g } = tile;
-    const trace = (points) => points.forEach((p, k) => {
+    const tracer = (to) => (points) => points.forEach((p, k) => {
       const x = ((p.lon - west) / (east - west)) * TILE_PX;
       const y = ((north - p.lat) / (north - south)) * TILE_PX;
-      if (k === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
+      if (k === 0) to.moveTo(x, y);
+      else to.lineTo(x, y);
     });
+    const trace = tracer(g);
 
     g.fillStyle = patterns.ground;
     g.fillRect(0, 0, TILE_PX, TILE_PX);
@@ -430,7 +449,29 @@ export function createWorld(canvas, origin) {
       g.resetTransform();
     }
     tile.texture.needsUpdate = true;
+    soak(tile, under, on, tracer);
     return true;
+  }
+
+  // Gives a tile with water its mask, and takes it from one without.
+  function soak(tile, under, on, tracer) {
+    if (!tile.mask && !under.some((area) => area.kind === 'water')) return; // most tiles: spare them a canvas
+    const image = tile.mask?.g.canvas ?? Object.assign(document.createElement('canvas'), { width: MASK_PX, height: MASK_PX });
+    const g = tile.mask?.g ?? image.getContext('2d');
+    const pen = { tilePx: TILE_PX, width: ((WAY_M + 2 * BANK_M) / tileE) * TILE_PX, stretch: tileE / tileN };
+    if (paintWater(g, under, on, tracer(g), pen)) {
+      if (!tile.mask) {
+        tile.mask = { g, texture: new THREE.CanvasTexture(image) };
+        // seen at a shallow angle, far water and dry ways would blur into the bed
+        tile.mask.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      }
+      tile.mask.texture.needsUpdate = true;
+    } else {
+      tile.mask?.texture.dispose();
+      tile.mask = null;
+    }
+    tile.water.waterMask.value = tile.mask?.texture ?? dry;
+    tile.water.anyWater.value = tile.mask !== null;
   }
 
   // Finds what grows on a tile, unless what decides it hasn't changed. It reports whether it looked.
@@ -544,6 +585,7 @@ export function createWorld(canvas, origin) {
     vegetation.fill(x, z, replanted, tiles.values(), flat, heightAt);
     replanted = false;
     vegetation.sway(now / 1000);
+    time.value = now / 1000;
 
     camera.position.set(x, heightAt(here.lat, here.lon) + EYE_M, z);
     camera.rotation.y = yaw ?? 0;
