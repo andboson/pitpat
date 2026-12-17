@@ -72,7 +72,9 @@ function rowStems(points) {
   const n = Math.max(1, Math.round(total / ROW_M));
   let k = 0;
   let before = 0; // the length of the legs passed
-  return Array.from({ length: n + 1 }, (_, t) => {
+  const [first, last] = [points[0], points[points.length - 1]];
+  const closed = first.lat === last.lat && first.lon === last.lon; // it ends on its first tree
+  return Array.from({ length: closed ? n : n + 1 }, (_, t) => {
     const d = (total * t) / n;
     while (k < legs.length - 1 && d > before + legs[k].long) before += legs[k++].long;
     const { a, b, long } = legs[k];
@@ -92,7 +94,8 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
   const height = step.lat * M_PER_DEG;
   const local = (p) => [(p.lon - west) * east, (p.lat - south) * M_PER_DEG]; // meters from the south-west corner
   const margin = (BUSH_M + 1) / M_PER_DEG;
-  const onTile = (f) => f.east >= west - 2 * margin && f.west <= west + step.lon + 2 * margin
+  const side = (BUSH_M + 1) / east; // the same in degrees of longitude, which shorten towards the poles
+  const onTile = (f) => f.east >= west - side && f.west <= west + step.lon + side
     && f.north >= south - margin && f.south <= south + step.lat + margin;
   const edges = (points) => points.slice(1).map((p, k) => [...local(points[k]), ...local(p)]);
   // only those level with the tile: an outline can have thousands, far from it

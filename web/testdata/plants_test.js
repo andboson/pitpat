@@ -147,6 +147,25 @@ for (const areas of [leafy('broadleaved', 'needleleaved'), leafy('needleleaved',
 assert.deepEqual(grown({ trees: stand }), grown({ trees: stand }));
 assert.equal(trees(grown({ trees: [tree([at(20, 20), at(23, 20)])] })).length, 2);
 
+// A grass pitch has no mapped trees struck from it, and mapped trees are not copies of each other.
+assert.equal(trees(grown({ areas: [area('grass', all, { growth: 'pitch' })], trees: stand })).length, 7);
+for (const field of ['size', 'turn', 'tint']) {
+  assert.equal(new Set(trees(grown({ trees: stand })).map((p) => p[field])).size, 7, `mapped ${field} varies`);
+}
+
+// A closed row has one tree where it starts and ends.
+const loop = trees(grown({ trees: [tree(ring(10, 10, 26, 26))] }));
+assert.equal(loop.length, 8);
+assert.equal(new Set(loop.map((p) => xy(p).map(Math.round).join())).size, 8);
+
+// Far north, where a degree of longitude is short, a way just across the east or west edge still counts.
+const north = 116667; // the row of tiles at 70 degrees
+const short = 111195 * Math.cos((north * step.lat * Math.PI) / 180);
+for (const x of [-8, step.lon * short + 8]) {
+  const beyond = [-20, 90].map((y) => ({ lon: i * step.lon + x / short, lat: north * step.lat + y / 111195 }));
+  assert.ok(plantTile(i, north, step, data({ lines: [way(...beyond)] })).length > 0, `${x} m east`);
+}
+
 // A row is spaced by its length, not by how many vertices draw it, and a tree mapped on it is drawn once.
 const spots = (plants) => trees(plants).map((p) => xy(p).map(Math.round)).sort((a, b) => a[0] - b[0]);
 const dense = tree(Array.from({ length: 21 }, (_, k) => at(5 + 2 * k, 10)));

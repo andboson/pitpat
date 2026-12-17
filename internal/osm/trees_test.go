@@ -22,6 +22,7 @@ func Test_Client_Trees(t *testing.T) {
 		row := []mapillary.Point{osmtest.At(20, -300), osmtest.At(20, 300)} // passes by, both ends far off
 		h := &covering{elements: []map[string]any{
 			treeNode(1, osmtest.At(10, 0), map[string]string{"natural": "tree", "leaf_type": "needleleaved"}),
+			treeNode(4, osmtest.At(20, 0), map[string]string{"natural": "tree"}),
 			treeNode(2, osmtest.At(0, 500), map[string]string{"natural": "tree"}), // too far
 			treeNode(3, origin, map[string]string{"highway": "crossing"}),
 			closedWay(1, row, map[string]string{"natural": "tree_row", "leaf_type": "mixed"}),
@@ -37,6 +38,7 @@ func Test_Client_Trees(t *testing.T) {
 			require.False(t, partial)
 			require.Equal(t, []osm.Tree{
 				{Points: []mapillary.Point{osmtest.At(10, 0)}, Leaf: "needleleaved"},
+				{Points: []mapillary.Point{osmtest.At(20, 0)}},
 				{Points: row},
 			}, trees)
 		}
@@ -44,6 +46,19 @@ func Test_Client_Trees(t *testing.T) {
 		require.Len(t, h.queries, 1, "cached")
 		require.Contains(t, h.queries[0], `node["natural"="tree"]`)
 		require.Contains(t, h.queries[0], `way["natural"="tree_row"]`)
+	})
+
+	t.Run("keeps its cache apart from that of the walkable ways", func(t *testing.T) {
+		h := &covering{}
+		c := osmtest.Client(t, h)
+
+		_, _, err := c.Nearby(t.Context(), origin, 100)
+		require.NoError(t, err)
+
+		_, _, err = c.Trees(t.Context(), origin, 100)
+		require.NoError(t, err)
+
+		require.Len(t, h.queries, 2, "the trees are asked for, not read from the ways' cache")
 	})
 
 	t.Run("fails with no map data", func(t *testing.T) {
