@@ -3,6 +3,7 @@
 package osm
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -169,7 +170,7 @@ func around[T any](ctx context.Context, c *Client, l layer[T], at circle) ([]T, 
 	loaded := false
 
 	cells := cellsWithin(at.p, at.radiusM)
-	// a failure pauses all downloads, so a cell that failed waits behind the others, the latest failure last
+	// when every server fails all downloads pause, so a cell that failed waits behind the others, the latest failure last
 	slices.SortStableFunc(cells, func(a, b cell) int { return c.failedAt(l.file(a)).Compare(c.failedAt(l.file(b))) })
 
 	for _, in := range cells {
@@ -299,7 +300,7 @@ func download[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]byt
 	for i := range c.Servers {
 		s := &c.Servers[i]
 		if time.Now().Before(s.down) {
-			errs = append(errs, fmt.Errorf("%s: backing off: %w", s.URL, s.failure))
+			errs = append(errs, fmt.Errorf("%s: backing off: %w", s.URL, cmp.Or(s.failure, ErrUnavailable))) // none kept after a 429 given up on
 
 			continue
 		}
