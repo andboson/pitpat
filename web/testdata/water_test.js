@@ -75,7 +75,9 @@ const [water, haze] = ['skyColour(r)', '#include <fog_fragment>'].map((s) => sha
 if (water < 0 || water > haze) fail('no water before the haze');
 // The shader can't run here, so each thing the water does is held to the line that does it.
 const lines = {
-  'the sky colour is defined': 'vec3 skyColour(vec3 dir) {\n    return mix(horizon, zenith, sqrt(max(dir.y, 0.0)));',
+  'the sky is blue, deeper overhead': 'vec3 blue = mix(horizon, zenith, sqrt(max(dir.y, 0.0)));',
+  'clouds drift': '+ time * vec2(0.012, 0.004);',
+  'the sky has clouds': 'return mix(blue, white, c);',
   'dry tiles skip the samples': 'if (anyWater) {',
   'the mask is read where it was painted': 'texture2D(waterMask, mask).r',
   'the bank is sampled around': 'texture2D(waterMask, mask + reach * (i % 2 == 0 ? 1.0 : 0.5) * vec2(cos(a), sin(a))).r / 8.0',

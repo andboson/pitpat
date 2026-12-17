@@ -12,7 +12,7 @@ const EYE_M = 1.7;
 const WAY_M = 3; // drawn width of every way
 const HORIZON = 0xc4daf0; // the sky at the horizon, and the haze
 const ZENITH = 0x3f7fd0;
-const SUN = new THREE.Vector3(0.4, 0.75, 0.53).normalize(); // a summer day's, in the south-east
+const SUN = new THREE.Vector3(0.4, 0.32, 0.53).normalize(); // a summer morning's, in the south-east, low enough to see
 const FOG_M = [50, 200]; // where the haze starts and where it hides everything
 const DATA_M = 250; // how far around the walker the server lists ways, land cover, buildings and trees
 const VIEW_M = 220; // ground is built this far around the walker
@@ -41,17 +41,18 @@ let windows; // the wall texture, repeating
 let dry; // the water mask of a tile with no water
 
 // The uniforms of everything that shows the sky.
-const skyUniforms = () => ({
+const skyUniforms = (time) => ({
+  time,
   horizon: { value: new THREE.Color(HORIZON) },
   zenith: { value: new THREE.Color(ZENITH) },
   sun: { value: SUN },
 });
 
-function skyDome() {
+function skyDome(time) {
   return new THREE.Mesh(
     new THREE.SphereGeometry(450, 32, 16),
     new THREE.ShaderMaterial({
-      uniforms: skyUniforms(),
+      uniforms: skyUniforms(time),
       vertexShader: `varying vec3 dir;
         void main() {
           dir = position;
@@ -63,7 +64,10 @@ function skyDome() {
           vec3 d = normalize(dir);
           float s = max(dot(d, sun), 0.0);
           vec3 sky = skyColour(d);
-          gl_FragColor = vec4(sky + vec3(1.0, 0.9, 0.7) * (pow(s, 900.0) + 0.12 * pow(s, 12.0)), 1.0);
+          float clear = 1.0 - 0.85 * cloud(d); // clouds hide the disc and dull its glow
+          float disc = smoothstep(0.9993, 0.9996, s);
+          sky += vec3(1.0, 0.9, 0.7) * clear * (2.0 * disc + 0.5 * pow(s, 200.0) + 0.15 * pow(s, 12.0));
+          gl_FragColor = vec4(sky, 1.0);
           #include <colorspace_fragment>
         }`,
       side: THREE.BackSide,
@@ -83,6 +87,31 @@ function groundMaterial(texture, water) {
       '#include <map_fragment>',
       '#include <map_fragment>\ndiffuseColor.rgb *= 0.55 + 0.9 * texture2D(grain, vMapUv * 24.0).r;',
     )}`;
+    // Bumps are shading only, so nothing standing on the ground has to know of them. Each size of bump fades out as a
+    // pixel grows too long to tell it apart, or it would shimmer. noise and waterAt are the water's, declared above this
+    // shader by addWater.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
+      {
+        vec2 p = waterAt.xz;
+        float near = 1.0 - smoothstep(20.0, 70.0, distance(cameraPosition, waterAt));
+        // grey is asphalt or paving, which is flat: only earth and green have bumps
+        float high = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+        float low = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+        near *= smoothstep(0.25, 0.5, (high - low) / max(high, 0.001));
+        float pixel = length(fwidth(p)); // meters of ground a pixel covers
+        vec2 seen = 1.0 - smoothstep(vec2(0.3, 0.09), vec2(0.6, 0.2), vec2(pixel)); // the large bumps, the small
+        float h = bump(p, seen);
+        vec2 slope = vec2(bump(p + vec2(0.05, 0.0), seen) - h, bump(p + vec2(0.0, 0.05), seen) - h) / 0.05;
+        normal = normalize(normal - near * (viewMatrix * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
+        diffuseColor.rgb *= 1.0 + near * 0.4 * (h - 0.3); // hollows are darker than the tops
+      }`,
+    ).replace('void main() {', `float bump(vec2 p, vec2 seen) { // meters high, exaggerated to catch the light
+        // bumps not seen are level at their mean height, so the ground keeps its brightness
+        return 0.45 * mix(0.5, noise(p * 0.8), seen.x) + 0.16 * mix(0.5, noise(p * 2.7), seen.y);
+      }
+      void main() {`);
   };
   addWater(material, water);
   return material;
@@ -114,10 +143,11 @@ export function createWorld(canvas, origin) {
   scene.background = new THREE.Color(HORIZON);
   scene.fog = new THREE.Fog(HORIZON, ...FOG_M);
   const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 500);
-  const sky = skyDome();
+  const time = { value: 0 }; // moves the clouds and the water
+  const sky = skyDome(time);
   sky.renderOrder = -1;
   const sunlight = new THREE.DirectionalLight(0xfff1dc, 2.2);
-  sunlight.position.copy(SUN);
+  sunlight.position.set(SUN.x, 0.75, 0.53); // higher than the sun seen, or the ground would be dim
   scene.add(sky, sunlight, new THREE.HemisphereLight(0xcfe0ff, 0x8a7a5c, 1.5));
 
   // Meters east (x) and south (z) of the origin, which is flat enough for the length of a walk.
@@ -129,7 +159,6 @@ export function createWorld(canvas, origin) {
   const cellN = STEP_LAT * M_PER_DEG;
   const tileE = TILE_CELLS * cellE;
   const tileN = TILE_CELLS * cellN;
-  const time = { value: 0 }; // moves the water
   const reach = { value: new THREE.Vector2(BANK_M / tileE, BANK_M / tileN).divideScalar(1 + 2 * PAD) };
   // The pen that draws ways is stretched to fit the tile; their patterns are squeezed as much, so they still repeat a
   // whole number of times across it and match the next tile's.
@@ -381,7 +410,7 @@ export function createWorld(canvas, origin) {
     const texture = new THREE.CanvasTexture(image);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const water = { waterMask: { value: dry }, anyWater: { value: false }, reach, time, ...skyUniforms() };
+    const water = { waterMask: { value: dry }, anyWater: { value: false }, reach, ...skyUniforms(time) };
     const mesh = new THREE.Mesh(geometry, groundMaterial(texture, water));
 
     const tile = { i, j, mesh, texture, water, mask: null, g: image.getContext('2d'), version: -1, drawn: null, plants: [], planted: -1, grown: null };

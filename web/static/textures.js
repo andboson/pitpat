@@ -57,13 +57,11 @@ export function grain() {
   return canvas;
 }
 
-// The fill of each kind of ground; "ground" is what unmapped land looks like.
+// The fill of each kind of ground; "ground" is what unmapped land looks like: short turf, with no patch large enough to
+// be seen repeating.
 export function groundPatterns() {
   return {
-    ground: texture(1, '#8b8a5c', [
-      ['rgba(120,100,60,.25)', 300, 14, 10], ['rgba(150,160,90,.3)', 300, 12, 9],
-      ['#77734b', 2500, 2, 2], ['#a3a06c', 2500, 2, 2],
-    ]),
+    ground: texture(1, '#5f9440', [['#558839', 6000, 1, 3], ['#6aa047', 6000, 1, 3], ['#7cae52', 1200, 1, 2]]),
     grass: texture(2, '#5c8f36', [
       ['rgba(130,170,60,.25)', 200, 16, 12], ['#477528', 4000, 2, 3], ['#7db04a', 3500, 2, 3], ['#97bd55', 600, 2, 2],
     ]),
