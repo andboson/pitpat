@@ -655,14 +655,21 @@ func Test_Walk_generated(t *testing.T) {
 }
 
 func Test_Walk_generated_pausedServers(t *testing.T) {
+	var calls atomic.Int64
+
 	e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	begin := call{method: http.MethodPost, target: "/api/walk", body: `{"lat":51.505,"lon":0.005}`}
 
-	for range 2 { // the second start asks no server: they are paused
-		require.JSONEq(t, `{"error":"map_server_error"}`, e.do(t, begin).Body.String())
-	}
+	require.JSONEq(t, `{"error":"map_server_error"}`, e.do(t, begin).Body.String())
+
+	asked := calls.Load()
+	require.Positive(t, asked)
+
+	require.JSONEq(t, `{"error":"map_server_error"}`, e.do(t, begin).Body.String())
+	require.Equal(t, asked, calls.Load(), "the paused server is not asked again")
 }
 
 func Test_Walk_stalledPathLoad(t *testing.T) {
