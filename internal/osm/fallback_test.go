@@ -151,6 +151,27 @@ func Test_Client_fallback(t *testing.T) {
 	})
 }
 
+func Test_Client_hungServer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var main []time.Time
+
+		c := servers(t, counted(&main, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }), ok())
+		near := func(north float64) {
+			_, _, err := c.Nearby(t.Context(), osmtest.At(north, 0), 25) // a cell of its own
+			require.NoError(t, err)
+		}
+
+		near(0)
+		time.Sleep(29 * time.Second)
+		near(2000)
+		require.Len(t, main, 1, "paused for as long as it held the download")
+
+		time.Sleep(2 * time.Second)
+		near(4000)
+		require.Len(t, main, 2)
+	})
+}
+
 func Test_Client_bothFail(t *testing.T) {
 	unreachable := errors.New("connection refused")
 

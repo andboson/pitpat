@@ -343,7 +343,12 @@ func ask[T any](ctx context.Context, c *Client, s *Server, l layer[T], at cell) 
 		s.failure = err
 
 		if s.down.Before(time.Now()) {
-			s.down = time.Now().Add(failurePause)
+			pause := failurePause
+			if errors.Is(err, context.DeadlineExceeded) {
+				pause = requestTimeout // a hung server holds the slot that long every time it is asked
+			}
+
+			s.down = time.Now().Add(pause)
 		}
 	}
 

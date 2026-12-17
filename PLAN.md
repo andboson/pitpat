@@ -85,7 +85,9 @@ Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserC
   is in `web/static/credits.html`. No published rate limit; download one tile at a time, pause after a failure.
 - Overpass API (public, shared; overpass-api.de and the backup overpass.private.coffee, fixed in code): identify
   the app, one request at a time at least a second apart, cache what was downloaded, give a server 30 s to answer,
-  and pause it after a failure (longer after `429`). Each server has its own spacing and pause.
+  and pause it after a failure (longer after `429` or no answer in time). Each server has its own spacing and pause.
+  The backup's rules ([public instances](https://wiki.openstreetmap.org/wiki/Overpass_API)): private.coffee may be
+  used in any project, with no rate limit, and asks to be told before large-scale use.
 
 ## Work breakdown
 

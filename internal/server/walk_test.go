@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -483,11 +484,23 @@ func Test_Walk_generated_starts(t *testing.T) {
 func Test_pathFailed_cancelled(t *testing.T) {
 	// a download given up on is both unavailable and cancelled: nothing failed
 	k := &walks{}
-	rec := httptest.NewRecorder()
-	k.pathFailed(rec, "walk start failed", fmt.Errorf("%w: %w", osm.ErrUnavailable, context.Canceled))
 
-	require.Equal(t, statusClientClosed, rec.Code)
-	require.Empty(t, rec.Body.String())
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"a path load": func(w http.ResponseWriter) {
+			k.pathFailed(w, "walk start failed", fmt.Errorf("%w: %w", osm.ErrUnavailable, context.Canceled))
+		},
+		"a start after a server's error": func(w http.ResponseWriter) {
+			k.startFailed(w, errors.Join(osm.ErrServer, context.Canceled))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			answer(rec)
+
+			require.Equal(t, statusClientClosed, rec.Code)
+			require.Empty(t, rec.Body.String())
+		})
+	}
 }
 
 func Test_Walk_generated(t *testing.T) {
