@@ -67,6 +67,7 @@ func Test_Client_Cover_plants(t *testing.T) {
 		"a broadleaf wood":   {tags: map[string]string{"natural": "wood", "leaf_type": "broadleaved"}, leaf: "broadleaved"},
 		"a mixed wood":       {tags: map[string]string{"natural": "wood", "leaf_type": "mixed"}},
 		"a park":             {tags: map[string]string{"leisure": "park"}, growth: osm.Park},
+		"a park over scrub":  {tags: map[string]string{"leisure": "park", "natural": "scrub"}, growth: osm.Park},
 		"a garden":           {tags: map[string]string{"leisure": "garden"}, growth: osm.Park},
 		"scrub":              {tags: map[string]string{"natural": "scrub"}, growth: osm.Scrub},
 		"a sports pitch":     {tags: map[string]string{"leisure": "pitch"}, growth: osm.Pitch},

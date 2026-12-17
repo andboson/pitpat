@@ -67,7 +67,7 @@ console.log(JSON.stringify([
 	require.JSONEq(t, `[[102, 105, 203, 205], [100, 110, 200, 220], [110, 110, 205, 206]]`, string(out))
 }
 
-func Test_plantTile(t *testing.T) {
+func Test_plantTile_growsByTheMap(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")

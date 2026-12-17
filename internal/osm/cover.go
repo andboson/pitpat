@@ -28,7 +28,7 @@ type Growth string
 const (
 	Park  Growth = "park" // gardens too
 	Scrub Growth = "scrub"
-	Pitch Growth = "pitch" // for sport: nothing grows on it
+	Pitch Growth = "pitch" // for sport: only a mapped tree grows on it
 )
 
 var growths = map[string]Growth{"leisure=park": Park, "leisure=garden": Park, "natural=scrub": Scrub, "leisure=pitch": Pitch}
