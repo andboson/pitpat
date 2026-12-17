@@ -49,10 +49,7 @@ func (c *Client) Buildings(ctx context.Context, p mapillary.Point, radiusM float
 	}
 
 	// every way of the same cells: a large building can be entered far outside the radius
-	all := walkLayer
-	all.near = func(way, circle) bool { return true }
-
-	ways, waysPartial, err := around(ctx, c, all, circle{p, radiusM})
+	ways, waysPartial, err := around(ctx, c, everyWay(), circle{p, radiusM})
 	if err != nil {
 		return nil, false, err
 	}
@@ -60,7 +57,12 @@ func (c *Client) Buildings(ctx context.Context, p mapillary.Point, radiusM float
 	found = slices.DeleteFunc(found, func(f footprint) bool { return slices.ContainsFunc(ways, f.entered) })
 
 	// and in the other cells those left reach into
-	beyond, beyondPartial, err := c.waysBeyond(ctx, circle{p, radiusM}, found)
+	checked := map[string]bool{}
+	for _, w := range ways {
+		checked[walkLayer.id(w)] = true
+	}
+
+	beyond, beyondPartial, err := c.waysBeyond(ctx, circle{p, radiusM}, found, checked)
 	if err != nil {
 		return nil, false, err
 	}
@@ -78,8 +80,19 @@ func (c *Client) Buildings(ctx context.Context, p mapillary.Point, radiusM float
 	return out, partial || waysPartial || beyondPartial, nil
 }
 
-// waysBeyond lists the ways of the cells the footprints reach outside those around at; it fails only when ctx ends.
-func (c *Client) waysBeyond(ctx context.Context, at circle, found []footprint) ([]way, bool, error) {
+// everyWay is walkLayer without its distance limit.
+func everyWay() layer[way] {
+	all := walkLayer
+	all.near = func(way, circle) bool { return true }
+
+	return all
+}
+
+// waysBeyond lists the unchecked ways of the cells the footprints reach outside those around at; it fails only when
+// ctx ends.
+func (c *Client) waysBeyond(
+	ctx context.Context, at circle, found []footprint, checked map[string]bool,
+) ([]way, bool, error) {
 	near := cellsWithin(at.p, at.radiusM)
 	cells := slices.DeleteFunc(cellsWithin(at.p, at.radiusM+reachM), func(in cell) bool {
 		return slices.Contains(near, in) || !slices.ContainsFunc(found, func(f footprint) bool { return f.spans(in) })
@@ -107,7 +120,7 @@ func (c *Client) waysBeyond(ctx context.Context, at circle, found []footprint) (
 			continue
 		}
 
-		out = append(out, ways...)
+		out = appendNear(out, checked, ways, everyWay(), at)
 	}
 
 	return out, partial, nil

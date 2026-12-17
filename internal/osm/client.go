@@ -188,7 +188,7 @@ func around[T any](ctx context.Context, c *Client, l layer[T], at circle) ([]T, 
 
 // appendNear adds the items near the point that no earlier cell answered with.
 //
-//nolint:revive // argument-limit: the loop body of around, split off for its complexity
+//nolint:revive // argument-limit: a helper for the loops of around and waysBeyond, which pass what each needs
 func appendNear[T any](out []T, listed map[string]bool, items []T, l layer[T], at circle) []T {
 	for _, item := range items {
 		if id := l.id(item); !listed[id] && l.near(item, at) {
