@@ -14,6 +14,10 @@ const HORIZON = 0xc4daf0; // the sky at the horizon, and the haze
 const ZENITH = 0x3f7fd0;
 const SUN = new THREE.Vector3(0.4, 0.32, 0.53).normalize(); // a summer morning's, in the south-east, low enough to see
 const FOG_M = [50, 200]; // where the haze starts and where it hides everything
+// The light falls from the sun's side, but from higher than the sun is seen, so shadows don't swallow the ways.
+const LIGHT = new THREE.Vector3(0.4, 0.45, 0.53).normalize();
+const SHADOW_M = 60; // things this far around the walker cast shadows
+const SHADOW_PX = 2048; // a side of the shadow map
 const DATA_M = 250; // how far around the walker the server lists ways, land cover, buildings and trees
 const VIEW_M = 220; // ground is built this far around the walker
 const REFETCH_M = 50; // ask for the data again this far from where it was last asked for
@@ -66,7 +70,7 @@ function skyDome(time) {
           vec3 sky = skyColour(d);
           float clear = 1.0 - 0.85 * cloud(d); // clouds hide the disc and dull its glow
           float disc = smoothstep(0.9993, 0.9996, s);
-          sky += vec3(1.0, 0.9, 0.7) * clear * (2.0 * disc + 0.5 * pow(s, 200.0) + 0.15 * pow(s, 12.0));
+          sky += vec3(1.0, 0.9, 0.7) * clear * (2.0 * disc + 0.7 * pow(s, 150.0) + 0.3 * pow(s, 10.0));
           gl_FragColor = vec4(sky, 1.0);
           #include <colorspace_fragment>
         }`,
@@ -105,11 +109,11 @@ function groundMaterial(texture, water) {
         float h = bump(p, seen);
         vec2 slope = vec2(bump(p + vec2(0.05, 0.0), seen) - h, bump(p + vec2(0.0, 0.05), seen) - h) / 0.05;
         normal = normalize(normal - near * (viewMatrix * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
-        diffuseColor.rgb *= 1.0 + near * 0.4 * (h - 0.3); // hollows are darker than the tops
+        diffuseColor.rgb *= 1.0 + near * 0.4 * (h - 0.2); // hollows are darker than the tops
       }`,
     ).replace('void main() {', `float bump(vec2 p, vec2 seen) { // meters high, exaggerated to catch the light
         // bumps not seen are level at their mean height, so the ground keeps its brightness
-        return 0.45 * mix(0.5, noise(p * 0.8), seen.x) + 0.16 * mix(0.5, noise(p * 2.7), seen.y);
+        return 0.3 * mix(0.5, noise(p * 0.8), seen.x) + 0.1 * mix(0.5, noise(p * 2.7), seen.y);
       }
       void main() {`);
   };
@@ -121,6 +125,10 @@ function groundMaterial(texture, water) {
 export function createWorld(canvas, origin) {
   renderer ??= new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; // of the lit scenery; the sky keeps the colours of the haze
+  renderer.toneMappingExposure = 1.15;
   patterns ??= groundPatterns();
   if (!fine) {
     fine = new THREE.CanvasTexture(grain());
@@ -146,9 +154,27 @@ export function createWorld(canvas, origin) {
   const time = { value: 0 }; // moves the clouds and the water
   const sky = skyDome(time);
   sky.renderOrder = -1;
-  const sunlight = new THREE.DirectionalLight(0xfff1dc, 2.2);
-  sunlight.position.set(SUN.x, 0.75, 0.53); // higher than the sun seen, or the ground would be dim
-  scene.add(sky, sunlight, new THREE.HemisphereLight(0xcfe0ff, 0x8a7a5c, 1.5));
+  const sunlight = new THREE.DirectionalLight(0xffdcae, 4.2);
+  sunlight.castShadow = true;
+  sunlight.shadow.mapSize.set(SHADOW_PX, SHADOW_PX);
+  Object.assign(sunlight.shadow.camera, { left: -SHADOW_M, right: SHADOW_M, bottom: -SHADOW_M, top: SHADOW_M, far: 400 });
+  sunlight.shadow.normalBias = 0.08;
+  sunlight.shadow.bias = -0.0003;
+  scene.add(sky, sunlight, sunlight.target, new THREE.HemisphereLight(0xbcd2ff, 0x8a7a5c, 1.4));
+
+  // The shadows' square goes with the walker, a whole texel of the map at a time, so their edges don't crawl.
+  const lightRight = new THREE.Vector3(0, 1, 0).cross(LIGHT).normalize();
+  const lightUp = LIGHT.clone().cross(lightRight);
+  function light(position) {
+    const texel = (2 * SHADOW_M) / SHADOW_PX;
+    const { target } = sunlight;
+    target.position.copy(position);
+    for (const axis of [lightRight, lightUp]) {
+      const at = position.dot(axis);
+      target.position.addScaledVector(axis, Math.round(at / texel) * texel - at);
+    }
+    sunlight.position.copy(target.position).addScaledVector(LIGHT, 200);
+  }
 
   // Meters east (x) and south (z) of the origin, which is flat enough for the length of a walk.
   const eastM = M_PER_DEG * Math.cos((origin.lat * Math.PI) / 180);
@@ -276,6 +302,7 @@ export function createWorld(canvas, origin) {
   const walls = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ map: windows }));
   const roofs = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color: 0x8d6f63 }));
   scene.add(walls, roofs);
+  for (const mesh of [walls, roofs]) mesh.castShadow = mesh.receiveShadow = true;
 
   // The lowest and highest ground under a footprint: of all the samples around it, so no wall can hang above the
   // ground between them.
@@ -412,6 +439,7 @@ export function createWorld(canvas, origin) {
     texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
     const water = { waterMask: { value: dry }, anyWater: { value: false }, reach, ...skyUniforms(time) };
     const mesh = new THREE.Mesh(geometry, groundMaterial(texture, water));
+    mesh.receiveShadow = true;
 
     const tile = { i, j, mesh, texture, water, mask: null, g: image.getContext('2d'), version: -1, drawn: null, plants: [], planted: -1, grown: null };
     shape(tile);
@@ -619,6 +647,7 @@ export function createWorld(canvas, origin) {
     camera.position.set(x, heightAt(here.lat, here.lon) + EYE_M, z);
     camera.rotation.y = yaw ?? 0;
     sky.position.copy(camera.position);
+    light(camera.position);
 
     const { clientWidth: w, clientHeight: h } = canvas;
     const size = renderer.getSize(new THREE.Vector2());
@@ -637,6 +666,7 @@ export function createWorld(canvas, origin) {
     tiles.forEach(disposeTile);
     tiles.clear();
     vegetation.dispose();
+    sunlight.dispose(); // its shadow map
     sky.geometry.dispose();
     sky.material.dispose();
     for (const mesh of [walls, roofs]) {

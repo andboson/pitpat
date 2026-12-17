@@ -73,6 +73,7 @@ const shader = { vertexShader, fragmentShader, uniforms: { ...uniforms } };
 material.onBeforeCompile(shader);
 const [water, haze] = ['skyColour(r)', '#include <fog_fragment>'].map((s) => shader.fragmentShader.lastIndexOf(s));
 if (water < 0 || water > haze) fail('no water before the haze');
+if (water < shader.fragmentShader.indexOf('#include <tonemapping_fragment>')) fail('the reflected sky is tone mapped');
 // The shader can't run here, so each thing the water does is held to the line that does it.
 const lines = {
   'the sky is blue, deeper overhead': 'vec3 blue = mix(horizon, zenith, sqrt(max(dir.y, 0.0)));',
