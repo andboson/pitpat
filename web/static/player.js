@@ -315,8 +315,21 @@ function current() {
   return i;
 }
 
+// Frames drawn a second by the 3D view, averaged over half a second; nothing for a Photo walk.
+let frames = 0;
+let countedFrom = 0;
+function countFrame() {
+  frames++;
+  const now = performance.now();
+  if (now - countedFrom < 500) return;
+  document.getElementById('hud-fps').textContent = world ? `${Math.round((frames * 1000) / (now - countedFrom))} FPS` : '';
+  frames = 0;
+  countedFrom = now;
+}
+
 function loop(id) {
   if (id !== session) return;
+  countFrame();
   const i = current();
   if (!generated) {
     if (i !== shown) show(i);
