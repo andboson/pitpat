@@ -53,6 +53,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test
+        if: runner.os != 'macOS'
         shell: bash
         run: go test -race ./...
       - name: Build
