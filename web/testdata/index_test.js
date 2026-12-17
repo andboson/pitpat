@@ -15,6 +15,7 @@ globalThis.location = { search: KIND && `?continue=old&kind=${KIND}` };
 globalThis.fetch = async () => ({ ok: true, json: async () => ({ mapillaryTokenSet: false }) });
 
 // PAGE
+location.search = ''; // player.js takes the query off before the settings answer
 await new Promise((r) => setImmediate(r));
 
 const shown = KIND === 'generated';
