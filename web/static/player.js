@@ -393,10 +393,11 @@ function hud(i) {
   let text = end && i === steps.length - 1 ? 'End of the road. No unvisited way on.' : '';
   if (stalled) text = "Couldn't load more of the path, retrying…";
   if (!text && worldFailed) text = "This browser can't draw the 3D view. The walk goes on, follow it on the mini-map.";
-  if (!text) text = world?.notice() ?? '';
-  const loading = !generated && shown < 0; // no photo on screen yet
+  // no photo on screen yet, or no map ways in the 3D world, without which a walker on a bridge is shown below it
+  const loading = generated ? !worldFailed && !world?.ready() : shown < 0;
   player.classList.toggle('loading', loading);
-  if (!text && loading) text = 'Loading the first photo…';
+  if (!text && loading) text = generated ? 'Loading the map…' : 'Loading the first photo…';
+  if (!text) text = world?.notice() ?? '';
   if (status.textContent !== text) status.textContent = text; // a rewrite would be announced again
   status.hidden = !status.textContent;
 

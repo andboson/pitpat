@@ -715,5 +715,8 @@ export function createWorld(canvas, origin) {
     return said.join(' ');
   };
 
-  return { render, close, notice };
+  // Until the ways have arrived, or failed to, there is no deck for a walker starting on a bridge to stand on.
+  const ready = () => ways.tried;
+
+  return { render, close, notice, ready };
 }

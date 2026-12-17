@@ -69,6 +69,19 @@ func Test_Client_Nearby_bridges(t *testing.T) {
 		require.Len(t, ways, 3)
 	})
 
+	t.Run("follows the bridge from a way's first node", func(t *testing.T) {
+		bridge := map[string]string{"bridge": "yes"}
+		c := osmtest.Client(t, osmtest.Cells(
+			tagged(bridge, node(2, 0, 200), node(1, 0, 0)),
+			tagged(bridge, node(3, 0, 400), node(2, 0, 200)),
+		))
+
+		ways, _, err := c.Nearby(t.Context(), osmtest.At(0, 0), 100)
+
+		require.NoError(t, err)
+		require.Len(t, ways, 2)
+	})
+
 	// The first cell ends about 346 m east of the origin: the third way is only in the next one.
 	long := osmtest.Cells(
 		tagged(map[string]string{"bridge": "yes"}, node(1, 0, 0), node(2, 0, 600)),

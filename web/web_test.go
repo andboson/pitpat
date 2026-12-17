@@ -81,6 +81,24 @@ func Test_decks_bridges(t *testing.T) {
 	runNodeCases(t, "bridge.js", "testdata/bridge_test.js")
 }
 
+// The Generated world draws the bridges as decks, keeps the walker's eye on them and says when it has the map ways.
+func Test_world_bridges(t *testing.T) {
+	src, err := fs.ReadFile(web.Static, "world.js")
+	require.NoError(t, err)
+
+	// The modules it imports can't load here; the cases stand in for them.
+	script := regexp.MustCompile(`(?m)^import .*$`).ReplaceAllString(string(src), "")
+	runScriptCases(t, strings.Replace(script, "export function", "function", 1), "testdata/world_test.js", "")
+}
+
+// The loader of a Generated walk hides the 3D view, which keeps its size and so goes on loading.
+func Test_index_loaderHidesWorld(t *testing.T) {
+	html, err := fs.ReadFile(web.Static, "index.html")
+	require.NoError(t, err)
+
+	require.Contains(t, string(html), "#player.generated.loading #world { visibility: hidden; }")
+}
+
 // runNodeCases runs the cases against a static module with Node, when it is installed.
 func runNodeCases(t *testing.T, module, casesFile string) {
 	t.Helper()

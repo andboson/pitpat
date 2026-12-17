@@ -108,7 +108,9 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
   const near = lines.filter(onTile);
   // grass and bushes line the ways on the ground, not the decks over it
   const ways = near.filter((line) => !line.bridge).flatMap((line) => segments(line.points));
-  const overhead = near.filter((line) => line.bridge).map((line) => [line.widthM / 2, segments(line.points)]);
+  // A deck reaches further than a way, up to half of the server's widest (30 m) and DECK_M.tree, so none of its legs
+  // is left out for being far from the tile.
+  const overhead = lines.filter((line) => line.bridge).map((line) => [line.widthM / 2, edges(line.points)]);
   // nothing grows through a deck: room is how far from its edge
   const decked = (p, room) => overhead.some(([half, legs]) => distance(p, legs) < half + room);
   const ground = areas.filter(onTile).map((a) => ({ ...a, edges: level(a.rings.flatMap(edges)) }));

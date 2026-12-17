@@ -14,7 +14,6 @@ const LOW = ['boardwalk', 'low_water_crossing', 'culvert']; // bridges never rai
 export const grounded = (lines) => lines.filter((line) => !line.bridge);
 
 const key = (p) => `${p.lat},${p.lon}`; // ways that meet share a node, so its numbers are the same in both
-const ends = (line) => [key(line.points[0]), key(line.points[line.points.length - 1])];
 
 // Which way end carries on from which: at every node the straightest two of a kind are joined, and so on for those
 // left. An end is "id end", end being 0 for a way's first node and 1 for its last.
@@ -106,6 +105,9 @@ export function decks(lines, flat, ground) {
   for (const deck of all) {
     for (const point of deck.points.slice(1, -1)) within.set(key(point), [...within.get(key(point)) ?? [], deck]);
   }
+  // Crossing decks are level where they cross: the first made sets the height. Those never raised go first, then the
+  // shorter, as they can rise the least.
+  all.sort((a, b) => a.raised - b.raised || length(a) - length(b));
   const left = (deck) => [deck.points[0], deck.points[deck.points.length - 1]].flatMap((p) => within.get(key(p)) ?? []);
   // a branch comes after the deck it leaves, however long each is, to start from its height
   const order = new Set();
@@ -120,18 +122,25 @@ export function decks(lines, flat, ground) {
   const nodes = new Map(); // the height of each node on a deck made so far
   for (const deck of order) {
     const { samples, width } = deck;
-    const long = length(deck);
-    const [h0, h1] = [0, samples.length - 1].map((k) => {
-      const at = k ? deck.points[deck.points.length - 1] : deck.points[0];
-      return nodes.get(key(at)) ?? ground(samples[k].x, samples[k].z);
-    });
     let high = -Infinity;
     for (const { x, z, rx, rz } of samples) {
       for (const side of [-width / 2, 0, width / 2]) high = Math.max(high, ground(x + rx * side, z + rz * side));
     }
+    // the heights fixed along it: its ends, and where it crosses a deck made before
+    const fixed = deck.points.flatMap((point, k) => {
+      const end = k === 0 || k === deck.points.length - 1;
+      const made = nodes.get(key(point));
+      if (!end && made === undefined) return [];
+      const [x, z] = flat(point);
+      const p = k === deck.points.length - 1 ? samples[samples.length - 1] : samples.find((q) => q.x === x && q.z === z);
+      return [{ s: p.s, h: made ?? ground(x, z) }];
+    });
+    let k = 1;
     for (const p of samples) {
-      const line = h0 + ((h1 - h0) * p.s) / long;
-      const ramps = Math.min(high + CLEAR_M, h0 + p.s * RAMP, h1 + (long - p.s) * RAMP);
+      while (k < fixed.length - 1 && p.s > fixed[k].s) k++;
+      const [a, b] = [fixed[k - 1], fixed[k]];
+      const line = a.h + ((b.h - a.h) * (p.s - a.s)) / (b.s - a.s || 1);
+      const ramps = Math.min(high + CLEAR_M, a.h + (p.s - a.s) * RAMP, b.h + (b.s - p.s) * RAMP);
       p.y = deck.raised ? Math.max(line, ramps) : line;
     }
     for (const point of deck.points) nodes.set(key(point), heightAt(samples, flat(point)));
@@ -180,8 +189,8 @@ function section({ x, y, z, rx, rz }, left, right, low, high) {
   return [at(left, high), at(right, high), at(right, low), at(left, low)];
 }
 
-// Whether a place on one deck is on another one too, where a railing would bar the way.
-const onOther = (all, deck, [x, y, z]) => all.some((other) => other !== deck && other.samples.slice(1).some((b, k) => {
+// Whether a post would stand on a deck's walkway, another's or its own round a sharp bend, where it would bar the way.
+const onOther = (all, [x, y, z]) => all.some((other) => other.samples.slice(1).some((b, k) => {
   const a = other.samples[k];
   if (Math.abs(x - a.x) > other.width + SAMPLE_M) return false; // far off, and this runs for every post
   const dx = b.x - a.x;
@@ -210,9 +219,9 @@ export function deckMesh(all) {
           { ...p, x: p.x + p.rz * along, z: p.z - p.rx * along }, middle - 0.05, middle + 0.05, 0, RAIL_M - 0.1,
         ));
         const top = (q) => section(q, middle - 0.06, middle + 0.06, RAIL_M - 0.1, RAIL_M);
-        if (onOther(all, deck, top(p)[0])) continue; // neither a post nor the rail on from it
+        if (onOther(all, top(p)[0])) continue; // neither a post nor the rail on from it
         prism(out.rail, ...post, true, true);
-        if (next && !onOther(all, deck, top(next)[0])) prism(out.rail, top(p), top(next), true, true);
+        if (next && !onOther(all, top(next)[0])) prism(out.rail, top(p), top(next), true, true);
       }
     });
   }

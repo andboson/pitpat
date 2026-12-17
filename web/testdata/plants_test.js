@@ -209,3 +209,11 @@ assert.deepEqual(again, grown(here));
 const later = grown({ ...here, buildings: [house(block)] });
 const known = new Set(grown(here).map((p) => JSON.stringify(p)));
 assert.ok(later.length < known.size && later.every((p) => known.has(JSON.stringify(p))));
+
+// The widest deck keeps the trees off, though its line runs well outside the tile.
+const forest = area('forest', all);
+const wide = (x) => boxed([at(x, -100), at(x, 200)], { points: [at(x, -100), at(x, 200)], bridge: 'yes', widthM: 30 });
+const nearEdge = (plants) => trees(plants).filter((p) => xy(p)[0] < 3);
+assert.ok(nearEdge(grown({ areas: [forest] })).length > 0, 'trees there without it');
+assert.equal(nearEdge(grown({ areas: [forest], lines: [wide(-14)] })).length, 0, 'none through its edge');
+assert.equal(grown({ lines: [wide(-14)], trees: [tree([at(1, 30)])] }).length, 0, 'a mapped one neither');

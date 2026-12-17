@@ -144,3 +144,40 @@ const crossing = decks([way(1, [0, 100], { bridge: 'culvert' }), north(2, at(50,
 const low = corners(deckMesh(crossing.filter((d) => d.ids.has(1))).rail).length;
 const high = corners(deckMesh(crossing.filter((d) => d.ids.has(2))).rail).length;
 assert.equal(corners(deckMesh(crossing).rail).length, low + high);
+
+// Ground over the highest point under either side of the deck counts.
+assert.deepEqual(heights([way(1, [0, 100])], (x, z) => (z < -1.5 && x > 40 && x < 60 ? 3 : 0), [50]), [5.5]);
+
+// Decks crossing at a node are level there, at the height the shorter one reaches, however they are numbered.
+for (const [long, short] of [[1, 2], [2, 1]]) {
+  const cross = [north(long, at(0), at(50), at(100)), north(short, at(50, -9), at(50), at(50, 9))];
+  const made = decks(cross, flat, level);
+  near(standing(made, long, [50, 0], -100), 1.5, 'the long one comes down');
+  near(standing(made, short, [50, 0], -100), 1.5, 'the short one rises what it can');
+  assert.deepEqual([0, 6, 44, 50, 56, 94, 100].map((x) => Math.round(y(made, x, long) * 1000) / 1000),
+    [0, 1, 2.5, 1.5, 2.5, 1, 0], 'no ramp of it steeper than 1 in 6');
+}
+// A bridge never raised stays down, and the one crossing it comes to it.
+const boards = decks([north(1, at(50, -9), at(50), at(50, 9)),
+  way(2, [], { bridge: 'boardwalk', points: [at(0), at(50), at(100)] })], flat, level);
+near(standing(boards, 2, [50, 0], -100), 0, 'the boardwalk stays');
+near(standing(boards, 1, [50, 0], -100), 0, 'the bridge meets it');
+
+// Only a deck's own stretch opens a railing, not its line carried on past an end.
+const rails = (lines) => corners(deckMesh(decks(lines, flat, level)).rail).length;
+const long = way(1, [0, 100], { bridge: 'culvert' });
+for (const points of [[at(50, -10), at(50, -50)], [at(50, -50), at(50, -10)]]) {
+  const short = north(2, ...points);
+  short.bridge = 'culvert';
+  assert.equal(rails([long, short]), rails([long]) + rails([short]), 'both keep their railings');
+}
+
+// Round a sharp bend no railing stands on the deck's own way, and both sides keep theirs.
+const bend = [at(0), at(3), at(3, 10)];
+const posts = corners(deckMesh(decks([north(1, ...bend)], flat, level)).rail);
+const off = ([x, , z]) => Math.min(Math.hypot(x - Math.max(0, Math.min(3, x)), z),
+  Math.hypot(x - 3, z - Math.max(-10, Math.min(0, z))));
+assert.ok(posts.every((p) => off(p) > 1.75), 'a railing stands on the way');
+for (const [what, side] of [['inner', (p) => p[0] < 1.5 && p[2] < -3], ['outer', (p) => p[0] > 4.5 && p[2] < -3]]) {
+  assert.ok(posts.some(side), `${what} railing`);
+}
