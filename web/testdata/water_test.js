@@ -7,7 +7,7 @@ function context(log) {
     canvas: { width: 112, height: 112 },
     setTransform: (...m) => { at = m; },
     resetTransform: () => { at = [1, 0, 0, 1, 0, 0]; },
-    fillRect: () => log.push(['fillRect', g.fillStyle]),
+    fillRect: () => log.push(['fillRect', g.fillStyle, at]),
     beginPath: () => { path = []; },
     moveTo: (x, y) => path.push([[Math.round(at[0] * x + at[4]), Math.round(at[3] * y + at[5])]]),
     lineTo: (x, y) => path.at(-1).push([Math.round(at[0] * x + at[4]), Math.round(at[3] * y + at[5])]),
@@ -43,6 +43,11 @@ same(log[1][3].map((ring) => [ring[0], ring[2]]), [[[6, 6], [106, 106]], [[46, 4
 same(log[2].slice(2), [6, [[[6, 56], [106, 56]]], 1], 'the way across stays land');
 same(paint([lake], [way], 2).log[2].slice(3), [[[[6, 56], [106, 56]]], 2], 'the pen is stretched, not the path');
 same(paint([lake], [way]).log, paint([lake], [way]).log, 'the same on every visit');
+// a mask canvas is painted again: its black ground has to cover it all, whatever transform was left behind
+const reused = [];
+const again = context(reused);
+for (let n = 0; n < 2; n++) paintWater(again, [lake], [way], trace(again), { tilePx: 100, width: 6, stretch: 1 });
+same(reused.filter((l) => l[0] === 'fillRect').map((l) => l[2]), Array(2).fill([1, 0, 0, 1, 0, 0]), 'the whole canvas is cleared');
 same(paint([{ kind: 'grass', rings: [square(0, 100)] }], [way]), { wet: false, log: [] }, 'no water, nothing painted');
 
 // The water goes into the shader three.js really uses, before the haze, so far water fades like the ground.
