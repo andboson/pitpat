@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -104,7 +105,8 @@ func Test_history_continue(t *testing.T) {
 	runScriptCases(t, inlineScript(t, "history.html"), "testdata/history_test.js", "")
 }
 
-// A walk to continue starts once the app is shown, as the kind it names, and leaves the address.
+// A walk to continue starts once the app is shown, or at once when it already is, opens in the view of the kind it
+// names and leaves the address.
 func Test_player_continue(t *testing.T) {
 	src, err := fs.ReadFile(web.Static, "player.js")
 	require.NoError(t, err)
@@ -113,9 +115,12 @@ func Test_player_continue(t *testing.T) {
 	script := regexp.MustCompile(`(?m)^import .*$`).ReplaceAllString(string(src), "")
 
 	for _, kind := range []string{"photo", "generated"} {
-		t.Run(kind, func(t *testing.T) {
-			runScriptCases(t, script, "testdata/player_test.js", kind)
-		})
+		for _, shown := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s_shown_%t", kind, shown), func(t *testing.T) {
+				consts := fmt.Sprintf("const KIND = '%s';\nconst APP_SHOWN = %t;\n", kind, shown)
+				runScriptCases(t, script, "testdata/player_test.js", consts)
+			})
+		}
 	}
 }
 
@@ -123,7 +128,7 @@ func Test_player_continue(t *testing.T) {
 func Test_index_setupBeforeContinue(t *testing.T) {
 	for _, kind := range []string{"photo", "generated"} {
 		t.Run(kind, func(t *testing.T) {
-			runScriptCases(t, inlineScript(t, "index.html"), "testdata/index_test.js", kind)
+			runScriptCases(t, inlineScript(t, "index.html"), "testdata/index_test.js", "const KIND = '"+kind+"';\n")
 		})
 	}
 }
@@ -144,8 +149,8 @@ func inlineScript(t *testing.T, page string) string {
 }
 
 // runScriptCases runs a page's script between the two halves of the cases file, which stand in for the page and
-// then check it; the cases read kind as KIND.
-func runScriptCases(t *testing.T, script, casesFile, kind string) {
+// then check it; consts declares what the cases read.
+func runScriptCases(t *testing.T, script, casesFile, consts string) {
 	t.Helper()
 
 	node, err := exec.LookPath("node")
@@ -160,7 +165,7 @@ func runScriptCases(t *testing.T, script, casesFile, kind string) {
 	require.True(t, ok)
 
 	cmd := exec.CommandContext(t.Context(), node, "--input-type=module")
-	cmd.Stdin = strings.NewReader("const KIND = '" + kind + "';\n" + stubs + script + checks)
+	cmd.Stdin = strings.NewReader(consts + stubs + script + checks)
 
 	out, err := cmd.CombinedOutput()
 

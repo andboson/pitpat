@@ -1,36 +1,75 @@
-// Runs player.js, opened to continue a walk, over a stand-in for the page: just what it touches before the walk
-// comes back.
+// Runs player.js, opened to continue a walk, over a stand-in for the page. APP_SHOWN says whether the app is already
+// shown when the script runs.
 import assert from 'node:assert/strict';
 
 const elements = {};
 const element = () => ({
   textContent: '',
   hidden: true,
-  classList: { add() {}, remove() {}, toggle() {} },
+  dataset: {},
+  classList: { toggled: {}, add() {}, remove() {}, toggle(name, on) { this.toggled[name] = on; } },
   addEventListener() {},
   querySelectorAll: () => [],
+  replaceChildren() {},
 });
 const listeners = {};
+const options = {};
 globalThis.document = {
   getElementById: (id) => (elements[id] ??= element()),
-  addEventListener: (type, fn) => { listeners[type] = fn; },
+  createElement: () => ({ style: {} }),
+  addEventListener: (type, fn, opts) => { listeners[type] = fn; options[type] = opts; },
 };
+if (APP_SHOWN) elements.app = { hidden: false };
 globalThis.EventSource = class { addEventListener() {} };
 globalThis.location = { search: `?continue=old&kind=${KIND}`, pathname: '/' };
 const replaced = [];
 globalThis.history = { replaceState: (_state, _title, url) => replaced.push(url) };
+globalThis.maplibregl = {
+  Map: class { jumpTo() {} isStyleLoaded() { return false; } },
+  Marker: class { setLngLat() { return this; } addTo() { return this; } },
+};
+globalThis.requestAnimationFrame = () => {};
+globalThis.setTimeout = () => 0; // the path is never polled
+console.error = () => {}; // the 3D view can't load here
 const starts = [];
+const signals = [];
+let answer;
 globalThis.fetch = (url, opts) => {
   if (url !== '/api/walk') return Promise.resolve({ json: async () => ({}) });
   starts.push(JSON.parse(opts.body));
-  return new Promise(() => {}); // never answers: the walk itself is not under test
+  signals.push(opts.signal);
+  return new Promise((r) => { answer = (ok, body) => r({ ok, json: async () => body }); });
 };
+const settle = () => new Promise((r) => setImmediate(r));
 
 // PAGE
 assert.deepEqual(replaced, ['/'], 'a reload would start it again');
-assert.deepEqual(starts, [], 'started before the app is shown');
-listeners['pitpat:app-shown']();
+if (APP_SHOWN) {
+  assert.equal(listeners['pitpat:app-shown'], undefined);
+} else {
+  assert.deepEqual(starts, [], 'started before the app is shown');
+  assert.deepEqual(options['pitpat:app-shown'], { once: true }, 'closing Settings would start it again');
+  listeners['pitpat:app-shown']();
+}
 assert.deepEqual(starts, [{ continue: 'old', kind: KIND }]);
-// The kind picks the Generated view and its loader text.
+// The kind picks the loader text and the view the walk opens in.
 const generatedKind = KIND === 'generated';
 assert.equal(elements.notice.textContent, generatedKind ? 'Looking for a path…' : 'Loading the walk…');
+answer(true, { images: [{ id: 'a', cumM: 0, lat: 1, lon: 2 }], junction: null, end: false, baseM: 0 });
+await settle();
+assert.equal(elements.notice.textContent, '');
+assert.equal(elements.player.hidden, false);
+assert.equal(elements.player.classList.toggled.generated, generatedKind);
+
+// A refused continue says why and opens no walk.
+elements.player.hidden = true;
+listeners['pitpat:walk']({ detail: { continue: 'old', kind: KIND } });
+answer(false, { error: 'no_token' });
+await settle();
+assert.equal(elements.notice.textContent, 'A Photo walk needs a Mapillary token, add one in Settings.');
+assert.equal(elements.player.hidden, true);
+
+// Changing the mode cancels a Generated start only, a continued one included.
+listeners['pitpat:walk']({ detail: { continue: 'old', kind: KIND } });
+listeners['pitpat:cancel-walk']();
+assert.equal(signals.at(-1).aborted, generatedKind);

@@ -19,7 +19,7 @@ import (
 // idLayout names a walk by its start, to the second, in local time; it has no characters a file name refuses.
 const idLayout = "20060102-150405"
 
-// ErrNoWalk is why GPX found no such saved walk.
+// ErrNoWalk is why GPX or End found no such saved walk.
 var ErrNoWalk = errors.New("no such walk")
 
 var errEmptyTrack = errors.New("no points in the track")
