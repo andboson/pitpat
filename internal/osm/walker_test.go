@@ -476,7 +476,7 @@ func Test_Client_brokenCache(t *testing.T) {
 func Test_Client_brokenServer(t *testing.T) {
 	t.Run("a bad address", func(t *testing.T) {
 		c := osm.NewClient("test", t.TempDir())
-		c.BaseURL = "://"
+		c.Servers = []osm.Server{{URL: "://"}}
 
 		_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
 		require.ErrorIs(t, err, osm.ErrUnavailable)
@@ -600,7 +600,7 @@ func cached(t *testing.T, age time.Duration, status int) (*osm.Client, *atomic.I
 
 	dir := t.TempDir()
 	c := osm.NewClient("test", dir)
-	c.BaseURL, c.Interval = srv.URL, 0
+	c.Servers, c.Interval = []osm.Server{{URL: srv.URL}}, 0
 
 	_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
 	require.NoError(t, err)

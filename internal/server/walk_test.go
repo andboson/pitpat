@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -483,11 +484,23 @@ func Test_Walk_generated_starts(t *testing.T) {
 func Test_pathFailed_cancelled(t *testing.T) {
 	// a download given up on is both unavailable and cancelled: nothing failed
 	k := &walks{}
-	rec := httptest.NewRecorder()
-	k.pathFailed(rec, "walk start failed", fmt.Errorf("%w: %w", osm.ErrUnavailable, context.Canceled))
 
-	require.Equal(t, statusClientClosed, rec.Code)
-	require.Empty(t, rec.Body.String())
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"a path load": func(w http.ResponseWriter) {
+			k.pathFailed(w, "walk start failed", fmt.Errorf("%w: %w", osm.ErrUnavailable, context.Canceled))
+		},
+		"a start after a server's error": func(w http.ResponseWriter) {
+			k.startFailed(w, errors.Join(osm.ErrServer, context.Canceled))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			answer(rec)
+
+			require.Equal(t, statusClientClosed, rec.Code)
+			require.Empty(t, rec.Body.String())
+		})
+	}
 }
 
 func Test_Walk_generated(t *testing.T) {
@@ -578,6 +591,33 @@ func Test_Walk_generated(t *testing.T) {
 
 	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 
+	t.Run("a server error while the first path is built leaves no walk", func(t *testing.T) {
+		// 120 m of path ahead of the start (30 m behind), into the next cell, which the server answers with an error
+		long := osmtest.Way{Nodes: []osmtest.Node{{ID: 1, At: osmtest.At(450, 0)}, {ID: 2, At: osmtest.At(500, 0)}, {ID: 3, At: osmtest.At(600, 0)}}}
+		ways := osmtest.Handler(long)
+
+		var calls atomic.Int64
+
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) > 1 {
+				down(w, r)
+
+				return
+			}
+
+			ways.ServeHTTP(w, r)
+		}))
+
+		rec := e.do(t, call{
+			method: http.MethodPost, target: "/api/walk",
+			body: fmt.Sprintf(`{"lat":%f,"lon":%f,"radius":25}`, osmtest.At(480, 0).Lat, osmtest.Lon0),
+		})
+
+		require.Equal(t, http.StatusBadGateway, rec.Code)
+		require.JSONEq(t, `{"error":"map_server_error"}`, rec.Body.String())
+		require.Equal(t, http.StatusNotFound, e.do(t, call{method: http.MethodGet, target: "/api/walk/path"}).Code, "no walk")
+	})
+
 	for name, tc := range map[string]struct {
 		overpass http.Handler
 		body     string
@@ -587,7 +627,11 @@ func Test_Walk_generated(t *testing.T) {
 		"no way near the click": {
 			osmtest.Handler(park), `{"lat":51.505,"lon":0.008}`, http.StatusNotFound, "no_way",
 		},
-		"map data unavailable":  {down, begin.body, http.StatusBadGateway, "map_unavailable"},
+		"map server error": {down, begin.body, http.StatusBadGateway, "map_server_error"},
+		"no map server answers": {
+			http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }),
+			begin.body, http.StatusBadGateway, "map_unavailable",
+		},
 		"latitude out of range": {down, `{"lat":91,"lon":0}`, http.StatusBadRequest, "bad_request"},
 		"half a point":          {down, `{"lat":51}`, http.StatusBadRequest, "bad_request"},
 		"radius too wide":       {down, `{"lat":51,"lon":0,"radius":5000}`, http.StatusBadRequest, "bad_request"},
@@ -608,6 +652,24 @@ func Test_Walk_generated(t *testing.T) {
 			require.Equal(t, http.StatusNotFound, e.do(t, call{method: http.MethodGet, target: "/api/walk/path"}).Code, "no walk")
 		})
 	}
+}
+
+func Test_Walk_generated_pausedServers(t *testing.T) {
+	var calls atomic.Int64
+
+	e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	begin := call{method: http.MethodPost, target: "/api/walk", body: `{"lat":51.505,"lon":0.005}`}
+
+	require.JSONEq(t, `{"error":"map_server_error"}`, e.do(t, begin).Body.String())
+
+	asked := calls.Load()
+	require.Positive(t, asked)
+
+	require.JSONEq(t, `{"error":"map_server_error"}`, e.do(t, begin).Body.String())
+	require.Equal(t, asked, calls.Load(), "the paused server is not asked again")
 }
 
 func Test_Walk_stalledPathLoad(t *testing.T) {

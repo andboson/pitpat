@@ -72,12 +72,13 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// MemoryClient is a client that runs h in process, with the default spacing between requests, so it works in a
-// synctest bubble. A request whose context ends while h runs fails with the context's error.
+// MemoryClient is a client of one server that runs h in process, with the default spacing between requests, so it
+// works in a synctest bubble. A request whose context ends while h runs fails with the context's error.
 func MemoryClient(t *testing.T, h http.HandlerFunc) *osm.Client {
 	t.Helper()
 
 	c := osm.NewClient("test", t.TempDir())
+	c.Servers = c.Servers[:1]
 	c.HTTP = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		rec := httptest.NewRecorder()
 		h(rec, r)
@@ -100,7 +101,7 @@ func Client(t *testing.T, h http.Handler) *osm.Client {
 	t.Cleanup(srv.Close)
 
 	c := osm.NewClient("test", t.TempDir())
-	c.BaseURL, c.Interval = srv.URL, 0
+	c.Servers, c.Interval = []osm.Server{{URL: srv.URL}}, 0
 
 	return c
 }

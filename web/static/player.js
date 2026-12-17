@@ -20,6 +20,7 @@ const startErrors = {
   unreachable: "Couldn't reach Mapillary, check your connection and try again.",
   no_way: 'No path or street there. Zoom in and click closer to one.',
   map_unavailable: "Couldn't get map data, check your connection and try again in a moment.",
+  map_server_error: "The map server isn't answering properly, try again in a moment.",
 };
 
 let steps = []; // {id, cumM} along the path so far

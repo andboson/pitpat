@@ -139,7 +139,7 @@ func (k *walks) generated(w http.ResponseWriter, r *http.Request, q startRequest
 	}
 
 	if err != nil {
-		k.pathFailed(w, "walk start failed", err)
+		k.startFailed(w, err)
 
 		return false
 	}
@@ -154,7 +154,7 @@ func (k *walks) install(w http.ResponseWriter, r *http.Request, sess *walk.Sessi
 	view, err := sess.View(r.Context(), 0)
 	if err = cmp.Or(err, r.Context().Err()); err != nil { // a start the browser gave up on must not go live
 		sess.Close()
-		k.pathFailed(w, "walk start failed", err)
+		k.startFailed(w, err)
 
 		return
 	}
@@ -171,6 +171,20 @@ func (k *walks) install(w http.ResponseWriter, r *http.Request, sess *walk.Sessi
 	k.events.setWalk(walk.Waiting)
 
 	writeJSON(w, http.StatusOK, view)
+}
+
+// startFailed is pathFailed for a start, which also says when a map server answered and still gave no data.
+func (k *walks) startFailed(w http.ResponseWriter, err error) {
+	const msg = "walk start failed"
+
+	if errors.Is(err, osm.ErrServer) && !errors.Is(err, context.Canceled) {
+		slog.Warn(msg, "err", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "map_server_error"})
+
+		return
+	}
+
+	k.pathFailed(w, msg, err)
 }
 
 // pathFailed answers a failure to build a path, from either source.
