@@ -203,6 +203,10 @@ export function createVegetation(scene, anisotropy) {
     meshes = parts.map(([geometry, texture]) => {
       const mesh = new THREE.InstancedMesh(geometry, materialOf(texture), room);
       mesh.frustumCulled = false; // the instances are all around
+      // Shadows don't sway: the wind moves a plant too little to tell. Grass is too small and too much to cast any, and
+      // far trees are many and their shadows lost in the haze.
+      mesh.castShadow = name.endsWith('near') && !name.startsWith('grass');
+      mesh.receiveShadow = true;
       scene.add(mesh);
       return mesh;
     });
