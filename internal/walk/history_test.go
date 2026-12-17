@@ -112,7 +112,13 @@ func Test_History_End_savedWalk(t *testing.T) {
 		want    Kind
 		heading *float64
 	}{
-		"the last two distinct points give the direction": {
+		"a stray last metre doesn't turn the walk around": {
+			Photo, []gpx.Point{pt(50.999, 0.001), pt(51.00001, 0.001), pt(51, 0.001)}, Photo, new(0.0),
+		},
+		"a track shorter than 10 m is measured from its farthest point": {
+			Photo, []gpx.Point{pt(50.99995, 0.001), pt(51.00001, 0.001), pt(51, 0.001)}, Photo, new(0.0),
+		},
+		"the latest point 10 m back gives the direction": {
 			Generated, []gpx.Point{pt(50, 0), pt(51, 0), pt(51, 0.001), pt(51, 0.001)}, Generated, new(90.0),
 		},
 		"an entry with no kind is a Photo walk": {"", []gpx.Point{pt(51, 0.001)}, Photo, nil},

@@ -19,6 +19,9 @@ import (
 // idLayout names a walk by its start, to the second, in local time; it has no characters a file name refuses.
 const idLayout = "20060102-150405"
 
+// headingBaseM is how far back a saved walk's final direction is measured from.
+const headingBaseM = 10.0
+
 // ErrNoWalk is why GPX or End found no such saved walk.
 var ErrNoWalk = errors.New("no such walk")
 
@@ -119,7 +122,7 @@ func (h *History) GPX(id string) ([]byte, error) {
 type End struct {
 	Kind    Kind
 	At      mapillary.Point
-	Heading *float64 // degrees clockwise from north, from the last two distinct points; nil when there are none
+	Heading *float64 // degrees clockwise from north; nil when the track never left one spot
 }
 
 // End reads where the saved walk id stopped; an unknown id is ErrNoWalk.
@@ -143,15 +146,32 @@ func (h *History) End(id string) (End, error) {
 		end.Kind = Generated
 	}
 
-	for _, p := range slices.Backward(pts) {
-		if from := (mapillary.Point{Lat: p.Lat, Lon: p.Lon}); from != end.At {
-			end.Heading = new(mapillary.Bearing(from, end.At))
+	end.Heading = headingInto(pts, end.At)
 
+	return end, nil
+}
+
+// headingInto is the direction of travel into at, the end of pts, measured from the latest point headingBaseM away,
+// else from the farthest one: the last metre alone can be a stray GPS fix between two photos.
+func headingInto(pts []gpx.Point, at mapillary.Point) *float64 {
+	from, farM := at, 0.0
+
+	for _, p := range slices.Backward(pts) {
+		q := mapillary.Point{Lat: p.Lat, Lon: p.Lon}
+		if m := mapillary.DistanceM(at, q); m > farM {
+			from, farM = q, m
+		}
+
+		if farM >= headingBaseM {
 			break
 		}
 	}
 
-	return end, nil
+	if farM == 0 {
+		return nil
+	}
+
+	return new(mapillary.Bearing(from, at))
 }
 
 // find reads the index once for the entry of the saved walk id, and its GPX file.
