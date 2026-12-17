@@ -214,7 +214,8 @@ async function start(body) {
   const abort = new AbortController();
   starting = abort;
   startingOnMap = body.lat !== undefined;
-  if (startingOnMap) notice.textContent = 'Looking for a path…';
+  notice.textContent = startingOnMap ? 'Looking for a path…' : 'Loading the walk…';
+  notice.classList.add('loading');
   try {
     const res = await fetch('/api/walk', {
       method: 'POST',
@@ -234,13 +235,14 @@ async function start(body) {
   } catch {
     if (!abort.signal.aborted) notice.textContent = 'Could not reach pitpat, is it still running?';
   } finally {
-    if (starting === abort) starting = null; // a replaced start leaves its successor alone
+    // A replaced start leaves its successor alone.
+    if (starting === abort) {
+      starting = null;
+      notice.classList.remove('loading');
+    }
   }
 }
 
-document.getElementById('start-walk').addEventListener('click', () => {
-  start({ imageId: document.getElementById('start-choice').dataset.imageId });
-});
 document.addEventListener('pitpat:walk', (e) => start(e.detail));
 document.addEventListener('pitpat:cancel-walk', () => {
   if (startingOnMap) starting?.abort();
@@ -379,6 +381,9 @@ function hud(i) {
   if (stalled) text = "Couldn't load more of the path, retrying…";
   if (!text && worldFailed) text = "This browser can't draw the 3D view. The walk goes on, follow it on the mini-map.";
   if (!text) text = world?.notice() ?? '';
+  const loading = !generated && shown < 0; // no photo on screen yet
+  player.classList.toggle('loading', loading);
+  if (!text && loading) text = 'Loading the first photo…';
   if (status.textContent !== text) status.textContent = text; // a rewrite would be announced again
   status.hidden = !status.textContent;
 

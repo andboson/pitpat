@@ -5,7 +5,6 @@ import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 const app = document.getElementById('app');
 const notice = document.getElementById('notice');
 const placesList = document.getElementById('places');
-const choice = document.getElementById('start-choice');
 
 // Mapillary serves coverage from zoom 6; its tiles top out at 14 and MapLibre overzooms past that.
 const COVERAGE_MIN_ZOOM = 6;
@@ -33,7 +32,6 @@ const mode = () => (modes.generated.checked ? 'generated' : 'photo');
 function applyMode() {
   pickToken++; // a lookup still on its way belongs to the other mode
   clearPick();
-  choice.hidden = true;
   say('');
   showMode();
 }
@@ -163,10 +161,8 @@ function showPick(image) {
   button.type = 'button';
   button.textContent = 'Start walk here';
   button.addEventListener('click', () => {
-    document.getElementById('start-image').textContent = image.id;
-    choice.dataset.imageId = image.id;
-    choice.hidden = false;
     clearPick();
+    document.dispatchEvent(new CustomEvent('pitpat:walk', { detail: { imageId: image.id } }));
   });
   box.append(label, button);
 

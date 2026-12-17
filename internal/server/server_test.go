@@ -64,7 +64,7 @@ func Test_Handler_servesStartScreenAssets(t *testing.T) {
 
 	index, _ := get("/")
 	// The start screen replaces the placeholder metrics readout; the banner stays.
-	for _, part := range []string{`id="map"`, `id="search-form"`, `id="start-choice"`, `id="banner"`, `src="start.js"`} {
+	for _, part := range []string{`id="map"`, `id="search-form"`, `id="banner"`, `src="start.js"`} {
 		require.Contains(t, index, part)
 	}
 
