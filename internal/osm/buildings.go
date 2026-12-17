@@ -27,7 +27,7 @@ type Building struct {
 	HeightM float64             `json:"heightM"`
 }
 
-// footprint is a mapped building, which can be several blocks.
+// footprint is one block of a mapped building, so a way through one leaves the others standing.
 type footprint struct {
 	area // for its id, rings and bounding box
 
@@ -72,9 +72,7 @@ func (c *Client) Buildings(ctx context.Context, p mapillary.Point, radiusM float
 			continue
 		}
 
-		for _, rings := range blocks(f.Rings) {
-			out = append(out, Building{Rings: rings, HeightM: f.heightM})
-		}
+		out = append(out, Building{Rings: f.Rings, HeightM: f.heightM})
 	}
 
 	return out, partial || waysPartial || beyondPartial, nil
@@ -293,9 +291,10 @@ func parseBuildings(data []byte) ([]footprint, error) {
 			continue
 		}
 
-		if rs := outline(e); len(rs) > 0 {
-			id := e.Type + strconv.FormatInt(e.ID, 10)
-			out = append(out, footprint{area: bounded(id, Area{Rings: rs}), heightM: height(id, e.Tags)})
+		id := e.Type + strconv.FormatInt(e.ID, 10)
+		for i, rings := range blocks(outline(e)) {
+			block := bounded(id+"/"+strconv.Itoa(i), Area{Rings: rings})
+			out = append(out, footprint{area: block, heightM: height(id, e.Tags)})
 		}
 	}
 

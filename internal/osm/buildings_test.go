@@ -208,6 +208,16 @@ func Test_Client_Buildings_passages(t *testing.T) {
 	}
 }
 
+func Test_Client_Buildings_separateOutlines(t *testing.T) {
+	// two outlines of one mapped building, with a way through the first only
+	at := osmtest.At
+	got := buildings(t, append(footway(at(20, 0), at(20, 40)),
+		relation(1, map[string]string{"building": "yes"}, box(10, 10, 20), box(100, 100, 20)))...)
+
+	require.Len(t, got, 1)
+	require.ElementsMatch(t, box(100, 100, 20)[1:], got[0].Rings[0][1:])
+}
+
 func Test_Client_Buildings_cornerPassage(t *testing.T) {
 	// in steps of 2^-13 degrees, so that the way meets the corner exactly and not just beside it
 	p := func(north, east float64) mapillary.Point {

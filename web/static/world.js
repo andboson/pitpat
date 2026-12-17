@@ -2,7 +2,7 @@
 // walkable ways on it and the buildings standing on it, under a summer sky, seen from eye height and facing the way of
 // travel. The player loads this module only for a Generated walk.
 import * as THREE from './vendor/three/three.module.min.js';
-import { roofHeight } from './roof.js';
+import { roofHeight, sampleSpan } from './roof.js';
 import { grain, groundPatterns, wallTexture } from './textures.js';
 
 const EYE_M = 1.7;
@@ -236,13 +236,8 @@ export function createWorld(canvas, origin) {
   // The lowest and highest ground under a footprint: of all the samples around it, so no wall can hang above the
   // ground between them.
   function groundUnder(outline) {
-    let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const p of outline) {
-      west = Math.min(west, Math.floor(p.lon / STEP_LON));
-      east = Math.max(east, Math.ceil(p.lon / STEP_LON));
-      south = Math.min(south, Math.floor(p.lat / STEP_LAT));
-      north = Math.max(north, Math.ceil(p.lat / STEP_LAT));
-    }
+    if (!loaded) return [0, 0]; // flat
+    const [west, east, south, north] = sampleSpan(outline, STEP_LON, STEP_LAT, loaded, cols, rows);
     let low = Infinity;
     let high = -Infinity;
     for (let c = west; c <= east; c++) {
