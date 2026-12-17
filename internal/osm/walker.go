@@ -310,18 +310,39 @@ func (w *Walker) load(ctx context.Context, at cell) error {
 	}
 
 	for _, wy := range ways {
-		for i, id := range wy.ids {
-			w.nodes[id] = wy.points[i]
-
-			if i > 0 && id != wy.ids[i-1] && edgeOf(id, wy.ids[i-1]) != w.split {
-				w.link(id, wy.ids[i-1])
-			}
-		}
+		w.add(wy)
 	}
 
 	w.loaded[at] = true
 
 	return nil
+}
+
+// add links a way's nodes into the graph.
+func (w *Walker) add(wy way) {
+	var last int64
+
+	for i, id := range wy.ids {
+		if w.c.TilesURL != "" {
+			id = stitch(id, w.known)
+		}
+
+		if !w.known(id) {
+			w.nodes[id] = wy.points[i]
+		}
+
+		if i > 0 && id != last && edgeOf(id, last) != w.split {
+			w.link(id, last)
+		}
+
+		last = id
+	}
+}
+
+func (w *Walker) known(id int64) bool {
+	_, ok := w.nodes[id]
+
+	return ok
 }
 
 func (w *Walker) link(a, b int64) {

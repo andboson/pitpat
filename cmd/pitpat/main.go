@@ -42,6 +42,8 @@ func run() error {
 	addr := flag.String("addr", "127.0.0.1:0", "listen address; port 0 picks a free port")
 	noBrowser := flag.Bool("no-browser", false, "don't open the browser on start")
 
+	tiles := flag.Bool("tiles", false, "experimental: walk on OpenFreeMap's vector tiles instead of Overpass data")
+
 	flag.Parse()
 
 	path, err := config.Path()
@@ -93,6 +95,8 @@ func run() error {
 		return err
 	}
 
+	useTiles(paths, *tiles)
+
 	handler, closeWalk := server.Handler(events, store, mly, nominatim.NewClient(userAgent), images,
 		walk.NewHistory(filepath.Join(filepath.Dir(path), "walks")), paths, ground)
 	defer closeWalk()
@@ -131,6 +135,13 @@ func run() error {
 	}
 
 	return nil
+}
+
+// useTiles makes walks follow vector tiles when asked to.
+func useTiles(paths *osm.Client, on bool) {
+	if on {
+		paths.TilesURL = osm.OpenFreeMapURL
+	}
 }
 
 // openCaches opens the image cache (capped by the config), the map data client and the elevation client, all in the

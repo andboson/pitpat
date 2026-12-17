@@ -6,3 +6,6 @@ __pycache__/
 *.exe
 bin/
 coverage.out
+
+# test fixtures; some global ignore files leave out *.gz
+!internal/osm/testdata/tiles/*.gz
