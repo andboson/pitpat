@@ -78,6 +78,11 @@ assert.deepEqual(decks([way(1, [0, 50, 50, 100])], flat, level)[0].samples, deck
 const [bent] = decks([north(1, at(0), at(10), at(10, 10))], flat, level);
 const corner = bent.samples.find((p) => p.x === 10 && p.z === 0);
 near(Math.hypot(corner.rx, corner.rz), Math.SQRT2, 'the miter');
+// A hairpin has no miter, and a sharp bend's stops at twice the width.
+for (const turn of [north(1, at(0), at(10), at(0)), north(1, at(0), at(10), at(0, 5))]) {
+  const [{ samples }] = decks([turn], flat, level);
+  assert.ok(samples.every((p) => Math.hypot(p.rx, p.rz) <= 2 + 1e-6), 'no spike at the turn');
+}
 
 // Ways not on a bridge have no deck, and are the only ones drawn on the ground.
 const road = { points: [at(0), at(10)] };
