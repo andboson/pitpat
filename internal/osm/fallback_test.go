@@ -1,6 +1,7 @@
 package osm_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -217,6 +219,79 @@ func Test_Client_bothFail(t *testing.T) {
 			})
 		})
 	}
+}
+
+func Test_Client_brokenAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := silence(servers(t, ok(), ok()), errors.New("connection refused"), backupHost)
+		next := c.HTTP.Transport
+		c.HTTP = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			resp, err := next.RoundTrip(r)
+			if err == nil {
+				resp.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+			}
+
+			return resp, err
+		})}
+
+		for _, during := range []string{"asking", "the pause"} {
+			_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+
+			require.ErrorIs(t, err, osm.ErrServer, during)
+		}
+	})
+}
+
+// cancelOnAnswer makes the caller give up as soon as a server has answered.
+func cancelOnAnswer(c *osm.Client, cancel context.CancelFunc) {
+	next := c.HTTP.Transport
+	c.HTTP = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		resp, err := next.RoundTrip(r)
+
+		cancel()
+
+		return resp, err
+	})}
+}
+
+func Test_Client_cancelled(t *testing.T) {
+	t.Run("asks no other server and doesn't mark the cell failed", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var asked []string // the main server's queries
+
+			ctx, cancel := context.WithCancel(t.Context())
+			c := servers(t, func(w http.ResponseWriter, r *http.Request) {
+				asked = append(asked, r.FormValue("data"))
+
+				cancel() // the caller gives up while the first query is being answered
+				ok()(w, r)
+			}, func(http.ResponseWriter, *http.Request) { t.Error("the backup was asked") })
+
+			_, _, err := c.Nearby(ctx, osmtest.At(0, 0), 600) // several cells
+			require.ErrorIs(t, err, context.Canceled)
+			require.Len(t, asked, 1)
+
+			_, _, err = c.Nearby(t.Context(), osmtest.At(0, 0), 600)
+
+			require.NoError(t, err)
+			require.Equal(t, asked[0], asked[1], "a failed cell would have waited behind the others")
+		})
+	})
+
+	t.Run("the pause after a 429 still says the server answered", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			c := silence(servers(t, status(http.StatusTooManyRequests), ok()), errors.New("connection refused"), backupHost)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancelOnAnswer(c, cancel)
+
+			_, err := c.Start(ctx, osmtest.At(50, 0), 25)
+			require.Error(t, err)
+
+			_, err = c.Start(t.Context(), osmtest.At(50, 0), 25)
+
+			require.ErrorIs(t, err, osm.ErrServer)
+		})
+	})
 }
 
 type transport func(*http.Request) (*http.Response, error)

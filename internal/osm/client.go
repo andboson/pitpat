@@ -3,7 +3,6 @@
 package osm
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -300,7 +299,7 @@ func download[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]byt
 	for i := range c.Servers {
 		s := &c.Servers[i]
 		if time.Now().Before(s.down) {
-			errs = append(errs, fmt.Errorf("%s: backing off: %w", s.URL, cmp.Or(s.failure, ErrUnavailable))) // none kept after a 429 given up on
+			errs = append(errs, fmt.Errorf("%s: backing off: %w", s.URL, s.failure))
 
 			continue
 		}
@@ -382,12 +381,13 @@ func (c *Client) post(ctx context.Context, s *Server, q string) ([]byte, error) 
 
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode == http.StatusTooManyRequests {
-		s.down = time.Now().Add(busyPause)
-	}
-
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: status %d", ErrServer, resp.StatusCode)
+		err := fmt.Errorf("%w: status %d", ErrServer, resp.StatusCode)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			s.down, s.failure = time.Now().Add(busyPause), err // kept even if the caller gives up now
+		}
+
+		return nil, err
 	}
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
