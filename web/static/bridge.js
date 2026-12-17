@@ -155,6 +155,10 @@ export function standing(all, way, at, ground) {
   return deck ? Math.max(ground, heightAt(deck.samples, at)) : ground;
 }
 
+// The walker's feet at a place between step i of the path and the next: a step's bridge is the way walked to reach it,
+// so it is the far step that says, or step i where the path ends.
+export const feet = (all, steps, i, at, ground) => standing(all, (steps[i + 1] ?? steps[i]).bridge, at, ground);
+
 // Adds the solid between two cross sections, each its corners [left top, right top, right bottom, left bottom].
 // Capped ends are those not hidden against the next piece.
 function prism(out, a, b, capA, capB) {

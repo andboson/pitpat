@@ -2,7 +2,7 @@
 // walkable ways on it, the buildings standing on it and the plants growing on it, under a summer sky, seen from eye height and facing the way of
 // travel. The player loads this module only for a Generated walk.
 import * as THREE from './vendor/three/three.module.min.js';
-import { deckMesh, decks, grounded, standing } from './bridge.js';
+import { deckMesh, decks, feet, grounded } from './bridge.js';
 import { boxed, plantTile } from './plants.js';
 import { roofHeight, sampleSpan } from './roof.js';
 import { grain, groundPatterns, wallTexture } from './textures.js';
@@ -670,8 +670,8 @@ export function createWorld(canvas, origin) {
     vegetation.sway(now / 1000);
     time.value = now / 1000;
 
-    // b.bridge is the way the step being walked is on, which is how the walker under a bridge stays under it
-    camera.position.set(x, standing(bridges, b.bridge, [x, z], heightAt(here.lat, here.lon)) + EYE_M, z);
+    // only the path says the walker is on a deck, so one passing under a bridge stays under it
+    camera.position.set(x, feet(bridges, steps, i, [x, z], heightAt(here.lat, here.lon)) + EYE_M, z);
     camera.rotation.y = yaw ?? 0;
     sky.position.copy(camera.position);
     light(camera.position);

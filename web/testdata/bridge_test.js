@@ -67,6 +67,12 @@ near(standing(span, undefined, [50, 0], 0), 0, 'under it');
 near(standing(span, 9, [50, 0], 0), 0, 'a bridge not loaded yet');
 near(standing(span, 1, [50, 0], 4), 4, 'ground over the deck');
 
+// The path: the step being walked is named by the one it leads to, or by the last where the path ends.
+const steps = [{}, { bridge: 1 }, {}];
+near(feet(span, steps, 0, [50, 0], 0), 2.5, 'walking onto a bridge step');
+near(feet(span, steps, 1, [50, 0], 0), 0, 'walking off it');
+near(feet(span, steps.slice(0, 2), 1, [50, 0], 0), 2.5, 'waiting at the end of a path on the bridge');
+
 // The mesh: a slab with thickness, its top facing up, and railings on both sides.
 const mesh = deckMesh(decks([way(1, [0, 20], { bridge: 'culvert' })], flat, level));
 const corners = (xyz) => Array.from({ length: xyz.length / 3 }, (_, k) => xyz.slice(3 * k, 3 * k + 3));
