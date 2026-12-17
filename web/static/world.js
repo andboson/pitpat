@@ -287,8 +287,9 @@ export function createWorld(canvas, origin) {
         });
       }
       const [outline, ...holes] = flats.map((ring) => ring.slice());
-      const corners = [outline, ...holes].flat();
-      for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(outline, holes)) {
+      const faces = THREE.ShapeUtils.triangulateShape(outline, holes);
+      const corners = [outline, ...holes].flat(); // after it: it drops a doubled end point from the rings
+      for (const [i, j, k] of faces) {
         const [a, b, c] = [corners[i], corners[j], corners[k]];
         const up = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y) > 0;
         for (const p of up ? [a, b, c] : [a, c, b]) {

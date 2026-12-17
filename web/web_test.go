@@ -11,7 +11,7 @@ import (
 	"github.com/andboson/pitpat/web"
 )
 
-func Test_roofHeight(t *testing.T) {
+func Test_roofHeight_overTheGround(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")

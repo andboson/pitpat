@@ -211,27 +211,27 @@ func inside(p mapillary.Point, rs [][]mapillary.Point) bool {
 
 // blocks sorts a footprint's rings into blocks: an outline and the courtyards in it, turned as Building says.
 func blocks(rs [][]mapillary.Point) [][][]mapillary.Point {
-	around := ringsAround(rs)
+	enclosing := ringsAround(rs)
 
 	var out [][][]mapillary.Point
 
 	at := map[int]int{} // outline's ring to its block
 
 	for i, ring := range rs {
-		if len(around[i])%2 == 0 {
+		if len(enclosing[i])%2 == 0 {
 			at[i] = len(out)
 			out = append(out, [][]mapillary.Point{turned(ring, false)})
 		}
 	}
 
 	for i, ring := range rs {
-		if len(around[i])%2 == 0 {
+		if len(enclosing[i])%2 == 0 {
 			continue
 		}
 
 		// the outline just around a courtyard has one ring less around it
-		if j := slices.IndexFunc(around[i], func(j int) bool { return len(around[j]) == len(around[i])-1 }); j >= 0 {
-			block := at[around[i][j]]
+		if j := slices.IndexFunc(enclosing[i], func(j int) bool { return len(enclosing[j]) == len(enclosing[i])-1 }); j >= 0 {
+			block := at[enclosing[i][j]]
 			out[block] = append(out[block], turned(ring, true))
 		}
 	}
