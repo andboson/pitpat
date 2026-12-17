@@ -24,27 +24,27 @@ import (
 const (
 	mainHost   = "overpass-api.de"
 	backupHost = "overpass.private.coffee"
-	europeHost = "ovp.dresel.systems"
+	regionHost = "ovp.dresel.systems"
 )
 
 // servers is a client of the main server and its backup, faked in process.
 func servers(t *testing.T, main, backup http.HandlerFunc) *osm.Client {
 	t.Helper()
 
-	c := threeServers(t, main, backup, func(http.ResponseWriter, *http.Request) {})
+	c := allServers(t, main, backup, func(http.ResponseWriter, *http.Request) {})
 	c.Servers = c.Servers[:2]
 
 	return c
 }
 
 // threeServers is a client of all the fixed servers, faked in process.
-func threeServers(t *testing.T, main, backup, europe http.HandlerFunc) *osm.Client {
+func allServers(t *testing.T, main, backup, region http.HandlerFunc) *osm.Client {
 	t.Helper()
 
 	c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Host {
-		case europeHost:
-			europe(w, r)
+		case regionHost:
+			region(w, r)
 		case mainHost:
 			main(w, r)
 		case backupHost:
@@ -165,36 +165,63 @@ func Test_Client_fallback(t *testing.T) {
 	})
 }
 
-func Test_Client_europeServer(t *testing.T) {
+func Test_Client_regionServers(t *testing.T) {
 	// what overpass.private.coffee answered, with status 200, on 2026-12-17
 	page, err := os.ReadFile("testdata/dispatcher_down.html")
 	require.NoError(t, err)
 
 	broken := func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(page) }
 
-	t.Run("starts a walk when both others fail", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			var asked []time.Time
+	for name, tc := range map[string]struct {
+		lat, lon float64
+		path     string // empty: no region has it
+	}{
+		"Kyiv":         {50.45, 30.52, "/api/interpreter"},
+		"Seville":      {37.39, -5.99, "/api/interpreter"},
+		"New York":     {40.71, -74.0, "/api-na/interpreter"},
+		"Mexico City":  {19.43, -99.13, "/api-na/interpreter"},
+		"Havana":       {23.11, -82.37, "/api-ca/interpreter"},
+		"Sao Paulo":    {-23.55, -46.63, "/api-sa/interpreter"},
+		"Tokyo":        {35.68, 139.69, "/api-as/interpreter"},
+		"Dubai":        {25.2, 55.27, "/api-as/interpreter"},
+		"Cairo":        {30.04, 31.24, "/api-af/interpreter"},
+		"Sydney":       {-33.87, 151.21, "/api-oc/interpreter"},
+		"mid-Atlantic": {45, -35, ""},
+	} {
+		t.Run("when both others fail in "+name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var paths []string
 
-			c := threeServers(t, status(http.StatusBadGateway), broken, counted(&asked, ok()))
+				c := allServers(t, status(http.StatusBadGateway), broken, func(w http.ResponseWriter, r *http.Request) {
+					paths = append(paths, r.URL.Path)
+					osmtest.Handler(way(point{tc.lat, tc.lon}, point{tc.lat + 0.001, tc.lon})).ServeHTTP(w, r)
+				})
 
-			_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+				_, err := c.Start(t.Context(), mapillary.Point{Lat: tc.lat, Lon: tc.lon}, 25)
 
-			require.NoError(t, err)
-			require.Len(t, asked, 1)
+				if tc.path == "" {
+					require.ErrorIs(t, err, osm.ErrServer)
+					require.Empty(t, paths)
+
+					return
+				}
+
+				require.NoError(t, err)
+				require.NotEmpty(t, paths) // one for each cell the start loads
+				assert.Subset(t, []string{tc.path}, paths)
+			})
 		})
-	})
+	}
+}
 
-	t.Run("is not asked about cells outside Europe", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			c := threeServers(t, status(http.StatusBadGateway), broken,
-				func(http.ResponseWriter, *http.Request) { t.Error("the Europe server was asked") })
+type point struct{ lat, lon float64 }
 
-			_, err := c.Start(t.Context(), mapillary.Point{Lat: 40.7, Lon: -74}, 25)
+func way(from, to point) osmtest.Way {
+	node := func(id int64, p point) osmtest.Node {
+		return osmtest.Node{ID: id, At: mapillary.Point{Lat: p.lat, Lon: p.lon}}
+	}
 
-			require.ErrorIs(t, err, osm.ErrServer)
-		})
-	})
+	return osmtest.Way{Nodes: []osmtest.Node{node(1, from), node(2, to)}}
 }
 
 func Test_Client_hungServer(t *testing.T) {

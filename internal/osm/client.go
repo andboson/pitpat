@@ -26,9 +26,8 @@ import (
 )
 
 const (
-	mainURL   = "https://overpass-api.de"
-	backupURL = "https://overpass.private.coffee" // asked when the main server's download fails
-	europeURL = "https://ovp.dresel.systems"      // asked last, and only about cells inEurope
+	mainURL   = "https://overpass-api.de/api"
+	backupURL = "https://overpass.private.coffee/api" // asked when the main server's download fails
 	// requestTimeout is how long a server has to answer.
 	requestTimeout = 30 * time.Second
 	// cellDeg is the side of a download cell: about 1 km, several minutes of walking.
@@ -51,12 +50,17 @@ var (
 
 // Server is one Overpass server, with its own request spacing and failure pause.
 type Server struct {
-	URL        string
-	EuropeOnly bool // has Europe's data only
+	URL  string // of its API, without "/interpreter"
+	Only []box  // where its data is; nil means everywhere
 
 	next    time.Time // no request before this
 	down    time.Time // refused until this after a failure
 	failure error     // the last one, which refusals during the pause repeat
+}
+
+// covers reports whether the server is to be asked about the cell.
+func (s *Server) covers(at cell) bool {
+	return s.Only == nil || slices.ContainsFunc(s.Only, func(b box) bool { return b.has(at) })
 }
 
 // Client downloads map paths, land cover, buildings and mapped trees; HTTP, Servers and Interval are
@@ -78,7 +82,7 @@ type Client struct {
 // NewClient returns a client for the public Overpass API that identifies itself as userAgent and caches in dir.
 func NewClient(userAgent, dir string) *Client {
 	return &Client{
-		HTTP: &http.Client{}, Servers: []Server{{URL: mainURL}, {URL: backupURL}, {URL: europeURL, EuropeOnly: true}},
+		HTTP: &http.Client{}, Servers: append([]Server{{URL: mainURL}, {URL: backupURL}}, regionServers()...),
 		UserAgent: userAgent, Interval: minInterval, dir: dir, slot: make(chan struct{}, 1),
 	}
 }
@@ -87,15 +91,6 @@ type cell struct{ x, y int }
 
 func cellAt(p mapillary.Point) cell {
 	return cell{x: int(math.Floor(p.Lon / cellDeg)), y: int(math.Floor(p.Lat / cellDeg))}
-}
-
-// inEurope reports whether a Europe-only server surely has the cell: outside its data it answers with nothing
-// rather than an error, which would be cached as an empty cell. The box leaves out North Africa, the Levant and the
-// Caucasus, and with them Europe's southern and eastern edges.
-func inEurope(at cell) bool {
-	lat, lon := float64(at.y)*cellDeg, float64(at.x)*cellDeg
-
-	return lat >= 37.5 && lat < 71.5 && lon >= -11 && lon < 40
 }
 
 // cellsWithin lists the cells within radiusM of p.
@@ -309,7 +304,7 @@ func download[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]byt
 
 	for i := range c.Servers {
 		s := &c.Servers[i]
-		if s.EuropeOnly && !inEurope(at) {
+		if !s.covers(at) {
 			continue
 		}
 
@@ -334,6 +329,19 @@ func download[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]byt
 	}
 
 	return nil, nil, errors.Join(errs...)
+}
+
+// serversFor counts the servers a cell is asked of.
+func (c *Client) serversFor(at cell) int {
+	n := 0
+
+	for i := range c.Servers {
+		if c.Servers[i].covers(at) {
+			n++
+		}
+	}
+
+	return n
 }
 
 // ask asks one server for a cell once it is its turn, and pauses the server when that fails.
@@ -362,7 +370,7 @@ func ask[T any](ctx context.Context, c *Client, s *Server, l layer[T], at cell) 
 			if errors.Is(err, context.DeadlineExceeded) {
 				// a hung server holds the slot requestTimeout per ask, so its pause must outlast a pass
 				// through every server: otherwise the next cell asks it again while the others time out
-				pause = time.Duration(len(c.Servers)) * requestTimeout
+				pause = time.Duration(c.serversFor(at)) * requestTimeout
 			}
 
 			s.down = time.Now().Add(pause)
@@ -387,7 +395,7 @@ func (c *Client) post(ctx context.Context, s *Server, q string) ([]byte, error) 
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/api/interpreter",
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/interpreter",
 		strings.NewReader(url.Values{"data": {q}}.Encode()))
 	if err != nil {
 		return nil, fmt.Errorf("%w: build request: %w", ErrUnavailable, err)
