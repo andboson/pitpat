@@ -55,6 +55,24 @@ type Walker struct {
 // Start snaps p to the closest walkable way within radiusM and starts a walk there, heading the longer way. It
 // returns ErrNoWay when no way is that close and ErrUnavailable when there is no map data to look in.
 func (c *Client) Start(ctx context.Context, p mapillary.Point, radiusM float64) (*Walker, error) {
+	return c.start(ctx, p, radiusM, (*Walker).longer)
+}
+
+// StartToward is Start heading the way closest to the compass bearing headingDeg instead of the longer one.
+func (c *Client) StartToward(ctx context.Context, p mapillary.Point, radiusM, headingDeg float64) (*Walker, error) {
+	return c.start(ctx, p, radiusM, func(w *Walker, _ context.Context, start int64) int64 {
+		ways := w.from(nil, start, nil)
+		for i, on := range ways {
+			ways[i].turn = turnDeg(headingDeg, mapillary.Bearing(w.nodes[start], w.nodes[on.to]))
+		}
+
+		to, _ := pick(ways, "")
+
+		return to
+	})
+}
+
+func (c *Client) start(ctx context.Context, p mapillary.Point, radiusM float64, firstWay func(*Walker, context.Context, int64) int64) (*Walker, error) {
 	w := &Walker{
 		c: c, loaded: map[cell]bool{}, nodes: map[int64]mapillary.Point{}, adj: map[int64]map[int64]bool{},
 		walked: map[edge]bool{},
@@ -71,7 +89,7 @@ func (c *Client) Start(ctx context.Context, p mapillary.Point, radiusM float64) 
 
 	w.path = []Point{{Point: w.nodes[start], id: start}}
 
-	first := w.longer(ctx, start)
+	first := firstWay(w, ctx, start)
 	if len(w.adj[start]) > 1 {
 		w.junctions = []int{0} // the other way from the start is a way on, for a later dead end
 	}
@@ -192,7 +210,7 @@ func (w *Walker) from(prev *mapillary.Point, at int64, skip map[edge]bool) []onw
 
 		o := onward{to: to}
 		if prev != nil {
-			o.turn = math.Mod(mapillary.Bearing(here, w.nodes[to])-mapillary.Bearing(*prev, here)+540, 360) - 180
+			o.turn = turnDeg(mapillary.Bearing(*prev, here), mapillary.Bearing(here, w.nodes[to]))
 		}
 
 		out = append(out, o)
@@ -202,6 +220,9 @@ func (w *Walker) from(prev *mapillary.Point, at int64, skip map[edge]bool) []onw
 
 	return out
 }
+
+// turnDeg is the turn from bearing a to bearing b in [-180, 180), negative left.
+func turnDeg(a, b float64) float64 { return math.Mod(b-a+540, 360) - 180 }
 
 func (w *Walker) push(to int64) {
 	last := w.path[len(w.path)-1]

@@ -3,11 +3,41 @@ package gpx
 import (
 	"bytes"
 	"encoding/xml"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func Test_Read_writtenTrack(t *testing.T) {
+	start := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	want := []Point{{51.5, -0.12, start}, {51.500012345, -0.12, start.Add(time.Second)}}
+
+	var buf bytes.Buffer
+
+	require.NoError(t, Write(&buf, "walk", want))
+
+	got, err := Read(&buf)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+
+	const (
+		point = `<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="%s" lon="%s"><time>%s</time></trkpt></trkseg></trk></gpx>`
+		when  = "2026-12-15T10:00:00Z"
+	)
+
+	for _, bad := range []string{
+		"", "<gpx",
+		fmt.Sprintf(point, "x", "0", when),
+		fmt.Sprintf(point, "0", "x", when),
+		fmt.Sprintf(point, "0", "0", "x"),
+	} {
+		_, err = Read(strings.NewReader(bad))
+		require.Error(t, err, bad)
+	}
+}
 
 func Test_Write(t *testing.T) {
 	start := time.Date(2026, 12, 15, 10, 0, 0, 0, time.FixedZone("x", 3600))

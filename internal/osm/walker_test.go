@@ -117,6 +117,33 @@ func Test_Start(t *testing.T) {
 	})
 }
 
+func Test_StartToward_heading(t *testing.T) {
+	// From 50 m up the road, north is the longer way (110 m) and south the shorter (50 m).
+	for name, tc := range map[string]struct {
+		heading float64
+		want    []int
+	}{
+		"the shorter way, when it is the way the walker was going": {170, []int{50, 40}},
+		"the longer way, when that is":                             {10, []int{50, 80}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, err := osmtest.Client(t, osmtest.Handler(road)).StartToward(t.Context(), osmtest.At(50, 0), 25, tc.heading)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, walk(t, w, 0))
+		})
+	}
+
+	t.Run("a heading just west of north is nearer north than south", func(t *testing.T) {
+		// From 110 m up, north is the shorter way, and 350 is only 10 degrees off it across 0.
+		w, err := osmtest.Client(t, osmtest.Handler(road)).StartToward(t.Context(), osmtest.At(110, 0), 25, 350)
+		require.NoError(t, err)
+		require.Equal(t, []int{110, 120}, walk(t, w, 0))
+	})
+
+	_, err := osmtest.Client(t, osmtest.Handler(road)).StartToward(t.Context(), osmtest.At(50, 100), 25, 0)
+	require.ErrorIs(t, err, osm.ErrNoWay)
+}
+
 func Test_Walker(t *testing.T) {
 	t.Run("a junction offers the branches, straight on by default", func(t *testing.T) {
 		w := start(t, osmtest.At(10, 0), road, branch)

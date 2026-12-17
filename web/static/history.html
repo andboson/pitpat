@@ -19,7 +19,7 @@
   <p id="empty" hidden>No walks saved yet.</p>
   <p id="error" role="alert" hidden>Could not load the history, is pitpat still running?</p>
   <table id="walks" hidden>
-    <thead><tr><th>Date</th><th>Kind</th><th>Start</th><th>Distance</th><th>Time</th><th>Avg speed</th><th></th></tr></thead>
+    <thead><tr><th>Date</th><th>Kind</th><th>Start</th><th>Distance</th><th>Time</th><th>Avg speed</th><th></th><th></th></tr></thead>
     <tbody></tbody>
   </table>
   <script>
@@ -53,6 +53,14 @@
         a.download = `${w.id}.gpx`;
         a.textContent = 'GPX';
         tr.insertCell().append(a);
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.textContent = 'Continue';
+        // The start screen starts it, with the same loader and error messages as any walk.
+        go.addEventListener('click', () => {
+          location.assign(`/?${new URLSearchParams({ continue: w.id, kind: w.kind || 'photo' })}`);
+        });
+        tr.insertCell().append(go);
       }
     }
 

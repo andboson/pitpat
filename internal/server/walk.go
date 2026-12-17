@@ -57,12 +57,16 @@ func (k *walks) Close() {
 	}
 }
 
-// startRequest is where a walk starts: an image (Photo) or a point on the map (Generated).
+// startRequest is where a walk starts: an image (Photo), a point on the map (Generated), or the end of a saved walk.
 type startRequest struct {
 	ImageID string   `json:"imageId"`
 	Lat     *float64 `json:"lat"`
 	Lon     *float64 `json:"lon"`
 	Radius  int      `json:"radius"` // meters around the point to look for a way; 0 is the default
+	// Continue is the id of a saved walk to carry on from; it replaces the fields above.
+	Continue string `json:"continue"`
+
+	heading *float64 // degrees clockwise from north the first step heads; only a continued walk has one
 }
 
 // point reports the requested map point, if the request names a valid one and no image.
@@ -75,11 +79,19 @@ func (q startRequest) point() (mapillary.Point, bool) {
 	return mapillary.Point{Lat: *q.Lat, Lon: *q.Lon}, true
 }
 
-// begin answers POST /api/walk {"imageId"} or {"lat","lon","radius"}: start a walk there and return its first path.
+// begin answers POST /api/walk {"imageId"}, {"lat","lon","radius"} or {"continue"}: start a walk there and return
+// its first path.
 func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 	var body startRequest
 
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body)
+	if err == nil && body.Continue != "" {
+		var ok bool
+		if body, ok = k.resume(w, r, body.Continue); !ok {
+			return
+		}
+	}
+
 	_, onMap := body.point()
 
 	if err != nil || body.ImageID == "" && !onMap {
@@ -94,7 +106,7 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 	if onMap {
 		ok = k.generated(w, r, body, &cfg)
 	} else {
-		ok = k.photo(w, r, body.ImageID, &cfg)
+		ok = k.photo(w, r, body, &cfg)
 	}
 
 	if ok {
@@ -102,14 +114,66 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// photo fills cfg with a Photo walk from imageID, or answers why it can't and reports false.
-func (k *walks) photo(w http.ResponseWriter, r *http.Request, imageID string, cfg *walk.Config) bool {
+// resume turns a saved walk's id into the start at its end, heading the way it was going, or answers why it can't
+// and reports false.
+func (k *walks) resume(w http.ResponseWriter, r *http.Request, id string) (startRequest, bool) {
+	end, err := k.history.End(id)
+	if errors.Is(err, walk.ErrNoWalk) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_walk"})
+
+		return startRequest{}, false
+	}
+
+	if err != nil {
+		slog.Error("couldn't read the walk", "id", id, "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
+
+		return startRequest{}, false
+	}
+
+	q := startRequest{Lat: &end.At.Lat, Lon: &end.At.Lon, heading: end.Heading}
+	if end.Kind == walk.Generated {
+		return q, true
+	}
+
+	token, ok := k.start.token(w)
+	if !ok {
+		return startRequest{}, false
+	}
+
+	var img mapillary.Image
+
+	// A track's end can lie between photos far apart, so look further when none is close.
+	for _, radiusM := range []float64{defaultRadiusM, maxRadiusM} {
+		img, err = k.start.mly.NearestImage(r.Context(), token, mapillary.NearestQuery{Point: end.At, RadiusM: radiusM})
+		if !errors.Is(err, mapillary.ErrNoImagery) {
+			break
+		}
+	}
+
+	if errors.Is(err, mapillary.ErrNoImagery) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_imagery"})
+
+		return startRequest{}, false
+	}
+
+	if err != nil {
+		k.start.mapillaryFailed(w, "walk start failed", err)
+
+		return startRequest{}, false
+	}
+
+	return startRequest{ImageID: img.ID, heading: end.Heading}, true
+}
+
+// photo fills cfg with a Photo walk from the image of q, or answers why it can't and reports false.
+func (k *walks) photo(w http.ResponseWriter, r *http.Request, q startRequest, cfg *walk.Config) bool {
 	token, ok := k.start.token(w)
 	if !ok {
 		return false
 	}
 
-	route, err := walk.PhotoRoute(r.Context(), k.start.mly.NewWalker(token), imageID)
+	route, err := walk.PhotoRoute(r.Context(), k.start.mly.NewWalker(token), q.ImageID, q.heading)
 	if errors.Is(err, mapillary.ErrNoImagery) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_imagery"})
 
@@ -131,7 +195,19 @@ func (k *walks) photo(w http.ResponseWriter, r *http.Request, imageID string, cf
 func (k *walks) generated(w http.ResponseWriter, r *http.Request, q startRequest, cfg *walk.Config) bool {
 	at, _ := q.point()
 
-	walker, err := k.paths.Start(r.Context(), at, float64(cmp.Or(q.Radius, defaultRadiusM)))
+	radiusM := float64(cmp.Or(q.Radius, defaultRadiusM))
+
+	var (
+		walker *osm.Walker
+		err    error
+	)
+
+	if q.heading != nil {
+		walker, err = k.paths.StartToward(r.Context(), at, radiusM, *q.heading)
+	} else {
+		walker, err = k.paths.Start(r.Context(), at, radiusM)
+	}
+
 	if errors.Is(err, osm.ErrNoWay) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_way"})
 

@@ -35,11 +35,16 @@ type photoRoute struct {
 	steps []Step
 }
 
-// PhotoRoute starts a route through Mapillary images at the one with the given id.
-func PhotoRoute(ctx context.Context, w *mapillary.Walker, imageID string) (Route, error) {
+// PhotoRoute starts a route through Mapillary images at the one with the given id. With heading, degrees clockwise
+// from north, the first step goes the way closest to it.
+func PhotoRoute(ctx context.Context, w *mapillary.Walker, imageID string, heading *float64) (Route, error) {
 	p, err := w.Start(ctx, imageID)
 	if err != nil {
 		return nil, fmt.Errorf("start walk: %w", err)
+	}
+
+	if heading != nil {
+		p.Head(*heading)
 	}
 
 	return &photoRoute{w: w, p: p}, nil

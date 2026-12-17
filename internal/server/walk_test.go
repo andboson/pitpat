@@ -17,10 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/andboson/pitpat/internal/config"
 	"github.com/andboson/pitpat/internal/elevation"
+	"github.com/andboson/pitpat/internal/gpx"
 	"github.com/andboson/pitpat/internal/imgcache"
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/mapillary/mapillarytest"
@@ -855,4 +857,198 @@ func slopingGround(t *testing.T, down *atomic.Bool) *elevation.Client {
 	c.BaseURL = srv.URL
 
 	return c
+}
+
+// keep saves a walk to the history as one already walked, with its track going through at.
+func (e walkEnv) keep(t *testing.T, kind walk.Kind, at ...mapillary.Point) (id string, file []byte) {
+	t.Helper()
+
+	start := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	pts := make([]gpx.Point, len(at))
+	for i, p := range at {
+		pts[i] = gpx.Point{Lat: p.Lat, Lon: p.Lon, Time: start.Add(time.Duration(i) * time.Second)}
+	}
+
+	require.NoError(t, walk.NewHistory(e.dir).Add(walk.Summary{ID: "old", Kind: kind, Start: start}, pts))
+
+	file, err := os.ReadFile(filepath.Join(e.dir, "old.gpx"))
+	require.NoError(t, err)
+
+	return "old", file
+}
+
+func Test_Walk_continue(t *testing.T) {
+	begin := call{method: http.MethodPost, target: "/api/walk", body: `{"continue":"old"}`}
+	end := call{method: http.MethodPost, target: "/api/walk/end"}
+	path := call{method: http.MethodGet, target: "/api/walk/path"}
+	// north is where the i-th image of newEnv's road is.
+	north := func(i float64) mapillary.Point {
+		return mapillary.Point{Lat: 51.5 + i*20/mapillarytest.MetersPerDeg}
+	}
+
+	t.Cleanup(func() { clock = time.Now })
+
+	for name, tc := range map[string]struct {
+		track  []mapillary.Point
+		images []string
+	}{
+		"an old Photo walk going north carries on north":       {[]mapillary.Point{north(1), north(2.1)}, []string{"A2", "A3"}},
+		"one going south carries on south":                     {[]mapillary.Point{north(3), north(1.9)}, []string{"A2", "A1"}},
+		"one that never left a spot starts as a new walk does": {[]mapillary.Point{north(2), north(2)}, []string{"A2", "A1"}},
+		"an end between photos looks further":                  {[]mapillary.Point{north(7), north(8)}, []string{"A5", "A4"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newWalkEnv(t, false)
+			e.keep(t, "", tc.track...)
+
+			v := decodeView(t, e.do(t, begin))
+			require.GreaterOrEqual(t, len(v.Images), 2)
+			got := []string{v.Images[0].ID, v.Images[1].ID}
+			require.Equal(t, tc.images, got)
+		})
+	}
+
+	// The way runs 200 m north; 50 m up it, south is the shorter way.
+	for name, tc := range map[string]struct {
+		track []mapillary.Point
+		next  float64
+	}{
+		"a Generated walk going south carries on south": {[]mapillary.Point{osmtest.At(60, 0), osmtest.At(50, 0)}, 0},
+		"one going north carries on north":              {[]mapillary.Point{osmtest.At(40, 0), osmtest.At(50, 0)}, 100},
+		"one with no direction takes the longer way":    {[]mapillary.Point{osmtest.At(50, 0)}, 100},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, false, "", osmtest.Handler(park))
+			e.keep(t, walk.Generated, tc.track...)
+
+			v := decodeView(t, e.do(t, begin))
+			require.InDelta(t, osmtest.At(50, 0).Lat, v.Images[0].Lat, 1e-6)
+			require.InDelta(t, osmtest.At(tc.next, 0).Lat, v.Images[1].Lat, 1e-6)
+		})
+	}
+
+	t.Run("the continued walk is saved as its own entry and the old one is unchanged", func(t *testing.T) {
+		e := newWalkEnv(t, false)
+		id, file := e.keep(t, "", north(1), north(2))
+
+		decodeView(t, e.do(t, begin))
+		e.walked(30, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))
+		require.Equal(t, http.StatusNoContent, e.do(t, end).Code)
+
+		all := e.saved(t)
+		require.Len(t, all, 2)
+		require.Equal(t, walk.Photo, all[0].Kind)
+		require.Equal(t, id, all[1].ID)
+		require.Empty(t, all[1].Kind)
+		require.Zero(t, all[1].DistanceM)
+
+		now, err := os.ReadFile(filepath.Join(e.dir, id+".gpx"))
+		require.NoError(t, err)
+		require.Equal(t, file, now)
+	})
+
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+
+	for name, tc := range map[string]struct {
+		kind     walk.Kind
+		at       mapillary.Point
+		token    string
+		overpass http.Handler
+		body     string
+		code     int
+		errKey   string
+	}{
+		"no token":         {walk.Photo, north(1), "", down, begin.body, http.StatusConflict, "no_token"},
+		"no imagery":       {walk.Photo, mapillary.Point{Lat: 10}, "tok", down, begin.body, http.StatusNotFound, "no_imagery"},
+		"no way":           {walk.Generated, osmtest.At(20, 500), "", osmtest.Handler(park), begin.body, http.StatusNotFound, "no_way"},
+		"map server error": {walk.Generated, osmtest.At(20, 0), "", down, begin.body, http.StatusBadGateway, "map_server_error"},
+		"no such walk":     {walk.Photo, north(1), "tok", down, `{"continue":"../old"}`, http.StatusNotFound, "no_walk"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, false, tc.token, tc.overpass)
+			e.keep(t, tc.kind, tc.at)
+
+			rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: tc.body})
+			require.Equal(t, tc.code, rec.Code, rec.Body.String())
+			require.JSONEq(t, `{"error":"`+tc.errKey+`"}`, rec.Body.String())
+			require.Equal(t, http.StatusNotFound, e.do(t, path).Code, "no walk")
+		})
+	}
+}
+
+func Test_Walk_continueFails(t *testing.T) {
+	begin := call{method: http.MethodPost, target: "/api/walk", body: `{"continue":"old"}`}
+	path := call{method: http.MethodGet, target: "/api/walk/path"}
+	at := mapillary.Point{Lat: 51.5}
+	noWalk := func(t *testing.T, e walkEnv, code int, errKey string) {
+		t.Helper()
+
+		rec := e.do(t, begin)
+		require.Equal(t, code, rec.Code, rec.Body.String())
+		require.JSONEq(t, `{"error":"`+errKey+`"}`, rec.Body.String())
+		require.Equal(t, http.StatusNotFound, e.do(t, path).Code, "no walk")
+	}
+
+	for name, tc := range map[string]struct {
+		mapillary int
+		code      int
+		errKey    string
+	}{
+		"a rejected token":      {http.StatusUnauthorized, http.StatusUnauthorized, "invalid_token"},
+		"unreachable Mapillary": {http.StatusBadGateway, http.StatusBadGateway, "unreachable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.mapillary)
+			}))
+			t.Cleanup(srv.Close)
+
+			dir := t.TempDir()
+			h, closeWalks := Handler(NewEvents(), config.NewStore("", config.Config{MapillaryToken: "tok"}),
+				&mapillary.Client{HTTP: srv.Client(), BaseURL: srv.URL}, nil, nil, walk.NewHistory(dir), nil, nil)
+			t.Cleanup(closeWalks)
+
+			e := walkEnv{h: h, dir: dir}
+			e.keep(t, walk.Photo, at)
+			noWalk(t, e, tc.code, tc.errKey)
+		})
+	}
+
+	t.Run("a Photo walk looks within 50 m first, then 300 m", func(t *testing.T) {
+		var radii []float64
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var west, south, east, north float64
+
+			_, err := fmt.Sscanf(r.URL.Query().Get("bbox"), "%f,%f,%f,%f", &west, &south, &east, &north)
+			assert.NoError(t, err)
+
+			radii = append(radii, (north-south)/2*mapillarytest.MetersPerDeg)
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		dir := t.TempDir()
+		h, closeWalks := Handler(NewEvents(), config.NewStore("", config.Config{MapillaryToken: "tok"}),
+			&mapillary.Client{HTTP: srv.Client(), BaseURL: srv.URL}, nil, nil, walk.NewHistory(dir), nil, nil)
+		t.Cleanup(closeWalks)
+
+		e := walkEnv{h: h, dir: dir}
+		e.keep(t, walk.Photo, at)
+		noWalk(t, e, http.StatusNotFound, "no_imagery")
+		require.InDeltaSlice(t, []float64{defaultRadiusM, maxRadiusM}, radii, 1)
+	})
+
+	for name, damage := range map[string]func(file string) error{
+		"a broken GPX file":  func(file string) error { return os.WriteFile(file, []byte("<gpx"), 0o600) },
+		"a missing GPX file": os.Remove,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newWalkEnv(t, false)
+			id, _ := e.keep(t, walk.Photo, at)
+			require.NoError(t, damage(filepath.Join(e.dir, id+".gpx")))
+			noWalk(t, e, http.StatusInternalServerError, "internal")
+		})
+	}
 }

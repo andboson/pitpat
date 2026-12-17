@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/andboson/pitpat/internal/gpx"
+	"github.com/andboson/pitpat/internal/mapillary"
 )
 
 func summary(start time.Time) Summary {
@@ -99,4 +100,59 @@ func Test_History_write_failedRenameLeavesNoTempFile(t *testing.T) {
 
 	_, statErr := os.Stat(filepath.Join(dir, "index.json.tmp"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func Test_History_End_savedWalk(t *testing.T) {
+	at := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	pt := func(lat, lon float64) gpx.Point { return gpx.Point{Lat: lat, Lon: lon, Time: at} }
+
+	for name, tc := range map[string]struct {
+		kind    Kind
+		points  []gpx.Point
+		want    Kind
+		heading *float64
+	}{
+		"a stray last metre doesn't turn the walk around": {
+			Photo, []gpx.Point{pt(50.999, 0.001), pt(51.00001, 0.001), pt(51, 0.001)}, Photo, new(0.0),
+		},
+		"a track shorter than 10 m is measured from its farthest point": {
+			Photo, []gpx.Point{pt(50.99995, 0.001), pt(51.00001, 0.001), pt(51, 0.001)}, Photo, new(0.0),
+		},
+		"the latest point 10 m back gives the direction": {
+			Generated, []gpx.Point{pt(50, 0), pt(51, 0), pt(51, 0.001), pt(51, 0.001)}, Generated, new(90.0),
+		},
+		"an entry with no kind is a Photo walk": {"", []gpx.Point{pt(51, 0.001)}, Photo, nil},
+		"one spot has no direction":             {Photo, []gpx.Point{pt(51, 0.001), pt(51, 0.001)}, Photo, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := NewHistory(t.TempDir())
+			require.NoError(t, h.Add(Summary{ID: "w", Kind: tc.kind, Start: at}, tc.points))
+			// Another walk's kind must not leak into this one.
+			require.NoError(t, h.Add(Summary{ID: "other", Kind: Generated, Start: at}, tc.points))
+
+			end, err := h.End("w")
+			require.NoError(t, err)
+			require.Equal(t, tc.want, end.Kind)
+			require.Equal(t, mapillary.Point{Lat: 51, Lon: 0.001}, end.At)
+
+			if tc.heading == nil {
+				require.Nil(t, end.Heading)
+
+				return
+			}
+
+			require.NotNil(t, end.Heading)
+			require.InDelta(t, *tc.heading, *end.Heading, 0.01)
+		})
+	}
+
+	t.Run("an unknown walk, or one with no track", func(t *testing.T) {
+		h := NewHistory(t.TempDir())
+		_, err := h.End("nope")
+		require.ErrorIs(t, err, ErrNoWalk)
+
+		require.NoError(t, h.Add(Summary{ID: "w", Start: at}, nil))
+		_, err = h.End("w")
+		require.ErrorIs(t, err, errEmptyTrack)
+	})
 }

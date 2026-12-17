@@ -29,6 +29,7 @@ photos and no token (a Generated walk).
 | Cache | OS cache dir, capped at ~2 GB (configurable), least-recently-used images are deleted first. |
 | Movement | Free roam from a start point. Treadmill distance moves you along Mapillary sequences. |
 | Junctions | Continue on the branch closest to straight ahead. Arrow keys or a click pick another branch. |
+| Continue | Each History row can be continued: a new walk of the same kind (no kind means Photo) from the last point of the saved track, heading the way closest to the final direction, measured from the latest track point at least 10 m from the end, else the farthest one (a track that never left one spot: chosen as for a new walk). A Generated walk starts on the walkable way there; a Photo walk at the nearest Mapillary image within 50 m, else 300 m. It is saved as its own History entry and GPX file; the old one is unchanged. |
 | Dead end | Turn around and take a different branch at the last junction. |
 | Gaps | Between distant photos: slow zoom into the current photo, cross-fade to the next on arrival. |
 | Start screen | OpenStreetMap map + place search + Mapillary coverage lines. Click a line to start there. |

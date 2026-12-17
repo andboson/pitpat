@@ -1,8 +1,9 @@
-// Package gpx writes a walk as a GPX 1.1 track.
+// Package gpx writes a walk as a GPX 1.1 track and reads it back.
 package gpx
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -64,4 +65,28 @@ func Write(w io.Writer, name string, pts []Point) error {
 	}
 
 	return nil
+}
+
+// Read returns the points of a track Write wrote, in order.
+func Read(r io.Reader) ([]Point, error) {
+	var f file
+	if err := xml.NewDecoder(r).Decode(&f); err != nil {
+		return nil, fmt.Errorf("read gpx: %w", err)
+	}
+
+	pts := make([]Point, len(f.Track.Seg.Points))
+
+	for i, p := range f.Track.Seg.Points {
+		lat, latErr := strconv.ParseFloat(p.Lat, 64)
+		lon, lonErr := strconv.ParseFloat(p.Lon, 64)
+		at, timeErr := time.Parse(time.RFC3339, p.Time)
+
+		if err := errors.Join(latErr, lonErr, timeErr); err != nil {
+			return nil, fmt.Errorf("read gpx point %d: %w", i, err)
+		}
+
+		pts[i] = Point{Lat: lat, Lon: lon, Time: at}
+	}
+
+	return pts, nil
 }
