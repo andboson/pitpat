@@ -112,6 +112,7 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
     const here = ground.filter((a) => inside(p, a.edges));
     const top = here.at(-1);
     return {
+      water: top?.kind === 'water',
       bare: top?.kind === 'water' || top?.kind === 'paved',
       pitch: here.some((a) => a.growth === 'pitch'),
       wood: top?.kind === 'forest',
@@ -175,7 +176,7 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
       const p = local(stem);
       if (!single && !apart(p)) continue; // the mapped tree there is drawn instead
       const g = at(p);
-      if (g.bare || distance(p, ways) < FROM_WAY_M.tree || built(p, 'tree')) continue;
+      if (g.water || distance(p, ways) < FROM_WAY_M.tree || built(p, 'tree')) continue;
       growTree(p, leaf || g.leaf, random(Math.round(stem.lat * 1e6), Math.round(stem.lon * 1e6), 3));
     }
   }

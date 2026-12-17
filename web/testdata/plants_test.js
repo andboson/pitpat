@@ -115,8 +115,12 @@ for (const [plants, clear] of [[trees(built), 1], [only(built, 'bush'), 0.8], [o
 }
 for (const kind of ['water', 'paved']) {
   const areas = [area('forest', all), area(kind, all)];
-  assert.equal(grown({ areas, lines: [path], trees: [tree([at(20, 50)])] }).length, 0, kind);
+  assert.equal(grown({ areas, lines: [path] }).length, 0, kind);
 }
+// but a tree mapped on a square or a car park stands there, while none stands in water
+const planted = [tree([at(20, 50)])];
+assert.equal(grown({ areas: [area('forest', all), area('paved', all)], lines: [path], trees: planted }).length, 1);
+assert.equal(grown({ areas: [area('forest', all), area('water', all)], lines: [path], trees: planted }).length, 0);
 
 // A mapped tree and a tree row stand where mapped, streets included, unless on a way or in a house.
 const mapped = [tree([at(20, 50)], 'needleleaved'), tree([at(5, 10), at(45, 10)]), tree([at(30, 31)])];

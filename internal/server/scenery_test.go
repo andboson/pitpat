@@ -191,6 +191,23 @@ func Test_Walk_trees(t *testing.T) {
 			rec.Body.String())
 	})
 
+	t.Run("says partial when part of the map data is missing", func(t *testing.T) {
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.FormValue("data"), "(51.51,") { // nothing from the cell north of the point's
+				w.WriteHeader(http.StatusBadGateway)
+
+				return
+			}
+
+			_, _ = w.Write([]byte(`{"elements":[]}`))
+		}))
+
+		rec := e.do(t, get("/api/walk/trees?lat=51.5086&lon=0.005"))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), `"partial":true`)
+	})
+
 	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 
 	for name, tc := range map[string]struct {
