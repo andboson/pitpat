@@ -665,7 +665,7 @@ func Test_Client(t *testing.T) {
 		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			calls.Add(1)
 
-			if r.UserAgent() != "test" || r.URL.Path != "/api/interpreter" {
+			if r.UserAgent() != "test" || r.URL.Path != "/interpreter" {
 				w.WriteHeader(http.StatusForbidden)
 
 				return
