@@ -1,9 +1,11 @@
 // The Generated world: the ground around the walker at its true height, textured by mapped land cover with the
-// walkable ways on it and the buildings standing on it, under a summer sky, seen from eye height and facing the way of
+// walkable ways on it, the buildings standing on it and the plants growing on it, under a summer sky, seen from eye height and facing the way of
 // travel. The player loads this module only for a Generated walk.
 import * as THREE from './vendor/three/three.module.min.js';
+import { boxed, plantTile } from './plants.js';
 import { roofHeight, sampleSpan } from './roof.js';
 import { grain, groundPatterns, wallTexture } from './textures.js';
+import { createVegetation } from './vegetation.js';
 
 const EYE_M = 1.7;
 const WAY_M = 3; // drawn width of every way
@@ -11,7 +13,7 @@ const HORIZON = 0xc4daf0; // the sky at the horizon, and the haze
 const ZENITH = 0x3f7fd0;
 const SUN = new THREE.Vector3(0.4, 0.75, 0.53).normalize(); // a summer day's, in the south-east
 const FOG_M = [50, 200]; // where the haze starts and where it hides everything
-const DATA_M = 250; // how far around the walker the server lists ways, land cover and buildings
+const DATA_M = 250; // how far around the walker the server lists ways, land cover, buildings and trees
 const VIEW_M = 220; // ground is built this far around the walker
 const REFETCH_M = 50; // ask for the data again this far from where it was last asked for
 const RETRY_MS = 5000;
@@ -25,6 +27,7 @@ const STEP_LON = 0.00008; // and east to west
 const MAX_SIDE = 127; // samples either side of the walker that the server answers
 const TILE_CELLS = 12; // samples along a side of a ground tile
 const TILE_PX = 512;
+const PLANT_M = 170; // tiles this far around the walker have their plants
 const PAINT_MS = 6; // ground is painted for at most about this long in one frame
 const STOREY_M = 3; // one repeat of the wall texture up
 const BAY_M = 3; // and about one along
@@ -144,6 +147,10 @@ export function createWorld(canvas, origin) {
   let areas = []; // land cover, in the order to draw it
   let lines = []; // walkable ways
   let version = 0; // of areas and lines
+  let mapped = []; // single trees and tree rows
+  let plantVersion = 0; // of what decides where plants grow
+  let replanted = true; // the plants drawn are no longer those of the tiles on the ground
+  const vegetation = createVegetation(scene, renderer.capabilities.getMaxAnisotropy());
   const tiles = new Map();
   let here = { lat: origin.lat, lon: origin.lon };
 
@@ -153,7 +160,7 @@ export function createWorld(canvas, origin) {
     let at = null; // where the data in use was asked for; null to ask again wherever the walker is
     let retryAt = 0;
     let retryMs = RETRY_MS;
-    const state = { loading: false, failed: false };
+    const state = { loading: false, failed: false, loaded: false, tried: false };
 
     function retryLater() {
       retryAt = performance.now() + retryMs;
@@ -169,6 +176,7 @@ export function createWorld(canvas, origin) {
         if (abort.signal.aborted) return;
         state.failed = false;
         apply(body);
+        state.loaded = true;
         at = body.partial ? null : [x, z];
         if (body.partial) retryLater(); // ask again for the missing part
         else retryMs = RETRY_MS;
@@ -179,6 +187,7 @@ export function createWorld(canvas, origin) {
         retryLater(); // keep what is drawn
       }
       state.loading = false;
+      state.tried = true;
     }
 
     state.tick = (x, z) => {
@@ -187,26 +196,16 @@ export function createWorld(canvas, origin) {
     return state;
   }
 
-  // A feature with its bounding box, to find the tiles it shows on.
-  function boxed(points, extra) {
-    const box = { ...extra, size: points.length, south: 90, north: -90, west: 180, east: -180 };
-    for (const p of points) { // not Math.min(...), which a long outline overflows
-      box.south = Math.min(box.south, p.lat);
-      box.north = Math.max(box.north, p.lat);
-      box.west = Math.min(box.west, p.lon);
-      box.east = Math.max(box.east, p.lon);
-    }
-    return box;
-  }
-
   const ways = feed((lat, lon) => `/api/walk/ways?lat=${lat}&lon=${lon}`, (body) => {
     lines = body.ways.map((w) => boxed(w.points, w));
     version++;
+    plantVersion++;
   });
 
   const cover = feed((lat, lon) => `/api/walk/cover?lat=${lat}&lon=${lon}`, (body) => {
     areas = body.areas.map((a) => boxed(a.rings.flat(), a));
     version++;
+    plantVersion++;
   });
 
   // Samples reaching DATA_M around the walker; less far east and west near the poles.
@@ -224,6 +223,7 @@ export function createWorld(canvas, origin) {
     body.heights.forEach((h, i) => heights.set(sample(grid[0] + (i % cols), grid[1] + Math.floor(i / cols)), h));
     loaded = grid;
     tiles.forEach(shape);
+    replanted = true; // at their new heights
     raise();
   });
 
@@ -303,9 +303,16 @@ export function createWorld(canvas, origin) {
   }
 
   const buildings = feed((lat, lon) => `/api/walk/buildings?lat=${lat}&lon=${lon}`, (body) => {
-    blocks = body.buildings;
+    blocks = body.buildings.map((b) => boxed(b.rings[0], b));
     buildings.partial = body.partial;
+    plantVersion++;
     raise();
+  });
+
+  const trees = feed((lat, lon) => `/api/walk/trees?lat=${lat}&lon=${lon}`, (body) => {
+    mapped = body.trees.map((t) => boxed(t.points, t));
+    trees.partial = body.partial;
+    plantVersion++;
   });
 
   // Puts a tile's vertices at their heights, with normals from the neighbouring samples so that tiles meet unseen.
@@ -361,13 +368,14 @@ export function createWorld(canvas, origin) {
     texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
     const mesh = new THREE.Mesh(geometry, groundMaterial(texture));
 
-    const tile = { i, j, mesh, texture, g: image.getContext('2d'), version: -1, drawn: null };
+    const tile = { i, j, mesh, texture, g: image.getContext('2d'), version: -1, drawn: null, plants: [], planted: -1, grown: null };
     shape(tile);
     scene.add(mesh);
     return tile;
   }
 
   function disposeTile(tile) {
+    replanted = true;
     scene.remove(tile.mesh);
     tile.mesh.geometry.dispose();
     tile.mesh.material.dispose();
@@ -425,6 +433,25 @@ export function createWorld(canvas, origin) {
     return true;
   }
 
+  // Finds what grows on a tile, unless what decides it hasn't changed. It reports whether it looked.
+  function plant(tile) {
+    tile.planted = plantVersion;
+    const west = tile.i * TILE_CELLS * STEP_LON;
+    const south = tile.j * TILE_CELLS * STEP_LAT;
+    const margin = 40 / M_PER_DEG; // grass and bushes reach past their way onto the next tile
+    const onTile = (f) => f.east >= west - 2 * margin && f.west <= west + TILE_CELLS * STEP_LON + 2 * margin // degrees east are shorter
+      && f.north >= south - margin && f.south <= south + TILE_CELLS * STEP_LAT + margin;
+    const data = {
+      areas: areas.filter(onTile), lines: lines.filter(onTile), buildings: blocks.filter(onTile), trees: mapped.filter(onTile),
+    };
+    const grown = Object.values(data).map((fs) => `${fs.length}:${fs.reduce((sum, f) => sum + f.size, 0)}`).join();
+    if (grown === tile.grown) return false;
+    tile.grown = grown;
+    tile.plants = plantTile(tile.i, tile.j, { lon: TILE_CELLS * STEP_LON, lat: TILE_CELLS * STEP_LAT }, data);
+    replanted = true;
+    return true;
+  }
+
   // Builds the ground around the walker, nearest first and a little each frame, and drops what is left behind.
   function build(x, z) {
     const due = [];
@@ -456,6 +483,13 @@ export function createWorld(canvas, origin) {
       const t = tile ?? createTile(i, j);
       if (!tile) tiles.set(`${i},${j}`, t);
       if (paint(t) && performance.now() > stop) break;
+    }
+
+    // Plants wait until it is known where the ways, water and houses are; then a tile a frame, nearest first.
+    if (ways.loaded && cover.loaded && buildings.tried) {
+      const stale = [...tiles.values()].filter((t) => t.planted !== plantVersion && away(t.i, t.j) <= PLANT_M);
+      stale.sort((a, b) => away(a.i, a.j) - away(b.i, b.j));
+      stale.find(plant);
     }
   }
 
@@ -504,7 +538,12 @@ export function createWorld(canvas, origin) {
     if (!ways.loading) cover.tick(x, z);
     // Buildings wait for both, so they hold neither up in the queue for the map service.
     if (!ways.loading && !cover.loading) buildings.tick(x, z);
+    // and the mapped trees last: woods and parks grow without them.
+    if (!ways.loading && !cover.loading && !buildings.loading) trees.tick(x, z);
     build(x, z);
+    vegetation.fill(x, z, replanted, tiles.values(), flat, heightAt);
+    replanted = false;
+    vegetation.sway(now / 1000);
 
     camera.position.set(x, heightAt(here.lat, here.lon) + EYE_M, z);
     camera.rotation.y = yaw ?? 0;
@@ -526,6 +565,7 @@ export function createWorld(canvas, origin) {
     abort.abort();
     tiles.forEach(disposeTile);
     tiles.clear();
+    vegetation.dispose();
     sky.geometry.dispose();
     sky.material.dispose();
     for (const mesh of [walls, roofs]) {
@@ -543,6 +583,7 @@ export function createWorld(canvas, origin) {
         : "Couldn't load elevation data, the ground is flat.");
     }
     if (buildings.failed || buildings.partial) said.push("Couldn't load all the buildings.");
+    if (trees.failed || trees.partial) said.push("Couldn't load all the mapped trees.");
     return said.join(' ');
   };
 

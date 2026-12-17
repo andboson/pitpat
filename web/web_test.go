@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"io/fs"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -64,4 +65,24 @@ console.log(JSON.stringify([
 
 	require.NoError(t, err, string(out))
 	require.JSONEq(t, `[[102, 105, 203, 205], [100, 110, 200, 220], [110, 110, 205, 206]]`, string(out))
+}
+
+func Test_plantTile_growsByTheMap(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+
+	src, err := fs.ReadFile(web.Static, "plants.js")
+	require.NoError(t, err)
+
+	cases, err := os.ReadFile("testdata/plants_test.js")
+	require.NoError(t, err)
+
+	cmd := exec.CommandContext(t.Context(), node, "--input-type=module")
+	cmd.Stdin = strings.NewReader(string(src) + string(cases))
+
+	out, err := cmd.CombinedOutput()
+
+	require.NoError(t, err, string(out))
 }

@@ -7,7 +7,7 @@ and paces your walk as the belt moves. Pick a start on a map and one of two kind
 
 - **Photo**: steps through [Mapillary](https://www.mapillary.com/) street photos.
 - **Generated**: follows mapped OpenStreetMap paths and streets, seen from eye level in a 3D view with real terrain,
-  ground textured by land cover, simple buildings and a summer sky. Trees are still to come.
+  ground textured by land cover, simple buildings, trees, bushes and grass, and a summer sky.
 
 Each walk is saved as a GPX file.
 
