@@ -1,0 +1,101 @@
+// Appended to static/bridge.js and run by node: see Test_decks_bridges.
+import assert from 'node:assert/strict';
+
+// Test ground is laid out in meters: a point's lon is x (east) and its lat is north, so z (south) is -lat.
+const flat = (p) => [p.lon, -p.lat];
+const at = (x, north = 0) => ({ lon: x, lat: north });
+const way = (id, xs, extra) => ({ id, bridge: 'yes', widthM: 4, paved: false, points: xs.map((x) => at(x)), ...extra });
+const level = () => 0;
+const near = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-6, `${what}: ${got}, want ${want}`);
+// the deck's height x meters east, for the walker whose path says they are on way id
+const y = (all, x, id = 1) => standing(all, id, [x, 0], -100);
+const heights = (lines, ground, xs) => {
+  const all = decks(lines, flat, ground);
+  return xs.map((x) => Math.round(y(all, x) * 1000) / 1000);
+};
+
+// Over flat ground, or with no elevation data, a deck ramps up 1 in 6 to 2.5 m.
+assert.deepEqual(heights([way(1, [0, 100])], level, [0, 6, 12, 16, 50, 88, 94, 100]), [0, 1, 2, 2.5, 2.5, 2, 1, 0]);
+// A short one rises only as far as that allows.
+assert.deepEqual(heights([way(1, [0, 12])], level, [0, 6, 12]), [0, 1, 0]);
+// It stands 2.5 m over the highest ground under it, a hump in the middle or at one side of the deck.
+const hump = (x) => (x > 40 && x < 60 ? 3 : 0);
+assert.deepEqual(heights([way(1, [0, 100])], hump, [6, 20, 50]), [1, 3.333, 5.5]);
+assert.deepEqual(heights([way(1, [0, 100])], (x, z) => (z > 1.5 && x > 40 && x < 60 ? 3 : 0), [50]), [5.5]);
+assert.deepEqual(heights([way(1, [0, 100])], (x, z) => (z > 3 ? 3 : 0), [50]), [2.5]); // beside it
+// It never dips with the ground below.
+const gully = (x) => (x > 10 && x < 90 ? -20 : 10);
+assert.deepEqual(heights([way(1, [0, 100])], gully, [0, 30, 50, 100]), [10, 12.5, 12.5, 10]);
+// Between ends of different heights it follows the straight line wherever that is higher than the ramps.
+const bank = (x) => (x >= 100 ? 6 : 0);
+assert.deepEqual(heights([way(1, [0, 100])], bank, [6, 50, 90, 100]), [1, 8.333, 7.667, 6]);
+const cliff = (x) => (x >= 12 ? 6 : 0); // the line is steeper than any ramp
+assert.deepEqual(heights([way(1, [0, 12])], cliff, [6]), [3]);
+// These kinds are never raised.
+for (const bridge of ['boardwalk', 'low_water_crossing', 'culvert']) {
+  assert.deepEqual(heights([way(1, [0, 100], { bridge })], level, [6, 50]), [0, 0], bridge);
+}
+
+// Ways joined end to end make one deck, whichever way each was drawn and however they are listed.
+const parts = [way(1, [30, 0]), way(2, [30, 70]), way(3, [100, 70])];
+const whole = decks(parts, flat, level);
+assert.equal(whole.length, 1);
+assert.deepEqual([...whole[0].ids].sort(), [1, 2, 3]);
+for (const id of [1, 2, 3]) near(y(whole, 30, id), 2.5, 'level at the joint');
+near(y(whole, 70, 2), 2.5, 'level at the other joint');
+assert.deepEqual(decks([parts[2], parts[0], parts[1]], flat, level), whole, 'the same on every visit');
+// a ring of bridge ways ends somewhere rather than looping for ever
+assert.equal(decks([way(1, [0, 50]), way(2, [50, 0], { points: [at(50), at(25, 20), at(0)] })], flat, level).length, 1);
+// boardwalk joined to a bridge is not raised with it
+assert.equal(decks([way(1, [0, 50]), way(2, [50, 100], { bridge: 'boardwalk' })], flat, level).length, 2);
+// Where three meet, the shorter branch starts at the height of the deck it leaves.
+const fork = decks([way(1, [0, 50]), way(2, [50, 100]), way(3, [0, 0], { points: [at(50), at(50, 30)] })], flat, level);
+assert.equal(fork.length, 2);
+near(standing(fork, 3, [50, 0], -100), 2.5, 'the branch leaves the deck level');
+// However long the branch is.
+const spur = decks([way(1, [0, 50]), way(2, [50, 100]), way(3, [0, 0], { points: [at(50), at(50, 300)] })], flat, level);
+near(standing(spur, 3, [50, 0], -100), 2.5, 'the long branch leaves the deck level');
+// Ways not on a bridge have no deck, and are the only ones drawn on the ground.
+const road = { points: [at(0), at(10)] };
+assert.deepEqual(decks([road], flat, level), []);
+assert.deepEqual(grounded([road, way(1, [0, 100])]), [road]);
+
+// The walker's feet: on the deck only when the path says so, and never under the ground.
+const span = decks([way(1, [0, 100])], flat, level);
+near(standing(span, 1, [50, 0], 0), 2.5, 'on the bridge, a start in the middle of it too');
+near(standing(span, undefined, [50, 0], 0), 0, 'under it');
+near(standing(span, 9, [50, 0], 0), 0, 'a bridge not loaded yet');
+near(standing(span, 1, [50, 0], 4), 4, 'ground over the deck');
+
+// The mesh: a slab with thickness, its top facing up, and railings on both sides.
+const mesh = deckMesh(decks([way(1, [0, 20], { bridge: 'culvert' })], flat, level));
+const corners = (xyz) => Array.from({ length: xyz.length / 3 }, (_, k) => xyz.slice(3 * k, 3 * k + 3));
+const slab = corners(mesh.wood);
+assert.equal(mesh.paved.length, 0);
+assert.ok(corners(deckMesh(decks([way(1, [0, 20], { paved: true })], flat, level)).paved).length > 0);
+near(Math.min(...slab.map((p) => p[2])), -2, 'as wide as the way');
+near(Math.max(...slab.map((p) => p[2])), 2, 'as wide as the way');
+const top = Math.max(...slab.map((p) => p[1]));
+near(top - Math.min(...slab.map((p) => p[1])), 0.4, 'thickness');
+// every triangle faces away from the middle of the slab: up on top, down underneath, out at the sides and ends
+for (let k = 0; k < slab.length; k += 3) {
+  const [a, b, c] = slab.slice(k, k + 3);
+  const [u, v] = [b.map((n, i) => n - a[i]), c.map((n, i) => n - a[i])];
+  const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const middle = [Math.max(0, Math.min(20, (a[0] + b[0] + c[0]) / 3)), top - 0.2, 0];
+  const centre = [0, 1, 2].map((i) => (a[i] + b[i] + c[i]) / 3);
+  if (Math.abs(centre[0] - 0) > 1e-6 && Math.abs(centre[0] - 20) > 1e-6) middle[0] = centre[0];
+  else middle[0] = 10;
+  assert.ok(normal.reduce((sum, n, i) => sum + n * (centre[i] - middle[i]), 0) > 0, `triangle ${k / 3} faces in`);
+}
+const rail = corners(mesh.rail);
+for (const side of [-1, 1]) {
+  const own = rail.filter((p) => p[2] * side > 1.5);
+  assert.ok(own.length > 0, `a railing at side ${side}`);
+  near(Math.max(...own.map((p) => p[1])) - top, 1.1, 'its height');
+  assert.ok(Math.min(...own.map((p) => p[0])) < 0.1 && Math.max(...own.map((p) => p[0])) > 19.9, 'end to end');
+}
+assert.ok(rail.every((p) => Math.abs(p[2]) <= 2), 'none hangs off the deck');
+// no railing crosses the way onto a branch
+const forkRails = corners(deckMesh(fork).rail);
+assert.ok(!forkRails.some((p) => Math.abs(p[0] - 50) < 1 && p[2] < -1.5 && p[2] > -2.5), 'the main railing opens');

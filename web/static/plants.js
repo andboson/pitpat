@@ -103,7 +103,11 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
   const segments = (points) => level(edges(points))
     .filter(([ax, , bx]) => Math.max(ax, bx) > -BUSH_M && Math.min(ax, bx) < width + BUSH_M);
 
-  const ways = lines.filter(onTile).flatMap((line) => segments(line.points));
+  const near = lines.filter(onTile);
+  // grass and bushes line the ways on the ground, not the decks over it
+  const ways = near.filter((line) => !line.bridge).flatMap((line) => segments(line.points));
+  const overhead = near.filter((line) => line.bridge).map((line) => [line.widthM / 2 + 2, segments(line.points)]);
+  const decked = (p) => overhead.some(([room, legs]) => distance(p, legs) < room); // no tree through a deck
   const ground = areas.filter(onTile).map((a) => ({ ...a, edges: level(a.rings.flatMap(edges)) }));
   const houses = buildings.filter(onTile).map((b) => ({ edges: level(b.rings.flatMap(edges)), walls: b.rings.flatMap(segments) }));
 
@@ -144,7 +148,7 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
       if (chance >= TREE_SHARE.wood) continue;
       const g = at(p);
       const share = g.bare || g.pitch ? 0 : g.wood ? TREE_SHARE.wood : g.park ? TREE_SHARE.park : 0;
-      if (chance < share && distance(p, ways) >= FROM_WAY_M.tree && !built(p, 'tree')) growTree(p, g.leaf, next);
+      if (chance < share && distance(p, ways) >= FROM_WAY_M.tree && !built(p, 'tree') && !decked(p)) growTree(p, g.leaf, next);
     }
   }
 
@@ -176,7 +180,7 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
       const p = local(stem);
       if (!single && !apart(p)) continue; // the mapped tree there is drawn instead
       const g = at(p);
-      if (g.water || distance(p, ways) < FROM_WAY_M.tree || built(p, 'tree')) continue;
+      if (g.water || distance(p, ways) < FROM_WAY_M.tree || built(p, 'tree') || decked(p)) continue;
       growTree(p, leaf || g.leaf, random(Math.round(stem.lat * 1e6), Math.round(stem.lon * 1e6), 3));
     }
   }

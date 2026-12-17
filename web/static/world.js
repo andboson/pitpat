@@ -2,6 +2,7 @@
 // walkable ways on it, the buildings standing on it and the plants growing on it, under a summer sky, seen from eye height and facing the way of
 // travel. The player loads this module only for a Generated walk.
 import * as THREE from './vendor/three/three.module.min.js';
+import { deckMesh, decks, grounded, standing } from './bridge.js';
 import { boxed, plantTile } from './plants.js';
 import { roofHeight, sampleSpan } from './roof.js';
 import { grain, groundPatterns, wallTexture } from './textures.js';
@@ -270,6 +271,7 @@ export function createWorld(canvas, origin) {
     lines = body.ways.map((w) => boxed(w.points, w));
     version++;
     plantVersion++;
+    span();
   });
 
   const cover = feed((lat, lon) => `/api/walk/cover?lat=${lat}&lon=${lon}`, (body) => {
@@ -295,6 +297,7 @@ export function createWorld(canvas, origin) {
     tiles.forEach(shape);
     replanted = true; // at their new heights
     raise();
+    span();
   });
 
   // All walls are one mesh and all roofs another, so a city block costs two draw calls.
@@ -371,6 +374,29 @@ export function createWorld(canvas, origin) {
     }
     fill(walls, wall.xyz, wall.normal, wall.uv);
     fill(roofs, roof.xyz, roof.normal);
+  }
+
+  // The decks of hard and of other surfaces and their railings are a mesh each, however many the bridges.
+  let bridges = [];
+  const decked = [['paved', 0x6f6f74], ['wood', 0x8a6a48], ['rail', 0x4e4238]].map(([part, color]) => {
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+    return [part, mesh];
+  });
+  const meterGround = (x, z) => heightAt(origin.lat - z / M_PER_DEG, origin.lon + x / eastM); // flat()'s reverse
+
+  // Lays the bridges over the ground as it is now known.
+  // ponytail: a bridge reaching past the elevation loaded takes its far end's height from the edge of it, until the
+  // walker nears; fetching the heights at the ends of such long bridges would fix that.
+  function span() {
+    bridges = decks(lines, flat, meterGround);
+    const parts = deckMesh(bridges);
+    for (const [part, mesh] of decked) {
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(parts[part], 3));
+      mesh.geometry.computeVertexNormals(); // no corner is shared, so every face stays flat
+    }
   }
 
   const buildings = feed((lat, lon) => `/api/walk/buildings?lat=${lat}&lon=${lon}`, (body) => {
@@ -498,7 +524,7 @@ export function createWorld(canvas, origin) {
     g.lineJoin = 'round';
     for (const paved of [false, true]) {
       g.beginPath();
-      for (const line of on) if (line.paved === paved) trace(line.points);
+      for (const line of grounded(on)) if (line.paved === paved) trace(line.points);
       g.strokeStyle = paved ? patterns.asphalt : patterns.dirt;
       // The square canvas covers a tile that isn't: stretch the pen, so a way is as wide whichever way it runs.
       g.setTransform(1, 0, 0, tileE / tileN, 0, 0);
@@ -644,7 +670,8 @@ export function createWorld(canvas, origin) {
     vegetation.sway(now / 1000);
     time.value = now / 1000;
 
-    camera.position.set(x, heightAt(here.lat, here.lon) + EYE_M, z);
+    // b.bridge is the way the step being walked is on, which is how the walker under a bridge stays under it
+    camera.position.set(x, standing(bridges, b.bridge, [x, z], heightAt(here.lat, here.lon)) + EYE_M, z);
     camera.rotation.y = yaw ?? 0;
     sky.position.copy(camera.position);
     light(camera.position);
@@ -669,7 +696,7 @@ export function createWorld(canvas, origin) {
     sunlight.dispose(); // its shadow map
     sky.geometry.dispose();
     sky.material.dispose();
-    for (const mesh of [walls, roofs]) {
+    for (const mesh of [walls, roofs, ...decked.map(([, mesh]) => mesh)]) {
       mesh.geometry.dispose();
       mesh.material.dispose();
     }

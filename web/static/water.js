@@ -38,7 +38,7 @@ export const skyColour = `uniform vec3 horizon, zenith, sun;
   }`;
 
 // Paints a tile's mask: water areas white, their islands and all else black, and ways black a bank wider than they are,
-// so a way across water stays dry land; a tunnel runs under it and leaves it whole. trace adds points to the path in
+// so a way across water stays dry land; a tunnel runs under it, and a bridge over it, and both leave it whole. trace adds points to the path in
 // the pixels of a tile tilePx a side; width and stretch are the pen's, in those pixels. It reports whether there is any
 // water, and paints nothing when there is none.
 export function paintWater(g, areas, ways, trace, { tilePx, width, stretch }) {
@@ -61,7 +61,7 @@ export function paintWater(g, areas, ways, trace, { tilePx, width, stretch }) {
     g.fill('evenodd'); // holes are rings too
   }
   g.beginPath();
-  for (const way of ways) if (!way.tunnel) trace(way.points);
+  for (const way of ways) if (!way.tunnel && !way.bridge) trace(way.points);
   g.strokeStyle = '#000';
   g.lineWidth = width;
   g.lineCap = 'round';

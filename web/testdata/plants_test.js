@@ -35,6 +35,13 @@ assert.ok(trees(park).length > 2 && trees(park).length < 25, `park: ${trees(park
 assert.equal(trees(grown({ lines: [path] })).length, 0);
 assert.equal(trees(grown({ areas: [area('grass', all)] })).length, 0);
 
+// Nothing lines a bridge, and no tree grows through its deck.
+const deck = boxed(path.points, { points: path.points, bridge: 'yes', widthM: 8 });
+assert.equal(grown({ lines: [deck] }).length, 0, 'no grass below a bridge');
+const beside = grown({ areas: [area('forest', all)], lines: [deck] });
+assert.ok(trees(beside).length > 40 && trees(beside).every((p) => fromPath(p) >= 6), 'trees clear of the deck');
+assert.equal(grown({ lines: [deck], trees: [tree([at(30, 34)])] }).length, 0, 'a mapped tree under it too');
+
 // Species: all four where the map doesn't say, else the matching ones.
 assert.deepEqual(species(wood), ['fir', 'oak', 'pine', 'poplar']);
 assert.deepEqual(species(grown({ areas: [area('forest', all, { leaf: 'needleleaved' })] })), ['fir', 'pine']);

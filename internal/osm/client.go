@@ -118,13 +118,19 @@ type way struct {
 	points []mapillary.Point
 	paved  bool
 	tunnel bool
+	bridge string  // the bridge tag of a way on a bridge, else empty
+	widthM float64 // of a bridge
 }
 
-// Line is a walkable way's course, whether its surface is a hard one and whether it runs in a tunnel.
+// Line is a walkable way's course, whether its surface is a hard one and whether it runs in a tunnel. A way on a bridge
+// also has its id, which the path's steps refer to, the kind of bridge and the deck's width.
 type Line struct {
 	Points []mapillary.Point `json:"points"`
 	Paved  bool              `json:"paved"`
 	Tunnel bool              `json:"tunnel,omitempty"`
+	ID     int64             `json:"id,omitempty"`
+	Bridge string            `json:"bridge,omitempty"`
+	WidthM float64           `json:"widthM,omitempty"`
 }
 
 // layer is one kind of map data, downloaded and cached cell by cell.
@@ -158,12 +164,20 @@ func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64)
 		return nil, false, err
 	}
 
+	ways, cut, err := c.joined(ctx, ways)
+	if err != nil {
+		return nil, false, err
+	}
+
 	out := make([]Line, len(ways))
 	for i, w := range ways {
 		out[i] = Line{Points: w.points, Paved: w.paved, Tunnel: w.tunnel}
+		if w.bridge != "" {
+			out[i].ID, out[i].Bridge, out[i].WidthM = w.id, w.bridge, w.widthM
+		}
 	}
 
-	return out, partial, nil
+	return out, partial || cut, nil
 }
 
 // around lists a layer's items near a point, each once. It fails only when none of the cells there loads.
@@ -508,7 +522,7 @@ func walkableWays(elements []element) []way {
 			continue
 		}
 
-		w := way{id: e.ID, paved: paved(e.Tags), tunnel: e.Tags["tunnel"] != "" && e.Tags["tunnel"] != "no"}
+		w := newWay(e)
 
 		for _, id := range e.Nodes {
 			if p, ok := nodes[id]; ok {
@@ -521,6 +535,19 @@ func walkableWays(elements []element) []way {
 
 	return out
 }
+
+// newWay is a way without its nodes, as its tags describe it.
+func newWay(e element) way {
+	w := way{id: e.ID, paved: paved(e.Tags), tunnel: set(e.Tags["tunnel"])}
+	if set(e.Tags["bridge"]) {
+		w.bridge, w.widthM = e.Tags["bridge"], width(e.Tags)
+	}
+
+	return w
+}
+
+// set reports whether a yes-or-kind tag says there is one.
+func set(tag string) bool { return tag != "" && tag != "no" }
 
 // walkable reports whether a way with these tags is open to walking. Motorways never are.
 func walkable(tags map[string]string) bool {

@@ -25,6 +25,8 @@ type Step struct {
 	CumM float64 `json:"cumM"`
 	Lat  float64 `json:"lat"`
 	Lon  float64 `json:"lon"`
+	// Bridge is the id of the bridge way the step to here is on, so the Generated world keeps to its deck.
+	Bridge int64 `json:"bridge,omitempty"`
 }
 
 // Junction is the way-on choice at the path's last step, which the walker has not reached yet.

@@ -77,6 +77,10 @@ func Test_paintWater_keepsIslandsAndWaysDry(t *testing.T) {
 	runNodeCases(t, "water.js", "testdata/water_test.js")
 }
 
+func Test_decks_bridges(t *testing.T) {
+	runNodeCases(t, "bridge.js", "testdata/bridge_test.js")
+}
+
 // runNodeCases runs the cases against a static module with Node, when it is installed.
 func runNodeCases(t *testing.T, module, casesFile string) {
 	t.Helper()
