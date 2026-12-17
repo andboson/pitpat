@@ -49,7 +49,7 @@ func (c *Client) Buildings(ctx context.Context, p mapillary.Point, radiusM float
 	}
 
 	// every way of the same cells: a large building can be entered far outside the radius
-	ways, waysPartial, err := around(ctx, c, everyWay(), circle{p, radiusM})
+	ways, waysPartial, err := around(ctx, c, c.everyWay(), circle{p, radiusM})
 	if err != nil {
 		return nil, false, err
 	}
@@ -80,9 +80,9 @@ func (c *Client) Buildings(ctx context.Context, p mapillary.Point, radiusM float
 	return out, partial || waysPartial || beyondPartial, nil
 }
 
-// everyWay is walkLayer without its distance limit.
-func everyWay() layer[way] {
-	all := walkLayer
+// everyWay is walks without its distance limit.
+func (c *Client) everyWay() layer[way] {
+	all := c.walks()
 	all.near = func(way, circle) bool { return true }
 
 	return all
@@ -120,7 +120,7 @@ func (c *Client) waysBeyond(
 			continue
 		}
 
-		out = appendNear(out, checked, ways, everyWay(), at)
+		out = appendNear(out, checked, ways, c.everyWay(), at)
 	}
 
 	return out, partial, nil

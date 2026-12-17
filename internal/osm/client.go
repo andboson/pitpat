@@ -72,9 +72,13 @@ type Client struct {
 	Servers   []Server // asked in order, until one gives the data
 	UserAgent string
 	Interval  time.Duration // between requests to one server
+	// TilesURL, when set, is a TileJSON address: walkable ways then come from its vector tiles, not from Overpass.
+	// Experimental: see docs/plans/vector-tiles.md.
+	TilesURL string
 
-	dir  string
-	slot chan struct{} // held for a download and its cache write: one at a time; guards the Servers' state
+	template string // the tiles' address, once TilesURL has said; guarded by slot
+	dir      string
+	slot     chan struct{} // held for a download and its cache write: one at a time; guards the Servers' state
 
 	failed sync.Map // cache file of a cell to the time.Time its last download failed
 }
@@ -132,7 +136,8 @@ type layer[T any] struct {
 	dir   string // under the client's cache dir
 	query func(cell) string
 	parse func([]byte) ([]T, error)
-	id    func(T) string // every cell an item crosses answers with it
+	from  func(context.Context, cell) ([]T, error) // when set, gives a cell instead of Overpass
+	id    func(T) string                           // every cell an item crosses answers with it
 	near  func(T, circle) bool
 }
 
@@ -153,7 +158,7 @@ var walkLayer = layer[way]{
 
 // Nearby lists the walkable ways within radiusM of p; partial means some of the map data there couldn't be loaded.
 func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([]Line, bool, error) {
-	ways, partial, err := around(ctx, c, walkLayer, circle{p, radiusM})
+	ways, partial, err := around(ctx, c, c.walks(), circle{p, radiusM})
 	if err != nil {
 		return nil, false, err
 	}
@@ -232,6 +237,16 @@ func (c *Client) failedAt(file string) time.Time {
 	return t
 }
 
+// walks is the layer of walkable ways, from where the client gets them.
+func (c *Client) walks() layer[way] {
+	l := walkLayer
+	if c.TilesURL != "" {
+		l.from = c.tileCellWays
+	}
+
+	return l
+}
+
 // passes reports whether a segment of the line comes within radiusM of p.
 func passes(line []mapillary.Point, p mapillary.Point, radiusM float64) bool {
 	for i := 1; i < len(line); i++ {
@@ -245,11 +260,20 @@ func passes(line []mapillary.Point, p mapillary.Point, radiusM float64) bool {
 
 // ways returns the walkable ways crossing at.
 func (c *Client) ways(ctx context.Context, at cell) ([]way, error) {
-	return load(ctx, c, walkLayer, at)
+	return load(ctx, c, c.walks(), at)
 }
 
 // load returns a layer's cell, from the disk cache while it is fresh. A stale copy is better than none.
 func load[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]T, error) {
+	if l.from != nil {
+		return l.from(ctx, at)
+	}
+
+	return loadCached(ctx, c, l, at)
+}
+
+// loadCached is load for a layer from Overpass.
+func loadCached[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]T, error) {
 	path := filepath.Join(c.dir, l.file(at))
 
 	if _, items, ok := fromCache(path, l.parse); ok {
