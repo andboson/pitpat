@@ -2,7 +2,7 @@
 // with a soft bank round it. It is drawn by the ground's own shader, so it keeps the ground's shape and haze.
 
 export const BANK_M = 1.5; // how far the soft bank reaches from the water's edge, both into the water and onto land
-export const PAD = 0.03; // a mask reaches this share of a tile past each edge, so a bank carries on into the next one
+export const PAD = 0.06; // a mask reaches this share of a tile past each edge, so a bank carries on into the next one
 
 // The sky in direction dir, for the dome and for what water reflects of it.
 export const skyColour = `uniform vec3 horizon, zenith, sun;
@@ -46,6 +46,7 @@ export function paintWater(g, areas, ways, trace, { tilePx, width, stretch }) {
 const declarations = `uniform sampler2D waterMask;
 uniform vec2 reach; // BANK_M in the mask's coordinates
 uniform float time;
+uniform bool anyWater;
 varying vec3 waterAt;
 ${skyColour}
 // The slope of ripples running along dir, crest meters from crest to crest, steep at their steepest.
@@ -60,6 +61,7 @@ vec2 ripple(vec2 dir, float crest, float steep) {
 `;
 
 const surface = `
+  if (anyWater) { // dry tiles skip the samples
   vec2 mask = (vMapUv + ${PAD}) / ${1 + 2 * PAD};
   float around = 0.0; // the share of water within a bank's reach
   for (int i = 0; i < 8; i++) {
@@ -81,12 +83,16 @@ const surface = `
     colour += vec3(1.0, 0.9, 0.7) * (2.5 * pow(glint, 250.0) + 0.2 * pow(glint, 25.0));
     // the bed shows through the shallows
     gl_FragColor.rgb = mix(gl_FragColor.rgb, colour, wet * mix(0.3, 1.0, smoothstep(0.5, 1.0, around)));
+  }
   }`;
 
 // Adds the water to a material with a map, after whatever it already does to its shader. uniforms holds waterMask,
-// reach, time, horizon, zenith and sun.
+// anyWater, reach, time, horizon, zenith and sun.
 export function addWater(material, uniforms) {
   const before = material.onBeforeCompile?.bind(material);
+  // three.js would key every wrapped material by this wrapper's text, so keep the earlier hook's key in ours
+  const key = material.customProgramCacheKey?.() ?? '';
+  material.customProgramCacheKey = () => `${key}+water`;
   material.onBeforeCompile = (shader, renderer) => {
     before?.(shader, renderer);
     Object.assign(shader.uniforms, uniforms);

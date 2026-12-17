@@ -381,7 +381,7 @@ export function createWorld(canvas, origin) {
     const texture = new THREE.CanvasTexture(image);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const water = { waterMask: { value: dry }, reach, time, ...skyUniforms() };
+    const water = { waterMask: { value: dry }, anyWater: { value: false }, reach, time, ...skyUniforms() };
     const mesh = new THREE.Mesh(geometry, groundMaterial(texture, water));
 
     const tile = { i, j, mesh, texture, water, mask: null, g: image.getContext('2d'), version: -1, drawn: null, plants: [], planted: -1, grown: null };
@@ -406,8 +406,9 @@ export function createWorld(canvas, origin) {
     const south = tile.j * TILE_CELLS * STEP_LAT;
     const east = west + TILE_CELLS * STEP_LON;
     const north = south + TILE_CELLS * STEP_LAT;
-    const margin = (2 * (WAY_M + BANK_M)) / M_PER_DEG; // a way and its bank show beyond its line; degrees east are shorter
-    const onTile = (f) => f.east >= west - margin && f.west <= east + margin
+    const margin = (WAY_M + BANK_M) / M_PER_DEG; // a way and its bank show beyond its line
+    const marginE = (WAY_M + BANK_M) / eastM; // degrees east are shorter
+    const onTile = (f) => f.east >= west - marginE && f.west <= east + marginE
       && f.north >= south - margin && f.south <= north + margin;
     const under = areas.filter(onTile);
     const on = lines.filter(onTile);
@@ -459,13 +460,18 @@ export function createWorld(canvas, origin) {
     const g = tile.mask?.g ?? image.getContext('2d');
     const pen = { tilePx: TILE_PX, width: ((WAY_M + 2 * BANK_M) / tileE) * TILE_PX, stretch: tileE / tileN };
     if (paintWater(g, under, on, tracer(g), pen)) {
-      tile.mask ??= { g, texture: new THREE.CanvasTexture(image) };
+      if (!tile.mask) {
+        tile.mask = { g, texture: new THREE.CanvasTexture(image) };
+        // seen at a shallow angle, far water and dry ways would blur into the bed
+        tile.mask.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      }
       tile.mask.texture.needsUpdate = true;
     } else {
       tile.mask?.texture.dispose();
       tile.mask = null;
     }
     tile.water.waterMask.value = tile.mask?.texture ?? dry;
+    tile.water.anyWater.value = tile.mask !== null;
   }
 
   // Finds what grows on a tile, unless what decides it hasn't changed. It reports whether it looked.

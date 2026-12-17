@@ -68,35 +68,26 @@ console.log(JSON.stringify([
 }
 
 func Test_plantTile_growsByTheMap(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-
-	src, err := fs.ReadFile(web.Static, "plants.js")
-	require.NoError(t, err)
-
-	cases, err := os.ReadFile("testdata/plants_test.js")
-	require.NoError(t, err)
-
-	cmd := exec.CommandContext(t.Context(), node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(string(src) + string(cases))
-
-	out, err := cmd.CombinedOutput()
-
-	require.NoError(t, err, string(out))
+	runNodeCases(t, "plants.js", "testdata/plants_test.js")
 }
 
-func Test_water_overTheGround(t *testing.T) {
+func Test_paintWater_keepsIslandsAndWaysDry(t *testing.T) {
+	runNodeCases(t, "water.js", "testdata/water_test.js")
+}
+
+// runNodeCases runs the cases against a static module with Node, when it is installed.
+func runNodeCases(t *testing.T, module, casesFile string) {
+	t.Helper()
+
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
 
-	src, err := fs.ReadFile(web.Static, "water.js")
+	src, err := fs.ReadFile(web.Static, module)
 	require.NoError(t, err)
 
-	cases, err := os.ReadFile("testdata/water_test.js")
+	cases, err := os.ReadFile(casesFile)
 	require.NoError(t, err)
 
 	cmd := exec.CommandContext(t.Context(), node, "--input-type=module")
