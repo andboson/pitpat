@@ -454,6 +454,7 @@ export function createWorld(canvas, origin) {
 
   // Gives a tile with water its mask, and takes it from one without.
   function soak(tile, under, on, tracer) {
+    if (!tile.mask && !under.some((area) => area.kind === 'water')) return; // most tiles: spare them a canvas
     const image = tile.mask?.g.canvas ?? Object.assign(document.createElement('canvas'), { width: MASK_PX, height: MASK_PX });
     const g = tile.mask?.g ?? image.getContext('2d');
     const pen = { tilePx: TILE_PX, width: ((WAY_M + 2 * BANK_M) / tileE) * TILE_PX, stretch: tileE / tileN };
