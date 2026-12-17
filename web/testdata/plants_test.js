@@ -89,8 +89,8 @@ for (const line of [way(at(-20, -5), at(90, -5)), way(at(-20, H + 5), at(90, H +
 // A way ends where it ends, and a vertex mapped twice changes nothing.
 const stub = grown({ areas: [area('forest', all)], lines: [way(at(25, 30), at(40, 30))] });
 assert.ok(stub.length > 0 && stub.filter((p) => !isTree(p)).every((p) => xy(p)[0] > 15.9 && xy(p)[0] < 49.1));
-assert.deepEqual(grown({ areas: [area('forest', all)], lines: [way(at(-20, 30), at(-20, 30), at(90, 30))] }),
-  grown({ areas: [area('forest', all)], lines: [way(at(-20, 30), at(90, 30))] }));
+assert.deepEqual(grown({ areas: [area('forest', all)], lines: [way(at(-20, 30), at(20, 30), at(20, 30), at(90, 30))] }),
+  grown({ areas: [area('forest', all)], lines: [way(at(-20, 30), at(20, 30), at(90, 30))] }));
 
 // Each plant keeps its own distance from the way, and tall grass stays closer to it than bushes.
 const thick = grown({ areas: [area('forest', all)], lines: [path] });
