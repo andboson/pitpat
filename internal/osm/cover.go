@@ -21,6 +21,18 @@ const (
 	Paved  Kind = "paved"
 )
 
+// Growth is what else an area's use says about its plants, "" for nothing more than its Kind does.
+type Growth string
+
+// The uses of ground that plants tell apart.
+const (
+	Park  Growth = "park" // gardens too
+	Scrub Growth = "scrub"
+	Pitch Growth = "pitch" // for sport: nothing grows on it
+)
+
+var growths = map[string]Growth{"leisure=park": Park, "leisure=garden": Park, "natural=scrub": Scrub, "leisure=pitch": Pitch}
+
 // coverFilters pick the areas that coverKind knows.
 var coverFilters = []string{
 	`["natural"~"^(water|wood|grassland|heath|scrub)$"]`,
@@ -47,8 +59,10 @@ var coverKinds = map[string]Kind{
 
 // Area is ground of one kind. A point is inside when it is inside an odd number of the rings, so holes are rings too.
 type Area struct {
-	Kind  Kind                `json:"kind"`
-	Rings [][]mapillary.Point `json:"rings"`
+	Kind   Kind                `json:"kind"`
+	Growth Growth              `json:"growth,omitempty"`
+	Leaf   string              `json:"leaf,omitempty"` // as leafType says
+	Rings  [][]mapillary.Point `json:"rings"`
 }
 
 type area struct {
@@ -142,7 +156,8 @@ func parseCover(data []byte) ([]area, error) {
 		}
 
 		if rs := outline(e); len(rs) > 0 {
-			out = append(out, bounded(e.Type+strconv.FormatInt(e.ID, 10), Area{Kind: kind, Rings: rs}))
+			a := Area{Kind: kind, Growth: growth(e.Tags), Leaf: leafType(e.Tags), Rings: rs}
+			out = append(out, bounded(e.Type+strconv.FormatInt(e.ID, 10), a))
 		}
 	}
 
@@ -163,6 +178,19 @@ func coverKind(tags map[string]string) Kind {
 
 	if tags["highway"] != "" && (tags["area"] == "yes" || tags["type"] == "multipolygon") {
 		return Paved
+	}
+
+	return ""
+}
+
+func growth(tags map[string]string) Growth {
+	return cmp.Or(growths["leisure="+tags["leisure"]], growths["natural="+tags["natural"]])
+}
+
+// leafType is "broadleaved" or "needleleaved" where the map says which, else "".
+func leafType(tags map[string]string) string {
+	if t := tags["leaf_type"]; t == "broadleaved" || t == "needleleaved" {
+		return t
 	}
 
 	return ""

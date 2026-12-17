@@ -57,6 +57,25 @@ func (k *walks) buildings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"buildings": found, "partial": partial})
 }
 
+// trees answers GET /api/walk/trees?lat=&lon=: the mapped trees around the point, which a Generated walk grows.
+func (k *walks) trees(w http.ResponseWriter, r *http.Request) {
+	at, ok := parsePoint(r.URL.Query())
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	}
+
+	found, partial, err := k.paths.Trees(r.Context(), at, nearbyM)
+	if err != nil {
+		k.pathFailed(w, "trees failed", err)
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"trees": found, "partial": partial})
+}
+
 // elevation answers GET /api/walk/elevation?lat=&lon=&dlat=&dlon=&rows=&cols=: the ground's height in meters on the
 // grid with its south-west sample at lat, lon, row by row from the south, each from the west.
 func (k *walks) elevation(w http.ResponseWriter, r *http.Request) {

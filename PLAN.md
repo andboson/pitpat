@@ -17,7 +17,8 @@ photos and no token (a Generated walk).
 | Kinds of walk | Photo (Mapillary) or Generated (OpenStreetMap paths), picked on the start screen. Junction, Dead end, Overlay, Pause and end rules, GPX and History are shared. |
 | Map path data | Overpass API, fetched by 0.01° cell and cached in the OS cache dir for 30 days (a stale copy beats none). Walkable = any `highway` way except motorways and ways closed to foot traffic. |
 | Generated start | The click snaps to the closest walkable way; the walk first heads the way that goes further (compared up to 500 m). |
-| Generated view | The Generated world: a first-person Three.js view, no looking around, of the ground around the walker at its true height under a sky lit as a fair-weather summer day. The ground is textured by land cover (grass, forest floor, water, paved areas, a natural default elsewhere) with the walkable ways within 250 m on it (hard or soft surface). The mini-map stays in its corner. Trees come later. ADRs in `docs/adr`. |
+| Generated view | The Generated world: a first-person Three.js view, no looking around, of the ground around the walker at its true height under a sky lit as a fair-weather summer day. The ground is textured by land cover (grass, forest floor, water, paved areas, a natural default elsewhere) with the walkable ways within 250 m on it (hard or soft surface). The mini-map stays in its corner. ADRs in `docs/adr`. |
+| Plants | Trees (oak, poplar, fir, pine, in varied sizes), bushes and tall grass, as swaying cards of CC0 art shipped in the binary. Trees are dense in mapped woods, scattered in parks and gardens, and stand at mapped single trees and tree rows; `leaf_type` picks conifers or broadleaves, else they are mixed. Grass and bushes line the ways through green and unmapped ground (bushes thicker in woods and scrub), none on sports pitches. Nothing grows on a way, in a building, or on water or paved ground, so a tree mapped on a square is left out too. Placement is seeded by the world grid, the same on every visit. Detail within 45 m, simpler trees to 170 m, bushes to 70 m, grass to 40 m. Mapped trees are asked for last; without them woods and parks still grow and the walk says so. |
 | Elevation data | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Terrarium PNGs, zoom 14) from AWS Open Data, no key, fetched by the server and kept in the OS cache dir for good. Without it the ground is flat and the walk says so. |
 | Land cover | Overpass areas (`natural`, `landuse`, `leisure`, car parks, squares, pedestrian areas), by the same 0.01° cells, cache and limits as the path data, in their own query and files. |
 | Buildings | Overpass `building` ways and multipolygons, by the same cells, cache and limits, in their own query and files. Solid blocks with flat roofs and code-drawn windows, courtyards open; height from `height`, else `building:levels` × 3 m, else 1 to 3 storeys picked by the element's id. Not drawn: `building=no`/`roof`, underground ones, and any a walkable way runs through (passage, arcade, corridor, and a tunnel under it, since walks follow tunnels at ground level). For that, ways are also loaded for other cells a building reaches into, up to about 1 km beyond the 250 m around the walker; a passage further off is missed until the walker nears it. Walls reach down to the lowest ground under them. Asked for after the ways and land cover. |
@@ -68,7 +69,7 @@ browser UI  <── http ── Go: server (embedded UI, /api/*, /img/* from cac
    └── OSM tiles (direct from browser); Nominatim search, Mapillary tiles via the server
 ```
 
-A Generated walk's elevation, land cover and buildings also come through the server, with disk caches.
+A Generated walk's elevation, land cover, buildings and mapped trees also come through the server, with disk caches.
 
 Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserCacheDir`):
 `config.json` (token, units, cache cap), `walks/*.gpx`, `walks/index.json`.
@@ -79,7 +80,7 @@ Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserC
   The browser never sees the token: coverage tiles and nearest-image lookups go through the server.
 - Nominatim: max 1 request/second, identify the app. The browser never calls it: search goes through the server,
   which sends the User-Agent and enforces the limit across all tabs; throttle reverse lookups the same way.
-- OSM tiles, path data, land cover and buildings: attribution on every map and in the Generated world.
+- OSM tiles, path data, land cover, buildings and trees: attribution on every map and in the Generated world.
 - Terrain Tiles: credit on screen in the Generated world; the [required source list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
   is in `web/static/credits.html`. No published rate limit; download one tile at a time, pause after a failure.
 - Overpass API (public, shared): identify the app, one request at a time at least a second apart, cache what was

@@ -174,3 +174,38 @@ func Test_Walk_elevation(t *testing.T) {
 		}
 	})
 }
+
+func Test_Walk_trees(t *testing.T) {
+	const target = "/api/walk/trees?lat=51.505&lon=0.005"
+
+	t.Run("lists the mapped trees around the point, without a token", func(t *testing.T) {
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"elements":[{"type":"node","id":1,"lat":51.505,"lon":0.005,` +
+				`"tags":{"natural":"tree","leaf_type":"broadleaved"}}]}`))
+		}))
+
+		rec := e.do(t, get(target))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.JSONEq(t, `{"partial":false,"trees":[{"leaf":"broadleaved","points":[{"lat":51.505,"lon":0.005}]}]}`,
+			rec.Body.String())
+	})
+
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+
+	for name, tc := range map[string]struct {
+		target string
+		code   int
+		errKey string
+	}{
+		"map data unavailable": {target, http.StatusBadGateway, "map_unavailable"},
+		"no point":             {"/api/walk/trees", http.StatusBadRequest, "bad_request"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := newEnv(t, false, "", down).do(t, get(tc.target))
+
+			require.Equal(t, tc.code, rec.Code)
+			require.JSONEq(t, `{"error":"`+tc.errKey+`"}`, rec.Body.String())
+		})
+	}
+}
