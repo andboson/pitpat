@@ -39,7 +39,7 @@ console.log(JSON.stringify([
 	require.JSONEq(t, `[12, 2.2, 112, 115, 107.2]`, string(out))
 }
 
-func Test_sampleSpan(t *testing.T) {
+func Test_sampleSpan_keepsToGrid(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")

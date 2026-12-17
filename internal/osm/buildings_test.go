@@ -152,6 +152,14 @@ func Test_Client_Buildings_height(t *testing.T) {
 		})
 	}
 
+	t.Run("takes a zero height or floor count as unmapped", func(t *testing.T) {
+		unmapped := buildings(t, house(1, map[string]string{"building": "yes"}))
+
+		for _, key := range []string{"height", "building:levels"} {
+			require.Equal(t, unmapped, buildings(t, house(1, map[string]string{"building": "yes", key: "0"})), key)
+		}
+	})
+
 	t.Run("ignores a floor count making it too tall to be true", func(t *testing.T) {
 		got := buildings(t, house(1, map[string]string{"building": "yes", "building:levels": "400"}))
 		unmapped := buildings(t, house(1, map[string]string{"building": "yes"}))
@@ -197,6 +205,7 @@ func Test_Client_Buildings_passages(t *testing.T) {
 		},
 		"a passage into the courtyard":          {yard, []mapillary.Point{at(20, 0), at(20, 20)}, 0},
 		"a way ending inside, by the courtyard": {yard, []mapillary.Point{at(12, 0), at(12, 14)}, 0},
+		"just inside the wall":                  {plain, []mapillary.Point{at(10.2, 0), at(10.2, 40)}, 1},
 		"a path up to the door":                 {plain, []mapillary.Point{at(20, 0), at(20, 10)}, 1},
 		"a sidewalk along the wall":             {plain, []mapillary.Point{at(10, 0), at(10, 10), at(10, 30), at(10, 40)}, 1},
 		"a path inside the courtyard":           {yard, []mapillary.Point{at(20, 16), at(20, 24)}, 1},
