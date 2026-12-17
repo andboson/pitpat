@@ -164,11 +164,31 @@ func Test_Client_hungServer(t *testing.T) {
 		near(0)
 		time.Sleep(29 * time.Second)
 		near(2000)
-		require.Len(t, main, 1, "paused for as long as it held the download")
+		require.Len(t, main, 1, "paused longer than the 30 s it held the download")
 
-		time.Sleep(2 * time.Second)
+		time.Sleep(32 * time.Second)
 		near(4000)
 		require.Len(t, main, 2)
+	})
+}
+
+func Test_Client_bothHung(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var main, backup []time.Time
+
+		hung := func(at *[]time.Time) http.HandlerFunc {
+			return counted(at, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+		}
+
+		c := servers(t, hung(&main), hung(&backup))
+		begin := time.Now()
+
+		_, _, err := c.Nearby(t.Context(), osmtest.At(0, 0), 600) // several cells, none cached
+
+		require.ErrorIs(t, err, osm.ErrUnavailable)
+		require.Equal(t, 60*time.Second, time.Since(begin), "one pass through both hung servers, then the pauses hold")
+		require.Len(t, main, 1)
+		require.Len(t, backup, 1)
 	})
 }
 
