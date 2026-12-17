@@ -216,6 +216,9 @@ func Test_Client_bothFail(t *testing.T) {
 	})
 
 	down := func(http.ResponseWriter, *http.Request) {}
+	says := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }
+	}
 
 	for name, tc := range map[string]struct {
 		main, backup http.HandlerFunc
@@ -226,6 +229,8 @@ func Test_Client_bothFail(t *testing.T) {
 		"only the main answers":     {status(http.StatusBadGateway), down, []string{backupHost}, true},
 		"only the backup answers":   {down, status(http.StatusBadGateway), []string{mainHost}, true},
 		"neither answers":           {down, down, []string{mainHost, backupHost}, false},
+		"an unreadable answer":      {says("<html>"), down, []string{backupHost}, true},
+		"a query cut short":         {says(`{"remark":"runtime error"}`), down, []string{backupHost}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -240,6 +245,35 @@ func Test_Client_bothFail(t *testing.T) {
 			})
 		})
 	}
+}
+
+func Test_Client_latestFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		silent := errors.New("connection refused")
+		answering := false
+		c := servers(t, status(http.StatusBadGateway), ok())
+		next := c.HTTP.Transport
+		c.HTTP = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			if answering && r.URL.Host == mainHost {
+				return next.RoundTrip(r)
+			}
+
+			return nil, silent
+		})}
+
+		_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+		require.NotErrorIs(t, err, osm.ErrServer)
+
+		time.Sleep(11 * time.Second)
+
+		answering = true
+
+		for _, during := range []string{"asking", "the pause"} {
+			_, err = c.Start(t.Context(), osmtest.At(50, 0), 25)
+
+			require.ErrorIs(t, err, osm.ErrServer, during)
+		}
+	})
 }
 
 func Test_Client_brokenAnswer(t *testing.T) {

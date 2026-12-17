@@ -591,6 +591,33 @@ func Test_Walk_generated(t *testing.T) {
 
 	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 
+	t.Run("a server error while the first path is built leaves no walk", func(t *testing.T) {
+		// 120 m of path ahead of the start (30 m behind), into the next cell, which the server answers with an error
+		long := osmtest.Way{Nodes: []osmtest.Node{{ID: 1, At: osmtest.At(450, 0)}, {ID: 2, At: osmtest.At(500, 0)}, {ID: 3, At: osmtest.At(600, 0)}}}
+		ways := osmtest.Handler(long)
+
+		var calls atomic.Int64
+
+		e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) > 1 {
+				down(w, r)
+
+				return
+			}
+
+			ways.ServeHTTP(w, r)
+		}))
+
+		rec := e.do(t, call{
+			method: http.MethodPost, target: "/api/walk",
+			body: fmt.Sprintf(`{"lat":%f,"lon":%f,"radius":25}`, osmtest.At(480, 0).Lat, osmtest.Lon0),
+		})
+
+		require.Equal(t, http.StatusBadGateway, rec.Code)
+		require.JSONEq(t, `{"error":"map_server_error"}`, rec.Body.String())
+		require.Equal(t, http.StatusNotFound, e.do(t, call{method: http.MethodGet, target: "/api/walk/path"}).Code, "no walk")
+	})
+
 	for name, tc := range map[string]struct {
 		overpass http.Handler
 		body     string
