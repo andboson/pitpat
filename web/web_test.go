@@ -86,3 +86,23 @@ func Test_plantTile_growsByTheMap(t *testing.T) {
 
 	require.NoError(t, err, string(out))
 }
+
+func Test_water_overTheGround(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+
+	src, err := fs.ReadFile(web.Static, "water.js")
+	require.NoError(t, err)
+
+	cases, err := os.ReadFile("testdata/water_test.js")
+	require.NoError(t, err)
+
+	cmd := exec.CommandContext(t.Context(), node, "--input-type=module")
+	cmd.Stdin = strings.NewReader(string(src) + string(cases))
+
+	out, err := cmd.CombinedOutput()
+
+	require.NoError(t, err, string(out))
+}
