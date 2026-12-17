@@ -587,7 +587,11 @@ func Test_Walk_generated(t *testing.T) {
 		"no way near the click": {
 			osmtest.Handler(park), `{"lat":51.505,"lon":0.008}`, http.StatusNotFound, "no_way",
 		},
-		"map data unavailable":  {down, begin.body, http.StatusBadGateway, "map_unavailable"},
+		"map server error": {down, begin.body, http.StatusBadGateway, "map_server_error"},
+		"no map server answers": {
+			http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }),
+			begin.body, http.StatusBadGateway, "map_unavailable",
+		},
 		"latitude out of range": {down, `{"lat":91,"lon":0}`, http.StatusBadRequest, "bad_request"},
 		"half a point":          {down, `{"lat":51}`, http.StatusBadRequest, "bad_request"},
 		"radius too wide":       {down, `{"lat":51,"lon":0,"radius":5000}`, http.StatusBadRequest, "bad_request"},
@@ -607,6 +611,17 @@ func Test_Walk_generated(t *testing.T) {
 			require.JSONEq(t, `{"error":"`+tc.errKey+`"}`, rec.Body.String())
 			require.Equal(t, http.StatusNotFound, e.do(t, call{method: http.MethodGet, target: "/api/walk/path"}).Code, "no walk")
 		})
+	}
+}
+
+func Test_Walk_generated_pausedServers(t *testing.T) {
+	e := newEnv(t, false, "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	begin := call{method: http.MethodPost, target: "/api/walk", body: `{"lat":51.505,"lon":0.005}`}
+
+	for range 2 { // the second start asks no server: they are paused
+		require.JSONEq(t, `{"error":"map_server_error"}`, e.do(t, begin).Body.String())
 	}
 }
 

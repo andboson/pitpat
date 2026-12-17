@@ -1,0 +1,238 @@
+package osm_test
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/andboson/pitpat/internal/osm"
+	"github.com/andboson/pitpat/internal/osm/osmtest"
+)
+
+const (
+	mainHost   = "overpass-api.de"
+	backupHost = "overpass.private.coffee"
+)
+
+// servers is a client of the two fixed servers, faked in process.
+func servers(t *testing.T, main, backup http.HandlerFunc) *osm.Client {
+	t.Helper()
+
+	c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Host {
+		case mainHost:
+			main(w, r)
+		case backupHost:
+			backup(w, r)
+		default:
+			t.Errorf("unknown server %s", r.URL.Host)
+		}
+	})
+	c.Servers = osm.NewClient("test", "").Servers
+
+	return c
+}
+
+// counted runs h, noting when each request came.
+func counted(at *[]time.Time, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		*at = append(*at, time.Now())
+
+		h(w, r)
+	}
+}
+
+func status(code int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
+}
+
+func ok() http.HandlerFunc { return osmtest.Handler(road).ServeHTTP }
+
+func Test_Client_fallback(t *testing.T) {
+	for name, main := range map[string]http.HandlerFunc{
+		"a 502":   status(http.StatusBadGateway),
+		"a 429":   status(http.StatusTooManyRequests),
+		"garbage": func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>") },
+		"a query cut short": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"elements":[],"remark":"runtime error: Query timed out"}`)
+		},
+	} {
+		t.Run("starts from the backup's data after "+name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var asked []time.Time
+
+				c := servers(t, main, counted(&asked, func(w http.ResponseWriter, r *http.Request) {
+					assert.Equal(t, "test", r.UserAgent())
+					ok()(w, r)
+				}))
+
+				_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+
+				require.NoError(t, err)
+				require.Len(t, asked, 1)
+			})
+		})
+	}
+
+	t.Run("after 30 s without an answer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			c := servers(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, ok())
+			before := time.Now()
+
+			_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+
+			require.NoError(t, err)
+			require.Equal(t, 30*time.Second, time.Since(before))
+		})
+	})
+
+	t.Run("for ways, land cover, buildings and trees", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var asked []time.Time
+
+			c := servers(t, status(http.StatusBadGateway), counted(&asked, ok()))
+			origin := osmtest.At(0, 0)
+
+			_, partial, err := c.Nearby(t.Context(), origin, 100)
+			require.NoError(t, err)
+			require.False(t, partial)
+
+			_, partial, err = c.Cover(t.Context(), origin, 100)
+			require.NoError(t, err)
+			require.False(t, partial)
+
+			_, partial, err = c.Buildings(t.Context(), origin, 100)
+			require.NoError(t, err)
+			require.False(t, partial)
+
+			_, partial, err = c.Trees(t.Context(), origin, 100)
+			require.NoError(t, err)
+			require.False(t, partial)
+
+			require.Len(t, asked, 4)
+		})
+	})
+
+	t.Run("skips the paused main server without waiting, then tries it first again", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var main, backup []time.Time
+
+			c := servers(t, counted(&main, status(http.StatusBadGateway)), counted(&backup, ok()))
+			begin := time.Now()
+
+			for _, north := range []float64{0, 2000} { // two cells
+				_, _, err := c.Nearby(t.Context(), osmtest.At(north, 0), 25)
+				require.NoError(t, err)
+			}
+
+			require.Len(t, main, 1)
+			require.Len(t, backup, 2)
+			require.Equal(t, time.Second, time.Since(begin), "only the backup's own spacing")
+
+			time.Sleep(10 * time.Second)
+
+			_, _, err := c.Nearby(t.Context(), osmtest.At(4000, 0), 25)
+			require.NoError(t, err)
+			require.Len(t, main, 2)
+			require.Len(t, backup, 3)
+			require.False(t, backup[2].Before(main[1]))
+		})
+	})
+}
+
+func Test_Client_bothFail(t *testing.T) {
+	unreachable := errors.New("connection refused")
+
+	t.Run("uses a stale cached copy", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var main, backup []time.Time
+
+			code := http.StatusOK
+			answer := func(w http.ResponseWriter, r *http.Request) {
+				if code != http.StatusOK {
+					w.WriteHeader(code)
+
+					return
+				}
+
+				ok()(w, r)
+			}
+			dir := t.TempDir()
+			c := osm.NewClient("test", dir)
+			fake := servers(t, counted(&main, answer), counted(&backup, answer))
+			c.HTTP, c.Servers = fake.HTTP, fake.Servers
+
+			_, _, err := c.Nearby(t.Context(), osmtest.At(0, 0), 25)
+			require.NoError(t, err)
+
+			files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+
+			then := time.Now().Add(-31 * 24 * time.Hour)
+			require.NoError(t, os.Chtimes(files[0], then, then))
+
+			code = http.StatusBadGateway
+			ways, partial, err := c.Nearby(t.Context(), osmtest.At(0, 0), 25)
+
+			require.NoError(t, err)
+			require.False(t, partial)
+			require.Len(t, ways, 1)
+			require.Len(t, main, 2)
+			require.Len(t, backup, 1)
+		})
+	})
+
+	down := func(http.ResponseWriter, *http.Request) {}
+
+	for name, tc := range map[string]struct {
+		main, backup http.HandlerFunc
+		silent       []string // hosts that don't answer
+		answered     bool
+	}{
+		"both answer with an error": {status(http.StatusBadGateway), status(http.StatusBadGateway), nil, true},
+		"only the main answers":     {status(http.StatusBadGateway), down, []string{backupHost}, true},
+		"only the backup answers":   {down, status(http.StatusBadGateway), []string{mainHost}, true},
+		"neither answers":           {down, down, []string{mainHost, backupHost}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := silence(servers(t, tc.main, tc.backup), unreachable, tc.silent...)
+
+				for _, during := range []string{"asking", "the pause"} {
+					_, err := c.Start(t.Context(), osmtest.At(50, 0), 25)
+
+					require.ErrorIs(t, err, osm.ErrUnavailable, during)
+					require.Equal(t, tc.answered, errors.Is(err, osm.ErrServer), during)
+				}
+			})
+		})
+	}
+}
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// silence makes requests to the hosts fail with no answer.
+func silence(c *osm.Client, failure error, hosts ...string) *osm.Client {
+	next := c.HTTP.Transport
+	c.HTTP = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if slices.Contains(hosts, r.URL.Host) {
+			return nil, failure
+		}
+
+		return next.RoundTrip(r)
+	})}
+
+	return c
+}

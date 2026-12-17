@@ -26,7 +26,10 @@ import (
 )
 
 const (
-	defaultBaseURL = "https://overpass-api.de"
+	mainURL   = "https://overpass-api.de"
+	backupURL = "https://overpass.private.coffee" // asked when the main server's download fails
+	// requestTimeout is how long a server has to answer.
+	requestTimeout = 30 * time.Second
 	// cellDeg is the side of a download cell: about 1 km, several minutes of walking.
 	cellDeg = 0.01
 	// cacheTTL is how long a cached cell is used before map edits are fetched again.
@@ -38,23 +41,34 @@ const (
 	maxBody      = 20 << 20
 )
 
-// ErrUnavailable means the map data could not be downloaded and none is cached.
-var ErrUnavailable = errors.New("map data unavailable")
+var (
+	// ErrUnavailable means the map data could not be downloaded and none is cached.
+	ErrUnavailable = errors.New("map data unavailable")
+	// ErrServer is an ErrUnavailable where a server did answer, but with an error or no usable data.
+	ErrServer = fmt.Errorf("%w: server error", ErrUnavailable)
+)
 
-// Client downloads map paths, land cover, buildings and mapped trees; HTTP, BaseURL and Interval are
+// Server is one Overpass server, with its own request spacing and failure pause.
+type Server struct {
+	URL string
+
+	next    time.Time // no request before this
+	down    time.Time // refused until this after a failure
+	failure error     // the last one, which refusals during the pause repeat
+}
+
+// Client downloads map paths, land cover, buildings and mapped trees; HTTP, Servers and Interval are
 // injectable for tests.
 // Use one Client for all walks so the usage limits hold across them.
 // Make it with NewClient: the zero value is not usable.
 type Client struct {
 	HTTP      *http.Client
-	BaseURL   string
+	Servers   []Server // asked in order, until one gives the data
 	UserAgent string
-	Interval  time.Duration // between requests
+	Interval  time.Duration // between requests to one server
 
 	dir  string
-	slot chan struct{} // held for a download and its cache write: one at a time
-	next time.Time     // no request before this; guarded by slot
-	down time.Time     // refused until this after a failure; guarded by slot
+	slot chan struct{} // held for a download and its cache write: one at a time; guards the Servers' state
 
 	failed sync.Map // cache file of a cell to the time.Time its last download failed
 }
@@ -62,7 +76,7 @@ type Client struct {
 // NewClient returns a client for the public Overpass API that identifies itself as userAgent and caches in dir.
 func NewClient(userAgent, dir string) *Client {
 	return &Client{
-		HTTP: &http.Client{Timeout: time.Minute}, BaseURL: defaultBaseURL, UserAgent: userAgent,
+		HTTP: &http.Client{}, Servers: []Server{{URL: mainURL}, {URL: backupURL}}, UserAgent: userAgent,
 		Interval: minInterval, dir: dir, slot: make(chan struct{}, 1),
 	}
 }
@@ -276,14 +290,49 @@ func fromCache[T any](path string, parse func([]byte) ([]T, error)) ([]byte, []T
 	return data, items, err == nil
 }
 
-// download asks for a cell once it is its turn. The caller holds the slot.
+// download asks the servers in turn for a cell. The caller holds the slot.
 func download[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]byte, []T, error) {
-	if err := c.pace(ctx); err != nil {
-		return nil, nil, err
+	var errs []error
+
+	asked := false
+
+	for i := range c.Servers {
+		s := &c.Servers[i]
+		if time.Now().Before(s.down) {
+			errs = append(errs, fmt.Errorf("%s: backing off: %w", s.URL, s.failure))
+
+			continue
+		}
+
+		data, items, err := ask(ctx, c, s, l, at)
+		if err == nil || ctx.Err() != nil {
+			return data, items, err
+		}
+
+		asked = true
+
+		errs = append(errs, fmt.Errorf("%s: %w", s.URL, err))
 	}
 
-	data, err := c.post(ctx, l.query(at))
-	c.next = time.Now().Add(c.Interval)
+	if asked {
+		c.failed.Store(l.file(at), time.Now())
+	}
+
+	return nil, nil, errors.Join(errs...)
+}
+
+// ask asks one server for a cell once it is its turn, and pauses the server when that fails.
+//
+//nolint:revive // argument-limit: download's one step, which passes on what it was given
+func ask[T any](ctx context.Context, c *Client, s *Server, l layer[T], at cell) ([]byte, []T, error) {
+	select {
+	case <-time.After(time.Until(s.next)):
+	case <-ctx.Done():
+		return nil, nil, fmt.Errorf("wait for map data: %w", ctx.Err())
+	}
+
+	data, err := c.post(ctx, s, l.query(at))
+	s.next = time.Now().Add(c.Interval)
 
 	var items []T
 	if err == nil {
@@ -291,28 +340,14 @@ func download[T any](ctx context.Context, c *Client, l layer[T], at cell) ([]byt
 	}
 
 	if err != nil && ctx.Err() == nil {
-		c.failed.Store(l.file(at), time.Now())
+		s.failure = err
 
-		if c.down.Before(time.Now()) {
-			c.down = time.Now().Add(failurePause)
+		if s.down.Before(time.Now()) {
+			s.down = time.Now().Add(failurePause)
 		}
 	}
 
 	return data, items, err
-}
-
-// pace refuses during a pause and otherwise waits for the next request's turn. The caller holds the slot.
-func (c *Client) pace(ctx context.Context) error {
-	if time.Now().Before(c.down) {
-		return fmt.Errorf("%w: backing off", ErrUnavailable)
-	}
-
-	select {
-	case <-time.After(time.Until(c.next)):
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("wait for map data: %w", ctx.Err())
-	}
 }
 
 // bbox is the cell's box as Overpass takes it: south, west, north, east.
@@ -326,8 +361,11 @@ func walkQuery(at cell) string {
 	return `[out:json][timeout:25];way["highway"]` + bbox(at) + `;(._;>;);out body qt;`
 }
 
-func (c *Client) post(ctx context.Context, q string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/interpreter",
+func (c *Client) post(ctx context.Context, s *Server, q string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/api/interpreter",
 		strings.NewReader(url.Values{"data": {q}}.Encode()))
 	if err != nil {
 		return nil, fmt.Errorf("%w: build request: %w", ErrUnavailable, err)
@@ -344,16 +382,16 @@ func (c *Client) post(ctx context.Context, q string) ([]byte, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusTooManyRequests {
-		c.down = time.Now().Add(busyPause)
+		s.down = time.Now().Add(busyPause)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
+		return nil, fmt.Errorf("%w: status %d", ErrServer, resp.StatusCode)
 	}
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return nil, fmt.Errorf("%w: read: %w", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: read: %w", ErrServer, err)
 	}
 
 	return data, nil
@@ -411,11 +449,11 @@ func decode(data []byte) ([]element, error) {
 	}
 
 	if err := json.Unmarshal(data, &res); err != nil {
-		return nil, fmt.Errorf("%w: decode: %w", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: decode: %w", ErrServer, err)
 	}
 
 	if res.Remark != "" {
-		return nil, fmt.Errorf("%w: %s", ErrUnavailable, res.Remark)
+		return nil, fmt.Errorf("%w: %s", ErrServer, res.Remark)
 	}
 
 	return res.Elements, nil
