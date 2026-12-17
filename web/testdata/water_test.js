@@ -42,6 +42,7 @@ same(log[1][2], 'evenodd', 'an island stays land');
 same(log[1][3].map((ring) => [ring[0], ring[2]]), [[[6, 6], [106, 106]], [[46, 46], [66, 66]]], 'the rings, island too');
 same(log[2].slice(2), [6, [[[6, 56], [106, 56]]], 1, 'round', 'round'], 'the way across stays land, with no gaps at turns');
 same(paint([lake], [way], 2).log[2].slice(3, 5), [[[[6, 56], [106, 56]]], 2], 'the pen is stretched, not the path');
+same(paint([lake], [{ ...way, tunnel: true }]).log[2][3], [], 'a tunnel leaves the water whole');
 const pond = { kind: 'water', rings: [square(10, 10)] };
 same(paint([lake, pond], []).log[2][3].length, 1, 'each area is filled alone, or overlapping ones would cut holes');
 same(paint([lake], [way]).log, paint([lake], [way]).log, 'the same on every visit');
