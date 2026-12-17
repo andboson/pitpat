@@ -97,3 +97,32 @@ func runNodeCases(t *testing.T, module, casesFile string) {
 
 	require.NoError(t, err, string(out))
 }
+
+// Every History row, one saved before walks had a kind included, has a Continue button that opens the walk.
+func Test_history_continue(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+
+	page, err := fs.ReadFile(web.Static, "history.html")
+	require.NoError(t, err)
+
+	_, rest, ok := strings.Cut(string(page), "<script>")
+	require.True(t, ok)
+	script, _, ok := strings.Cut(rest, "</script>")
+	require.True(t, ok)
+
+	cases, err := os.ReadFile("testdata/history_test.js")
+	require.NoError(t, err)
+
+	stubs, run, ok := strings.Cut(string(cases), "// PAGE\n")
+	require.True(t, ok)
+
+	cmd := exec.CommandContext(t.Context(), node, "--input-type=module")
+	cmd.Stdin = strings.NewReader(stubs + script + run)
+
+	out, err := cmd.CombinedOutput()
+
+	require.NoError(t, err, string(out))
+}

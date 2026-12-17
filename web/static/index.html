@@ -150,6 +150,8 @@
       unreachable: "Couldn't reach Mapillary, check your connection and try again.",
     };
 
+    // Read now: player.js, which runs after this script, takes it off the address.
+    const continuingGenerated = new URLSearchParams(location.search).get('kind') === 'generated';
     const skip = document.getElementById('token-skip');
     let hasToken = false;
 
@@ -196,7 +198,8 @@
     // no token is set gets the setup page.
     fetch('/api/settings')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((s) => show(s.mapillaryTokenSet, !s.mapillaryTokenSet))
+      // Without a token the setup page comes first, except to continue a Generated walk, which needs none.
+      .then((s) => show(s.mapillaryTokenSet, !s.mapillaryTokenSet && !continuingGenerated))
       .catch(() => {
         app.dataset.token = 'yes'; // unknown: the server says so if there is none
         app.hidden = false;

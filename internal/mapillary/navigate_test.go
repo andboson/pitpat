@@ -124,6 +124,24 @@ func (k walk) to(steps int, branch string) {
 	}
 }
 
+func Test_Path_Head(t *testing.T) {
+	// A2 is mid-road: A3 is north of it, A1 south. The camera faces south, and with no heading at all the tie goes to A1.
+	for name, tc := range map[string]struct {
+		heading float64
+		want    string
+	}{"north": {0, "A3"}, "south": {180, "A1"}, "nearly north": {30, "A3"}} {
+		t.Run(name, func(t *testing.T) {
+			w := newNetworkClient(t).NewWalker(testToken)
+			p, err := w.Start(t.Context(), "A2")
+			require.NoError(t, err)
+
+			p.Head(tc.heading)
+			walk{t, w, p}.to(1, "")
+			require.Equal(t, []string{"A2", tc.want}, ids(p))
+		})
+	}
+}
+
 func Test_Walker(t *testing.T) {
 	ctx := t.Context()
 

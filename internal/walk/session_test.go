@@ -35,7 +35,7 @@ func newRig(t *testing.T, branch bool) *rig {
 
 	r := &rig{counter: startM}
 
-	route, err := PhotoRoute(t.Context(), mapillarytest.Client(t, net...).NewWalker(testToken), "A0")
+	route, err := PhotoRoute(t.Context(), mapillarytest.Client(t, net...).NewWalker(testToken), "A0", nil)
 	require.NoError(t, err)
 
 	s := NewSession(t.Context(), Config{

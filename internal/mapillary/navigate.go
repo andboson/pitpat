@@ -158,10 +158,15 @@ type PathImage struct {
 // Path is an ordered walk. Build it with Walker.Start and grow it with Walker.Next.
 type Path struct {
 	Images    []PathImage
+	heading   *float64 // direction of travel into the first image, over its camera's; see Head
 	visited   map[string]bool
 	junctions []int       // indexes in Images where more than one way on existed
 	pending   []PathImage // retrace steps still to hand out after a turn-around
 }
+
+// Head sets the direction of travel at the first image, in degrees clockwise from north, so the first step takes
+// the way closest to it instead of the camera's heading.
+func (p *Path) Head(deg float64) { p.heading = &deg }
 
 // LengthM is the distance walked so far.
 func (p *Path) LengthM() float64 { return p.Images[len(p.Images)-1].CumM }
@@ -431,11 +436,15 @@ func (w *Walker) imagesNear(ctx context.Context, cur Image) ([]Image, error) {
 	return near, nil
 }
 
-// travelBearing is the direction of travel into the image at idx; the camera heading for the first image, which
-// may be unknown.
+// travelBearing is the direction of travel into the image at idx. For the first image it is the one Head set,
+// else the camera heading, which may be unknown.
 func travelBearing(p *Path, idx int) (float64, bool) {
 	cur := p.Images[idx]
 	if idx == 0 {
+		if p.heading != nil {
+			return *p.heading, true
+		}
+
 		if cur.CompassAngle == nil {
 			return 0, false
 		}

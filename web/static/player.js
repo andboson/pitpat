@@ -16,6 +16,7 @@ const FADE_MS = 600;
 
 const startErrors = {
   no_imagery: 'No imagery at that image, pick another.',
+  no_token: 'A Photo walk needs a Mapillary token, add one in Settings.',
   invalid_token: 'Mapillary rejected the saved token, check it in Settings.',
   unreachable: "Couldn't reach Mapillary, check your connection and try again.",
   no_way: 'No path or street there. Zoom in and click closer to one.',
@@ -213,7 +214,9 @@ async function start(body) {
   starting?.abort();
   const abort = new AbortController();
   starting = abort;
-  startingOnMap = body.lat !== undefined;
+  // A continued walk names its kind; a new one is Generated when it starts at a point on the map.
+  const onMap = body.lat !== undefined || body.kind === 'generated';
+  startingOnMap = onMap;
   notice.textContent = startingOnMap ? 'Looking for a path…' : 'Loading the walk…';
   notice.classList.add('loading');
   try {
@@ -230,7 +233,7 @@ async function start(body) {
       return;
     }
     notice.textContent = '';
-    generated = body.lat !== undefined;
+    generated = onMap;
     begin(answer);
   } catch {
     if (!abort.signal.aborted) notice.textContent = 'Could not reach pitpat, is it still running?';
@@ -244,6 +247,16 @@ async function start(body) {
 }
 
 document.addEventListener('pitpat:walk', (e) => start(e.detail));
+
+// Continue in the History opens this page with the walk to carry on. It waits for the app to be shown (start.js,
+// which listens first, clears the notice then), and leaves the address so that a reload starts nothing.
+const query = new URLSearchParams(location.search);
+if (query.has('continue')) {
+  history.replaceState(null, '', location.pathname);
+  const resume = () => start({ continue: query.get('continue'), kind: query.get('kind') });
+  if (document.getElementById('app').hidden) document.addEventListener('pitpat:app-shown', resume, { once: true });
+  else resume();
+}
 document.addEventListener('pitpat:cancel-walk', () => {
   if (startingOnMap) starting?.abort();
 });

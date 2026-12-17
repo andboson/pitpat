@@ -49,4 +49,4 @@ The browser talks to OSM tiles directly; everything else, including Nominatim se
 
 The walk overlay (`web/static/player.js`) shows speed, pace, distance and moving time from the `metrics` events (time sums the treadmill's elapsed increases, distance is walked since the start), a units toggle saved through `PUT /api/settings/units`, an OSM mini-map with the walked trail, and the place name, looked up again only after 100 m.
 
-The history page (`web/static/history.html`, linked from the start screen) lists the saved walks from `GET /api/walks` in the saved units, showing the start coordinates when the place is empty, each with a GPX download link.
+The history page (`web/static/history.html`, linked from the start screen) lists the saved walks from `GET /api/walks` in the saved units, showing the start coordinates when the place is empty, each with a GPX download link and a Continue button. Continue opens the start screen as `/?continue=<id>&kind=<kind>`, which posts `{"continue": id}` to `POST /api/walk`; the server reads the saved GPX (`History.End`) for the end point and direction and starts a walk of the same kind there.

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/andboson/pitpat/internal/gpx"
+	"github.com/andboson/pitpat/internal/mapillary"
 )
 
 // idLayout names a walk by its start, to the second, in local time; it has no characters a file name refuses.
@@ -20,6 +21,8 @@ const idLayout = "20060102-150405"
 
 // ErrNoWalk is why GPX found no such saved walk.
 var ErrNoWalk = errors.New("no such walk")
+
+var errEmptyTrack = errors.New("no points in the track")
 
 // Summary is one saved walk, as walks/index.json holds it.
 type Summary struct {
@@ -122,6 +125,51 @@ func (h *History) GPX(id string) ([]byte, error) {
 	}
 
 	return data, nil
+}
+
+// End is where a saved walk stopped.
+type End struct {
+	Kind    Kind
+	At      mapillary.Point
+	Heading *float64 // degrees clockwise from north, from the last two distinct points; nil when there are none
+}
+
+// End reads where the saved walk id stopped; an unknown id is ErrNoWalk.
+func (h *History) End(id string) (End, error) {
+	data, err := h.GPX(id)
+	if err != nil {
+		return End{}, err
+	}
+
+	pts, err := gpx.Read(bytes.NewReader(data))
+	if err != nil {
+		return End{}, fmt.Errorf("walk %s: %w", id, err)
+	}
+
+	if len(pts) == 0 {
+		return End{}, fmt.Errorf("walk %s: %w", id, errEmptyTrack)
+	}
+
+	all, err := h.List()
+	if err != nil {
+		return End{}, err
+	}
+
+	end := End{Kind: Photo, At: mapillary.Point{Lat: pts[len(pts)-1].Lat, Lon: pts[len(pts)-1].Lon}}
+	if slices.ContainsFunc(all, func(s Summary) bool { return s.ID == id && s.Kind == Generated }) {
+		end.Kind = Generated
+	}
+
+	for _, p := range slices.Backward(pts) {
+		if from := (mapillary.Point{Lat: p.Lat, Lon: p.Lon}); from != end.At {
+			heading := mapillary.Bearing(from, end.At)
+			end.Heading = &heading
+
+			break
+		}
+	}
+
+	return end, nil
 }
 
 func (h *History) load() ([]Summary, error) {
