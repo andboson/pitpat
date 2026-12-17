@@ -91,8 +91,9 @@ function groundMaterial(texture, water) {
       '#include <map_fragment>',
       '#include <map_fragment>\ndiffuseColor.rgb *= 0.55 + 0.9 * texture2D(grain, vMapUv * 24.0).r;',
     )}`;
-    // Bumps are shading only, so nothing standing on the ground has to know of them. They fade out before they could
-    // shimmer. noise and waterAt are the water's, declared above this shader by addWater.
+    // Bumps are shading only, so nothing standing on the ground has to know of them. Each size of bump fades out as a
+    // pixel grows too long to tell it apart, or it would shimmer. noise and waterAt are the water's, declared above this
+    // shader by addWater.
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_maps>',
       `#include <normal_fragment_maps>
@@ -103,13 +104,16 @@ function groundMaterial(texture, water) {
         float high = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
         float low = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
         near *= smoothstep(0.25, 0.5, (high - low) / max(high, 0.001));
-        float h = bump(p);
-        vec2 slope = vec2(bump(p + vec2(0.05, 0.0)) - h, bump(p + vec2(0.0, 0.05)) - h) / 0.05;
+        float pixel = length(fwidth(p)); // meters of ground a pixel covers
+        vec2 seen = 1.0 - smoothstep(vec2(0.3, 0.09), vec2(0.6, 0.2), vec2(pixel)); // the large bumps, the small
+        float h = bump(p, seen);
+        vec2 slope = vec2(bump(p + vec2(0.05, 0.0), seen) - h, bump(p + vec2(0.0, 0.05), seen) - h) / 0.05;
         normal = normalize(normal - near * (viewMatrix * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
         diffuseColor.rgb *= 1.0 + near * 0.4 * (h - 0.2); // hollows are darker than the tops
       }`,
-    ).replace('void main() {', `float bump(vec2 p) {
-        return 0.3 * noise(p * 0.8) + 0.1 * noise(p * 2.7); // meters high, exaggerated to catch the light
+    ).replace('void main() {', `float bump(vec2 p, vec2 seen) { // meters high, exaggerated to catch the light
+        // bumps not seen are level at their mean height, so the ground keeps its brightness
+        return 0.3 * mix(0.5, noise(p * 0.8), seen.x) + 0.1 * mix(0.5, noise(p * 2.7), seen.y);
       }
       void main() {`);
   };
