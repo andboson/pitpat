@@ -55,6 +55,30 @@ near(standing(fork, 3, [50, 0], -100), 2.5, 'the branch leaves the deck level');
 // However long the branch is.
 const spur = decks([way(1, [0, 50]), way(2, [50, 100]), way(3, [0, 0], { points: [at(50), at(50, 300)] })], flat, level);
 near(standing(spur, 3, [50, 0], -100), 2.5, 'the long branch leaves the deck level');
+// A branch of a branch starts from its height too, though longer than the deck it leaves.
+const north = (id, ...points) => way(id, [], { points });
+const twig = decks([way(1, [0, 50]), way(2, [50, 100]), north(3, at(50), at(50, 15), at(50, 30)),
+  north(4, at(50, 15), at(150, 15))], flat, level);
+assert.equal(twig.length, 3);
+near(standing(twig, 4, [50, -15], -100), 2.5, 'the branch of the branch leaves level');
+// Decks leaving one another are still all made.
+assert.equal(decks([north(1, at(0), at(20), at(20, 20)), north(2, at(20), at(0), at(0, 20))], flat, level).length, 2);
+// The straightest two make one deck, however the three are numbered.
+const tee = decks([north(1, at(50), at(50, 30)), way(2, [0, 50]), way(3, [50, 100])], flat, level);
+assert.deepEqual(tee.map((d) => [...d.ids].sort()), [[2, 3], [1]]);
+// A way looping back to where it began doesn't join itself while another carries on from there.
+const lollipop = [north(1, at(50), at(70), at(70, 20), at(30), at(50)), north(2, at(50), at(50, -30))];
+assert.equal(decks(lollipop, flat, level).length, 1);
+// A way of no length has no deck.
+assert.deepEqual(decks([way(1, [0, 0])], flat, level), []);
+// The widest of its ways sets a deck's width, and a node mapped twice changes nothing.
+assert.equal(decks([way(1, [0, 50]), way(2, [50, 100], { widthM: 8 }), way(3, [100, 150])], flat, level)[0].width, 8);
+assert.deepEqual(decks([way(1, [0, 50, 50, 100])], flat, level)[0].samples, decks([way(1, [0, 50, 100])], flat, level)[0].samples);
+// A bend keeps the deck's width.
+const [bent] = decks([north(1, at(0), at(10), at(10, 10))], flat, level);
+const corner = bent.samples.find((p) => p.x === 10 && p.z === 0);
+near(Math.hypot(corner.rx, corner.rz), Math.SQRT2, 'the miter');
+
 // Ways not on a bridge have no deck, and are the only ones drawn on the ground.
 const road = { points: [at(0), at(10)] };
 assert.deepEqual(decks([road], flat, level), []);
@@ -94,6 +118,10 @@ for (let k = 0; k < slab.length; k += 3) {
   else middle[0] = 10;
   assert.ok(normal.reduce((sum, n, i) => sum + n * (centre[i] - middle[i]), 0) > 0, `triangle ${k / 3} faces in`);
 }
+// the slab is closed at both ends
+for (const x of [0, 20]) {
+  assert.ok(slab.some((p, k) => k % 3 === 0 && slab.slice(k, k + 3).every((q) => Math.abs(q[0] - x) < 1e-6)), `an end face at ${x}`);
+}
 const rail = corners(mesh.rail);
 for (const side of [-1, 1]) {
   const own = rail.filter((p) => p[2] * side > 1.5);
@@ -105,3 +133,9 @@ assert.ok(rail.every((p) => Math.abs(p[2]) <= 2), 'none hangs off the deck');
 // no railing crosses the way onto a branch
 const forkRails = corners(deckMesh(fork).rail);
 assert.ok(!forkRails.some((p) => Math.abs(p[0] - 50) < 1 && p[2] < -1.5 && p[2] > -2.5), 'the main railing opens');
+// but one passing well over another keeps them
+const crossing = decks([way(1, [0, 100], { bridge: 'culvert' }), north(2, at(50, -50), at(50, 50))],
+  flat, level);
+const low = corners(deckMesh(crossing.filter((d) => d.ids.has(1))).rail).length;
+const high = corners(deckMesh(crossing.filter((d) => d.ids.has(2))).rail).length;
+assert.equal(corners(deckMesh(crossing).rail).length, low + high);

@@ -271,7 +271,7 @@ export function createWorld(canvas, origin) {
     lines = body.ways.map((w) => boxed(w.points, w));
     version++;
     plantVersion++;
-    span();
+    layDecks();
   });
 
   const cover = feed((lat, lon) => `/api/walk/cover?lat=${lat}&lon=${lon}`, (body) => {
@@ -297,7 +297,7 @@ export function createWorld(canvas, origin) {
     tiles.forEach(shape);
     replanted = true; // at their new heights
     raise();
-    span();
+    layDecks();
   });
 
   // All walls are one mesh and all roofs another, so a city block costs two draw calls.
@@ -389,7 +389,7 @@ export function createWorld(canvas, origin) {
   // Lays the bridges over the ground as it is now known.
   // ponytail: a bridge reaching past the elevation loaded takes its far end's height from the edge of it, until the
   // walker nears; fetching the heights at the ends of such long bridges would fix that.
-  function span() {
+  function layDecks() {
     bridges = decks(lines, flat, meterGround);
     const parts = deckMesh(bridges);
     for (const [part, mesh] of decked) {

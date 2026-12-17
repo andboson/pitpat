@@ -1,6 +1,9 @@
 package osm_test
 
 import (
+	"context"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -52,7 +55,7 @@ func Test_Client_Nearby_bridges(t *testing.T) {
 
 	t.Run("lists the whole bridge, however far it reaches", func(t *testing.T) {
 		bridge := map[string]string{"bridge": "yes"}
-		c := osmtest.Client(t, osmtest.Handler(
+		c := osmtest.Client(t, osmtest.Cells(
 			tagged(bridge, node(1, 0, 0), node(2, 0, 200)),
 			tagged(bridge, node(2, 0, 200), node(3, 0, 400)),
 			tagged(bridge, node(4, 0, 600), node(3, 0, 400)),
@@ -64,6 +67,83 @@ func Test_Client_Nearby_bridges(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, partial)
 		require.Len(t, ways, 3)
+	})
+
+	// The first cell ends about 346 m east of the origin: the third way is only in the next one.
+	long := osmtest.Cells(
+		tagged(map[string]string{"bridge": "yes"}, node(1, 0, 0), node(2, 0, 600)),
+		tagged(map[string]string{"bridge": "yes"}, node(2, 0, 600), node(3, 0, 900)),
+	)
+	next := func(r *http.Request) bool { return strings.Contains(r.FormValue("data"), "(51.50,0.01,") }
+
+	t.Run("follows the bridge into another cell", func(t *testing.T) {
+		ways, partial, err := osmtest.Client(t, long).Nearby(t.Context(), osmtest.At(0, 0), 100)
+
+		require.NoError(t, err)
+		require.False(t, partial)
+		require.Len(t, ways, 2)
+	})
+
+	t.Run("is partial when the far end's cell can't be loaded", func(t *testing.T) {
+		c := osmtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if next(r) {
+				w.WriteHeader(http.StatusInternalServerError)
+
+				return
+			}
+
+			long.ServeHTTP(w, r)
+		}))
+
+		ways, partial, err := c.Nearby(t.Context(), osmtest.At(0, 0), 100)
+
+		require.NoError(t, err)
+		require.True(t, partial)
+		require.Len(t, ways, 1)
+	})
+
+	t.Run("fails when the caller gives up while the far end loads", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		c := osmtest.MemoryClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if next(r) {
+				cancel()
+			}
+
+			long.ServeHTTP(w, r)
+		})
+		c.Interval = 0
+
+		_, _, err := c.Nearby(ctx, osmtest.At(0, 0), 100)
+
+		require.ErrorIs(t, err, context.Canceled)
+	})
+
+	t.Run("leaves a bridge out of reach that only a way on the ground leads to", func(t *testing.T) {
+		c := osmtest.Client(t, osmtest.Handler(
+			tagged(nil, node(1, 0, 0), node(2, 0, 200)),
+			tagged(map[string]string{"bridge": "yes"}, node(2, 0, 200), node(3, 0, 300)),
+		))
+
+		ways, _, err := c.Nearby(t.Context(), osmtest.At(0, 0), 100)
+
+		require.NoError(t, err)
+		require.Len(t, ways, 1)
+	})
+
+	t.Run("keeps a deck's width within limits", func(t *testing.T) {
+		c := osmtest.Client(t, osmtest.Handler(
+			tagged(map[string]string{"bridge": "yes", "width": "0.5"}, node(1, 0, 0), node(2, 0, 40)),
+			tagged(map[string]string{"bridge": "yes", "width": "50"}, node(3, 10, 0), node(4, 10, 40)),
+		))
+
+		ways, _, err := c.Nearby(t.Context(), osmtest.At(0, 0), 100)
+
+		require.NoError(t, err)
+		require.Len(t, ways, 2)
+		require.InDelta(t, 1.5, ways[0].WidthM, 0)
+		require.InDelta(t, 30, ways[1].WidthM, 0)
 	})
 }
 
@@ -93,5 +173,15 @@ func Test_Walker_bridges(t *testing.T) {
 		w := start(t, osmtest.At(60, 0), before, bridge, after)
 
 		require.Equal(t, []bool{false, true}, onBridge(w))
+	})
+
+	t.Run("a start mid-bridge is on the deck heading either way", func(t *testing.T) {
+		for _, heading := range []float64{0, 180} {
+			w, err := osmtest.Client(t, osmtest.Handler(before, bridge, after)).
+				StartToward(t.Context(), osmtest.At(60, 0), 25, heading)
+
+			require.NoError(t, err)
+			require.Equal(t, []bool{false, true}, onBridge(w), "heading %v", heading)
+		}
 	})
 }

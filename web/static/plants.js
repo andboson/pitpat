@@ -8,6 +8,8 @@ const ROW_M = 8; // between the trees of a mapped row
 // How close to a way's line (ways are drawn 3 m wide) and to a wall each plant may stand.
 const FROM_WAY_M = { tree: 2.3, bush: 2.4, grass: 2 };
 const FROM_WALL_M = { tree: 1, bush: 0.8, grass: 0.4 };
+// and to the edge of a bridge's deck
+const DECK_M = { tree: 2, bush: 0.9, grass: 0.5 };
 const GRASS_M = 6; // tall grass lines a way this far from its line
 const BUSH_M = 9;
 const TREE_SHARE = { wood: 0.85, park: 0.09 }; // of the tree cells that have one
@@ -106,8 +108,9 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
   const near = lines.filter(onTile);
   // grass and bushes line the ways on the ground, not the decks over it
   const ways = near.filter((line) => !line.bridge).flatMap((line) => segments(line.points));
-  const overhead = near.filter((line) => line.bridge).map((line) => [line.widthM / 2 + 2, segments(line.points)]);
-  const decked = (p) => overhead.some(([room, legs]) => distance(p, legs) < room); // no tree through a deck
+  const overhead = near.filter((line) => line.bridge).map((line) => [line.widthM / 2, segments(line.points)]);
+  // nothing grows through a deck: room is how far from its edge
+  const decked = (p, room) => overhead.some(([half, legs]) => distance(p, legs) < half + room);
   const ground = areas.filter(onTile).map((a) => ({ ...a, edges: level(a.rings.flatMap(edges)) }));
   const houses = buildings.filter(onTile).map((b) => ({ edges: level(b.rings.flatMap(edges)), walls: b.rings.flatMap(segments) }));
 
@@ -148,7 +151,7 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
       if (chance >= TREE_SHARE.wood) continue;
       const g = at(p);
       const share = g.bare || g.pitch ? 0 : g.wood ? TREE_SHARE.wood : g.park ? TREE_SHARE.park : 0;
-      if (chance < share && distance(p, ways) >= FROM_WAY_M.tree && !built(p, 'tree') && !decked(p)) growTree(p, g.leaf, next);
+      if (chance < share && distance(p, ways) >= FROM_WAY_M.tree && !built(p, 'tree') && !decked(p, DECK_M.tree)) growTree(p, g.leaf, next);
     }
   }
 
@@ -165,7 +168,7 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
       let type = null;
       if (chance < bushes) type = d >= FROM_WAY_M.bush ? 'bush' : null;
       else if (d <= GRASS_M && chance < 0.8) type = 'grass';
-      if (type && !built(p, type)) grow(type, p, 0.7 + 0.6 * size, turn * 2 * Math.PI, tint);
+      if (type && !built(p, type) && !decked(p, DECK_M[type])) grow(type, p, 0.7 + 0.6 * size, turn * 2 * Math.PI, tint);
     }
   }
 
@@ -180,7 +183,7 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
       const p = local(stem);
       if (!single && !apart(p)) continue; // the mapped tree there is drawn instead
       const g = at(p);
-      if (g.water || distance(p, ways) < FROM_WAY_M.tree || built(p, 'tree') || decked(p)) continue;
+      if (g.water || distance(p, ways) < FROM_WAY_M.tree || built(p, 'tree') || decked(p, DECK_M.tree)) continue;
       growTree(p, leaf || g.leaf, random(Math.round(stem.lat * 1e6), Math.round(stem.lon * 1e6), 3));
     }
   }

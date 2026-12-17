@@ -102,14 +102,23 @@ export function decks(lines, flat, ground) {
   const all = chains(lines, flat).map((chain) => ({ ...chain, samples: sample(chain.points, flat) }))
     .filter((deck) => deck.samples.length);
   const length = (deck) => deck.samples[deck.samples.length - 1].s;
-  // a branch comes after the deck it leaves, to start from its height; then the raised and the longer first
-  const within = new Set(all.flatMap((deck) => deck.points.slice(1, -1).map(key)));
+  const within = new Map(); // node to the decks it is inside of, not at an end
   for (const deck of all) {
-    deck.leaves = [deck.points[0], deck.points[deck.points.length - 1]].filter((p) => within.has(key(p))).length;
+    for (const point of deck.points.slice(1, -1)) within.set(key(point), [...within.get(key(point)) ?? [], deck]);
   }
-  all.sort((a, b) => a.leaves - b.leaves || b.raised - a.raised || length(b) - length(a));
+  const left = (deck) => [deck.points[0], deck.points[deck.points.length - 1]].flatMap((p) => within.get(key(p)) ?? []);
+  // a branch comes after the deck it leaves, however long each is, to start from its height
+  const order = new Set();
+  const seen = new Set(); // ends the walk where decks leave one another
+  function visit(deck) {
+    if (seen.has(deck)) return;
+    seen.add(deck);
+    left(deck).forEach(visit);
+    order.add(deck);
+  }
+  all.forEach(visit);
   const nodes = new Map(); // the height of each node on a deck made so far
-  for (const deck of all) {
+  for (const deck of order) {
     const { samples, width } = deck;
     const long = length(deck);
     const [h0, h1] = [0, samples.length - 1].map((k) => {
@@ -125,12 +134,9 @@ export function decks(lines, flat, ground) {
       const ramps = Math.min(high + CLEAR_M, h0 + p.s * RAMP, h1 + (long - p.s) * RAMP);
       p.y = deck.raised ? Math.max(line, ramps) : line;
     }
-    for (const point of deck.points) {
-      const height = heightAt(samples, flat(point));
-      if (!nodes.has(key(point))) nodes.set(key(point), height);
-    }
+    for (const point of deck.points) nodes.set(key(point), heightAt(samples, flat(point)));
   }
-  return all;
+  return [...order];
 }
 
 // The deck's height where it is nearest to a place.
@@ -204,10 +210,9 @@ export function deckMesh(all) {
           { ...p, x: p.x + p.rz * along, z: p.z - p.rx * along }, middle - 0.05, middle + 0.05, 0, RAIL_M - 0.1,
         ));
         const top = (q) => section(q, middle - 0.06, middle + 0.06, RAIL_M - 0.1, RAIL_M);
-        if (!onOther(all, deck, top(p)[0])) prism(out.rail, ...post, true, true);
-        if (next && !onOther(all, deck, top(p)[0]) && !onOther(all, deck, top(next)[0])) {
-          prism(out.rail, top(p), top(next), true, true);
-        }
+        if (onOther(all, deck, top(p)[0])) continue; // neither a post nor the rail on from it
+        prism(out.rail, ...post, true, true);
+        if (next && !onOther(all, deck, top(next)[0])) prism(out.rail, top(p), top(next), true, true);
       }
     });
   }

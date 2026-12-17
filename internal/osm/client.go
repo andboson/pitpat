@@ -157,7 +157,8 @@ var walkLayer = layer[way]{
 	near: func(w way, at circle) bool { return passes(w.points, at.p, at.radiusM) },
 }
 
-// Nearby lists the walkable ways within radiusM of p; partial means some of the map data there couldn't be loaded.
+// Nearby lists the walkable ways within radiusM of p, and the bridge ways joined to them however far they reach;
+// partial means some of the map data couldn't be loaded.
 func (c *Client) Nearby(ctx context.Context, p mapillary.Point, radiusM float64) ([]Line, bool, error) {
 	ways, partial, err := around(ctx, c, walkLayer, circle{p, radiusM})
 	if err != nil {
