@@ -66,7 +66,9 @@ type startRequest struct {
 	// Continue is the id of a saved walk to carry on from; it replaces the fields above.
 	Continue string `json:"continue"`
 
-	heading *float64 // degrees clockwise from north the first step heads; only a continued walk has one
+	// Heading is the degrees clockwise from north the first step heads: a continued walk sets it, and so does the
+	// player to reverse the walk where it is.
+	Heading *float64 `json:"heading"`
 }
 
 // point reports the requested map point, if the request names a valid one and no image.
@@ -131,7 +133,7 @@ func (k *walks) resume(w http.ResponseWriter, r *http.Request, id string) (start
 		return startRequest{}, false
 	}
 
-	q := startRequest{Lat: &end.At.Lat, Lon: &end.At.Lon, heading: end.Heading}
+	q := startRequest{Lat: &end.At.Lat, Lon: &end.At.Lon, Heading: end.Heading}
 	if end.Kind == walk.Generated {
 		return q, true
 	}
@@ -163,7 +165,7 @@ func (k *walks) resume(w http.ResponseWriter, r *http.Request, id string) (start
 		return startRequest{}, false
 	}
 
-	return startRequest{ImageID: img.ID, heading: end.Heading}, true
+	return startRequest{ImageID: img.ID, Heading: end.Heading}, true
 }
 
 // photo fills cfg with a Photo walk from the image of q, or answers why it can't and reports false.
@@ -173,7 +175,7 @@ func (k *walks) photo(w http.ResponseWriter, r *http.Request, q startRequest, cf
 		return false
 	}
 
-	route, err := walk.PhotoRoute(r.Context(), k.start.mly.NewWalker(token), q.ImageID, q.heading)
+	route, err := walk.PhotoRoute(r.Context(), k.start.mly.NewWalker(token), q.ImageID, q.Heading)
 	if errors.Is(err, mapillary.ErrNoImagery) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_imagery"})
 
@@ -202,8 +204,8 @@ func (k *walks) generated(w http.ResponseWriter, r *http.Request, q startRequest
 		err    error
 	)
 
-	if q.heading != nil {
-		walker, err = k.paths.StartToward(r.Context(), at, radiusM, *q.heading)
+	if q.Heading != nil {
+		walker, err = k.paths.StartToward(r.Context(), at, radiusM, *q.Heading)
 	} else {
 		walker, err = k.paths.Start(r.Context(), at, radiusM)
 	}
