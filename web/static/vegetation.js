@@ -9,6 +9,14 @@ const BUSH_M = 70;
 const GRASS_M = 40;
 const REFILL_M = 4; // the walker moves this far before the nearby plants are picked again
 
+// A texture of one colour, for the parts that have no art.
+function solid(r, g, b) {
+  const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
 let textures; // one set for the page
 function load(anisotropy) {
   const loader = new THREE.TextureLoader();
@@ -22,6 +30,7 @@ function load(anisotropy) {
   return {
     leaves: get('leaves.webp'), ivy: get('ivy.webp'), needles: get('needles.webp'), grass: get('grass.webp'),
     oakBark: get('bark_oak.jpg', true), firBark: get('bark_fir.jpg', true),
+    metal: solid(92, 98, 104), glass: solid(240, 232, 200),
   };
 }
 
@@ -119,6 +128,18 @@ function trunk(bottom, top, height, sides) {
   return geometry;
 }
 
+// A closed cylinder standing on the ground, r0 wide at its foot and r1 at its top.
+function post(r0, r1, height, sides) {
+  const geometry = new THREE.CylinderGeometry(r1, r0, height, sides).translate(0, height / 2, 0);
+  return geometry.setAttribute('sway', new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count), 1));
+}
+
+// A street lamp: a pole, an arm along +x over the road and a shade under its end.
+function lamp(t) {
+  const arm = post(0.035, 0.035, 1.3, 5).rotateZ(-Math.PI / 2).translate(0, 6.4, 0);
+  return [[post(0.09, 0.05, 6.5, 8), t.metal], [arm, t.metal], [post(0.28, 0.12, 0.22, 8).translate(1.25, 6.22, 0), t.glass]];
+}
+
 function tuft() {
   const q = quads();
   for (let k = 0; k < 3; k++) {
@@ -152,6 +173,7 @@ function shapes(t) {
       near: [[trunk(0.28, 0.1, 10, 8), t.firBark], [sprays(8, 7, 6, 10.4, pine, 0.2), t.needles]],
       far: [[trunk(0.28, 0.12, 9, 4), t.firBark], [sprays(4, 5, 6.3, 10.3, (up) => pine(up) * 1.15, 0.15), t.needles]],
     },
+    lamp: { near: lamp(t) },
     bush: { near: [[crown(22, 0.6, 0.5, 0.65, 0.45), t.ivy]] },
     grass: { near: [[tuft(), t.grass]] },
   };

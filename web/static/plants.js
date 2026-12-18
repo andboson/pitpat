@@ -5,6 +5,12 @@ const M_PER_DEG = 111195;
 const TREE_CELLS = 10; // grid cells along a side of a tile that each may hold a tree
 const UNDER_CELLS = 44; // and grass or a bush
 const ROW_M = 8; // between the trees of a mapped row
+// Street furniture along the paved ways of built-up places: a lamp every LAMP_M on one side, a tree every STREET_TREE_M
+// on the other, each this far from the way's line.
+const LAMP_M = 30;
+const STREET_TREE_M = 14;
+const LAMP_OFF_M = 2.4;
+const STREET_TREE_OFF_M = 3.2;
 // How close to a way's line (ways are drawn 3 m wide) and to a wall each plant may stand.
 const FROM_WAY_M = { tree: 2.3, bush: 2.4, grass: 2 };
 const FROM_WALL_M = { tree: 1, bush: 0.8, grass: 0.4 };
@@ -62,16 +68,17 @@ function distance([x, y], segments) {
   return Math.sqrt(near);
 }
 
-// Where the trees of a mapped row stand: evenly along its whole length, about ROW_M apart. Measured from the row
-// alone, so every tile it crosses finds the same ones.
-function rowStems(points) {
+// Where the trees of a mapped row stand: evenly along its whole length, about gap apart. Measured from the row
+// alone, so every tile it crosses finds the same ones. Each stem also has the unit direction the row runs, in meters
+// east and north.
+function rowStems(points, gap = ROW_M) {
   const east = M_PER_DEG * Math.cos((points[0].lat * Math.PI) / 180);
   const legs = points.slice(1).map((b, k) => {
     const a = points[k];
     return { a, b, long: Math.hypot((b.lon - a.lon) * east, (b.lat - a.lat) * M_PER_DEG) };
   });
   const total = legs.reduce((sum, leg) => sum + leg.long, 0);
-  const n = Math.max(1, Math.round(total / ROW_M));
+  const n = Math.max(1, Math.round(total / gap));
   let k = 0;
   let before = 0; // the length of the legs passed
   const [first, last] = [points[0], points[points.length - 1]];
@@ -81,7 +88,9 @@ function rowStems(points) {
     while (k < legs.length - 1 && d > before + legs[k].long) before += legs[k++].long;
     const { a, b, long } = legs[k];
     const part = long ? (d - before) / long : 0;
-    return { lat: a.lat + (b.lat - a.lat) * part, lon: a.lon + (b.lon - a.lon) * part };
+    const [de, dn] = [(b.lon - a.lon) * east, (b.lat - a.lat) * M_PER_DEG];
+    const norm = Math.hypot(de, dn) || 1;
+    return { lat: a.lat + (b.lat - a.lat) * part, lon: a.lon + (b.lon - a.lon) * part, de: de / norm, dn: dn / norm };
   });
 }
 
@@ -187,6 +196,28 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
       const g = at(p);
       if (g.water || distance(p, ways) < FROM_WAY_M.tree || built(p, 'tree') || decked(p, DECK_M.tree)) continue;
       growTree(p, leaf || g.leaf, random(Math.round(stem.lat * 1e6), Math.round(stem.lon * 1e6), 3));
+    }
+  }
+
+  // Lamps and street trees along the paved ways where it is built up: land that is paved, urban or sand, or a building
+  // within BUSH_M. Every way has its own, found from the way alone; none at its ends, where ways meet.
+  const nearHouse = (p) => houses.some((h) => distance(p, h.edges) < BUSH_M);
+  const streets = near.filter((line) => line.paved && !line.bridge && !line.tunnel && line.points.length > 1);
+  for (const { points } of streets) {
+    for (const [gap, off, side, type] of [[LAMP_M, LAMP_OFF_M, 1, 'lamp'], [STREET_TREE_M, STREET_TREE_OFF_M, -1, 'oak']]) {
+      const stems = rowStems(points, gap);
+      stems.slice(1, -1).forEach((stem, k) => {
+        const east = M_PER_DEG * Math.cos((stem.lat * Math.PI) / 180);
+        const [px, py] = [stem.lon + (-stem.dn * side * off) / east, stem.lat + (stem.de * side * off) / M_PER_DEG];
+        if (Math.floor(px / step.lon) !== i || Math.floor(py / step.lat) !== j) return;
+        const p = local({ lon: px, lat: py });
+        const g = at(p);
+        const town = ['paved', 'urban', 'sand'].some((kind) => ground.some((a) => a.kind === kind && inside(p, a.edges)));
+        if (g.water || !(town || nearHouse(p)) || distance(p, ways) < 1.8 || built(p, 'tree') || decked(p, DECK_M.tree)) return;
+        // a lamp's arm reaches over the way, which lies towards the line: -side times the left-hand normal
+        const turn = type === 'lamp' ? Math.atan2(-stem.de * side, stem.dn * side) : (k * 2.39996) % (2 * Math.PI);
+        grow(type, p, type === 'lamp' ? 1 : 0.8 + 0.3 * ((k * 0.618) % 1), turn, (k * 0.37) % 1);
+      });
     }
   }
   return out;

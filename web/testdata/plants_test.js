@@ -19,7 +19,7 @@ const all = ring(-100, -100, 200, 200);
 
 const data = (d) => ({ areas: [], lines: [], buildings: [], trees: [], ...d });
 const grown = (d) => plantTile(i, j, step, data(d));
-const isTree = (p) => !['grass', 'bush'].includes(p.type);
+const isTree = (p) => !['grass', 'bush', 'lamp'].includes(p.type);
 const count = (plants, type) => plants.filter((p) => p.type === type).length;
 const trees = (plants) => plants.filter(isTree);
 const species = (plants) => [...new Set(trees(plants).map((p) => p.type))].sort();
@@ -217,3 +217,15 @@ const nearEdge = (plants) => trees(plants).filter((p) => xy(p)[0] < 3);
 assert.ok(nearEdge(grown({ areas: [forest] })).length > 0, 'trees there without it');
 assert.equal(nearEdge(grown({ areas: [forest], lines: [wide(-14)] })).length, 0, 'none through its edge');
 assert.equal(grown({ lines: [wide(-14)], trees: [tree([at(1, 30)])] }).length, 0, 'a mapped one neither');
+
+// Paved streets in a built-up place have lamps on one side and trees on the other, each owned by one tile, and none
+// where it is not built up, on a bridge, or on an unpaved way.
+const paving = boxed(path.points, { points: path.points, paved: true });
+const lit = grown({ lines: [paving], areas: [area('urban', all)] });
+const lamps = lit.filter((p) => p.type === 'lamp');
+assert.ok(lamps.length >= 2 && count(lit, 'oak') > lamps.length, `street: ${lamps.length} lamps, ${count(lit, 'oak')} trees`);
+assert.ok(lamps.every((p) => Math.abs(fromPath(p) - 2.4) < 0.1), 'lamps stand beside the way');
+assert.ok(lamps.every((p) => Math.abs(Math.sin(p.turn) * Math.sign(xy(p)[1] - 30) + 1) < 1e-6), 'arms reach over the way');
+assert.equal(count(grown({ lines: [paving] }), 'lamp'), 0, 'not in the country');
+assert.equal(grown({ lines: [path], areas: [area('urban', all)] }).length, 0, 'not along an unpaved way');
+assert.equal(grown({ lines: [{ ...paving, bridge: 'yes', widthM: 8 }], areas: [area('urban', all)] }).length, 0);
