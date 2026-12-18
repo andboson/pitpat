@@ -609,8 +609,9 @@ export function createWorld(canvas, origin) {
       if (paint(t) && performance.now() > stop) break;
     }
 
-    // Plants wait until it is known where the ways, water and houses are; then a tile a frame, nearest first.
-    if (ways.loaded && cover.loaded && buildings.tried) {
+    // Plants wait only for the ways, so they stay off them; water, houses and woods replant them as they arrive.
+    // A tile a frame, nearest first.
+    if (ways.loaded) {
       const stale = [...tiles.values()].filter((t) => t.planted !== plantVersion && away(t.i, t.j) <= PLANT_M);
       stale.sort((a, b) => away(a.i, a.j) - away(b.i, b.j));
       stale.find(plant);
