@@ -282,7 +282,10 @@ function begin(view) {
   mm('hud-place').textContent = '';
   want3d = generated;
   in3d = generated;
-  viewBtn.hidden = generated; // a Generated walk has no photos to go back to
+  viewBtn.hidden = false;
+  nearbyId = null;
+  nearbyAtM = null;
+  nearbyNone = false;
   syncView();
   player.hidden = false;
   startMini(steps[0]);
@@ -316,6 +319,7 @@ function syncView() {
 
 viewBtn.addEventListener('click', () => {
   want3d = !want3d;
+  nearbyAtM = null; // look for a photo here at once
   closeWorld();
   if (want3d) openWorld(session);
   else {
@@ -378,7 +382,8 @@ function loop(id) {
     in3d = true;
     syncView();
   }
-  if (!in3d) {
+  if (!in3d && generated) nearby(position(i));
+  else if (!in3d) {
     if (i !== shown) show(i);
     zoom(i);
   }
@@ -392,15 +397,20 @@ function loop(id) {
 let swapping = false;
 
 async function show(i) {
-  if (swapping) return;
+  if (await swap(`/img/${steps[i].id}`)) shown = i;
+}
+
+// Fades the photo at url in over the one on screen, and reports whether it did; on a failure the old photo stays.
+async function swap(url) {
+  if (swapping) return false;
   swapping = true;
   const next = layers[1 - front];
   try {
-    next.src = `/img/${steps[i].id}`;
+    next.src = url;
     await next.decode();
   } catch {
-    swapping = false; // keep the old photo; the loop retries
-    return;
+    swapping = false;
+    return false;
   }
   next.style.transition = 'none';
   next.style.transform = 'scale(1)';
@@ -409,8 +419,29 @@ async function show(i) {
   next.style.opacity = 1;
   layers[front].style.opacity = 0;
   front = 1 - front;
-  shown = i;
   swapping = false;
+  return true;
+}
+
+// The photo view of a Generated walk: the Mapillary photo nearest the walker, asked for again after each NEARBY_M of
+// walking. Where there is none, the last photo stays and the status says so.
+const NEARBY_M = 10;
+let nearbyId = null;
+let nearbyAtM = null; // meters walked when it was last asked
+let nearbyNone = false;
+let nearbyBusy = false;
+async function nearby([lon, lat]) {
+  if (nearbyBusy || (nearbyAtM !== null && Math.abs(walked - nearbyAtM) < NEARBY_M)) return;
+  nearbyBusy = true;
+  nearbyAtM = walked;
+  const id = session;
+  try {
+    const res = await fetch(`/api/images/nearest?lat=${lat}&lon=${lon}&radius=30`);
+    if (id !== session || in3d) return;
+    nearbyNone = !res.ok;
+    const image = res.ok ? await res.json() : null;
+    if (image && image.id !== nearbyId && (await swap(`/img/${image.id}`))) nearbyId = image.id;
+  } catch { /* asked again after the next stretch */ } finally { nearbyBusy = false; }
 }
 
 // Zoom in on the front photo as the walker covers the distance to the next one.
@@ -426,10 +457,11 @@ function hud(i) {
   if (stalled) text = "Couldn't load more of the path, retrying…";
   if (!text && worldFailed) text = `This browser can't draw the 3D view. The walk goes on${generated ? ', follow it on the mini-map' : ' with photos'}.`;
   // no photo on screen yet, or no map ways in the 3D world, without which a walker on a bridge is shown below it
-  const loading = in3d ? !worldFailed && !world?.ready() : shown === -1 && !want3d;
+  const loading = in3d ? !worldFailed && !world?.ready() : (generated ? nearbyId === null && !nearbyNone : shown === -1) && !want3d;
   player.classList.toggle('loading', loading);
   if (!text && loading) text = in3d ? 'Loading the map…' : 'Loading the first photo…';
   if (!text && want3d && !in3d) text = 'Loading the map…'; // the photo stays meanwhile
+  if (!text && generated && !in3d && nearbyNone) text = 'No street photo near here. Switch back to the 3D view.';
   if (!text) text = world?.notice() ?? '';
   if (status.textContent !== text) status.textContent = text; // a rewrite would be announced again
   status.hidden = !status.textContent;
