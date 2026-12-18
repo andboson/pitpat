@@ -11,7 +11,56 @@ and paces your walk as the belt moves. Pick a start on a map and one of two kind
 
 Each walk is saved as a GPX file.
 
-See [PLAN.md](PLAN.md) for the design.
+[![A tour of pitpat](docs/media/pitpat-intro.png)](docs/media/pitpat-intro.mp4)
+
+A 34-second tour: [watch `pitpat-intro.mp4`](docs/media/pitpat-intro.mp4). The numbers in it come from a simulated belt.
+
+See [PLAN.md](PLAN.md) for the design and [ARCHITECTURE.md](ARCHITECTURE.md) for the components.
+
+## What it does
+
+- **Paced by your belt.** The walk moves as the belt does: it starts when the belt moves, pauses when it stops, and
+  ends and saves after 5 minutes stopped or when you press **End walk**. pitpat only listens to the treadmill; it
+  never sends it a command.
+- **Start anywhere.** Search for a place or click the map. A Photo walk starts at a Mapillary coverage line, a
+  Generated walk at any street or path.
+- **Photo walks** step through street photos, zooming slowly into one until the next is due and cross-fading to it.
+- **Generated walks** are a first-person 3D view of the mapped world: terrain at its true height, ground drawn from
+  the land cover (grass, woods, water, sand, paving), buildings with windows, a skyline of far buildings fading into
+  the haze, trees, bushes and grass, street trees and lamps, bridges with railings, water with ripples, a summer sky
+  with clouds and a sun that casts shadows.
+- **Switch views.** In any walk a button switches between the 3D view and the street photos on the same path and
+  back, without losing your place.
+- **Junctions.** At a fork the buttons show each way and its turn; the way closest to straight ahead is taken unless
+  you pick another with a click or the arrow keys (left, right, up for straight on). At a dead end the walk turns
+  around.
+- **Move ×1 to ×4.** A button speeds the view up to 4 times the belt's speed, in photos and in 3D. Only the view
+  moves faster: the distance, speed and pace shown, and the saved walk, stay the belt's own.
+- **Reverse.** Turn around where you stand and walk back the way you came.
+- **Overlay.** Speed, pace, distance and moving time (switch between km and miles), a mini-map with your trail,
+  the name of the place, and, in 3D, the frame rate.
+- **Walk history.** Every walk is saved as a GPX file and listed with its date, kind, start, distance, time and
+  average speed. Download the GPX or **Continue** a walk from where it ended.
+
+## Using it
+
+1. Run pitpat (see below) and switch the treadmill on: it is found by its Bluetooth name. If the connection drops,
+   a banner shows and pitpat keeps trying, with the same walk.
+2. Pick **Photo** or **Generated**, search for a place or pan the map, and click where to start.
+3. Walk. Use the buttons at the top left to change units, switch views, speed the view up, reverse or end the walk.
+
+Photo walks need a free [Mapillary](https://www.mapillary.com/) access token, which pitpat asks for on first run;
+Generated walks need none. The token is kept in the config file (`config.json` in your user config folder, under
+`pitpat`), readable by you only. Saved walks are in the same folder; map data, elevation and photos are cached in
+your OS cache folder (the photos up to about 2 GB, oldest used first).
+
+## Data and credits
+
+The OpenStreetMap map, paths and buildings are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+contributors, loaded through the public Overpass servers within their usage limits. Elevation is from Mapzen Terrain
+Tiles, place search and names from Nominatim (at most one request a second), and street photos are © Mapillary
+contributors under CC BY-SA 4.0, shown with their attribution. Plant art and the other credits are in
+[`web/static/credits.html`](web/static/credits.html), also linked from the 3D view.
 
 ## Requirements
 
