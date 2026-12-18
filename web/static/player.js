@@ -1,6 +1,6 @@
 // The walk player, paced by the treadmill's distance. The server owns the path (/api/walk). A Photo walk shows the
 // Mapillary photo whose distance the walker has reached, zooming slowly into it until the next one is due and
-// cross-fading to that; a Generated walk shows the world around the walker in 3D (world.js). Either lets the walker
+// cross-fading to that; a Generated walk shows the world around the walker in 3D (world.js), which a Photo walk can switch to and back. Either lets the walker
 // pick a branch at junctions.
 import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 
@@ -38,7 +38,7 @@ let session = 0; // bumps on each start so a replaced walk's loops stop
 let generated = false; // a walk along mapped paths, shown in 3D
 let want3d = false; // the walker asked for the 3D view; a Photo walk keeps its photo until the view is ready
 let in3d = false; // the 3D view is on screen
-let world = null; // the 3D view of a Generated walk
+let world = null; // the 3D view, of a Generated walk or one a Photo walk switched to
 let worldFailed = false;
 let starting = null; // aborts the start still on its way
 let startingOnMap = false; // whether that one is Generated, which a later click or a mode change replaces
@@ -424,7 +424,7 @@ function zoom(i) {
 function hud(i) {
   let text = end && i === steps.length - 1 ? 'End of the road. No unvisited way on.' : '';
   if (stalled) text = "Couldn't load more of the path, retrying…";
-  if (!text && worldFailed) text = "This browser can't draw the 3D view. The walk goes on, follow it on the mini-map.";
+  if (!text && worldFailed) text = `This browser can't draw the 3D view. The walk goes on${generated ? ', follow it on the mini-map' : ' with photos'}.`;
   // no photo on screen yet, or no map ways in the 3D world, without which a walker on a bridge is shown below it
   const loading = in3d ? !worldFailed && !world?.ready() : shown < 0 && !want3d;
   player.classList.toggle('loading', loading);
