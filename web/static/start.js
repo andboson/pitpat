@@ -154,7 +154,7 @@ function clearPick() {
 
 function showPick(image) {
   const box = document.createElement('div');
-  box.className = 'pick';
+  box.className = 'card';
   const label = document.createElement('p');
   label.textContent = `Image ${image.id}`;
   const button = document.createElement('button');

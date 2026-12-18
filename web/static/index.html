@@ -5,43 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>pitpat</title>
   <link rel="stylesheet" href="vendor/maplibre-gl/maplibre-gl.css">
+  <link rel="stylesheet" href="ui.css">
   <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-           font-family: system-ui, sans-serif; background: #111; color: #eee; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
     #banner { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); z-index: 20;
               padding: .5rem 1rem; border-radius: .5rem; background: #b45309; color: #fff; text-align: center; }
     #banner[hidden] { display: none; }
     [hidden] { display: none !important; }
-    /* One look for every button: a pill, accent-filled; the walk overlay's are frosted glass instead. */
-    button { font: inherit; padding: .45rem 1.1rem; border: 1px solid transparent; border-radius: 999px; background: #2563eb;
-             color: #fff; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: background .15s, transform .1s, border-color .15s; }
-    button:hover { background: #1d4ed8; }
-    button:active { transform: scale(.96); }
-    button:focus-visible { outline: 2px solid #7cb7ff; outline-offset: 2px; }
-    #player button { background: rgba(20,20,20,.6); border-color: rgba(255,255,255,.3); backdrop-filter: blur(8px); }
-    #player button:hover { background: rgba(60,60,60,.7); border-color: rgba(255,255,255,.6); }
-    a { color: #7cb7ff; }
     #setup { max-width: 32rem; padding: 1rem; }
-    #setup input { width: 100%; box-sizing: border-box; padding: .5rem; margin: .5rem 0; font: inherit; }
+    #setup input { width: 100%; box-sizing: border-box; margin: .5rem 0; }
     #token-error { color: #fca5a5; min-height: 1.5em; }
     #settings-open { position: fixed; bottom: 1.5rem; left: .75rem; z-index: 10; }
     #app { position: fixed; inset: 0; }
     #map { position: absolute; inset: 0; }
     #panel { position: absolute; top: .75rem; left: .75rem; z-index: 5; width: min(22rem, calc(100vw - 8rem)); color: #111; }
     #search-form { display: flex; gap: .25rem; }
-    #search-form input { flex: 1; min-width: 0; padding: .45rem 1rem; font: inherit; border: 0; border-radius: 999px; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
-    #places { list-style: none; margin: .25rem 0 0; padding: 0; background: #fff; border-radius: 1rem; }
+    #search-form input { flex: 1; min-width: 0; }
+    #places { list-style: none; margin: .25rem 0 0; padding: 0; overflow: hidden; }
     #places button { display: block; width: 100%; padding: .45rem .75rem; border: 0; border-radius: 0; background: none; color: #111; box-shadow: none; text-align: left; }
     #places button:hover, #places button:focus-visible { background: #e6f0ff; }
-    #notice { margin: .25rem 0 0; padding: .4rem .9rem; border-radius: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,.35); background: #fff; }
+    #notice { margin: .25rem 0 0; }
     #notice:empty { display: none; }
-    #mode { margin: .25rem 0 0; padding: .4rem .9rem; border: 0; border-radius: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,.35); background: #fff; }
+    #mode { margin: .25rem 0 0; border: 0; }
     #mode label { margin-right: 1rem; }
     #mode p { margin: .25rem 0 0; font-size: .85rem; }
-    #history-link { margin: .25rem 0 0; padding: .4rem .9rem; border-radius: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,.35); background: #fff; }
-    #history-link a { color: #0b57d0; }
-    .pick { color: #111; }
-    .pick p { margin: 0 0 .4rem; }
+    #history-link { margin: .25rem 0 0; }
+    .card p { margin: 0 0 .4rem; }
+    #places:empty { display: none; }
     /* The start map would keep drawing, full screen, under the walk and cost most of its frame time. */
     #app:has(~ #player:not([hidden])) { display: none; }
     #player { position: fixed; inset: 0; z-index: 30; background: #000; overflow: hidden; }
@@ -107,17 +97,17 @@
         <input id="search" type="search" placeholder="Search for a place" aria-label="Search for a place" autocomplete="off" required>
         <button type="submit">Search</button>
       </form>
-      <ul id="places"></ul>
-      <fieldset id="mode" class="pick">
+      <ul id="places" class="card"></ul>
+      <fieldset id="mode" class="card">
         <label><input type="radio" name="mode" value="photo" checked> Photo</label>
         <label><input type="radio" name="mode" value="generated"> Generated</label>
         <p id="mode-hint"></p>
       </fieldset>
-      <p id="notice" role="status"></p>
-      <p id="history-link" class="pick"><a href="history.html">Walk history</a></p>
+      <p id="notice" class="card" role="status"></p>
+      <p id="history-link" class="card"><a href="history.html">Walk history</a></p>
     </div>
   </main>
-  <section id="player" aria-label="Walk" hidden>
+  <section id="player" class="glass" aria-label="Walk" hidden>
     <img class="photo" alt="Street view along the walk">
     <img class="photo" alt="" aria-hidden="true">
     <canvas id="world" role="img" aria-label="3D view of the ground and paths ahead"></canvas>

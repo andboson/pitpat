@@ -1,0 +1,17 @@
+/* The look every page shares: pill buttons and inputs, rounded cards, one accent. */
+:root { --accent: #2563eb; --accent-hover: #1d4ed8; --link: #7cb7ff; --shadow: 0 1px 3px rgba(0,0,0,.35); }
+body { font-family: system-ui, sans-serif; background: #111; color: #eee; accent-color: var(--accent); }
+a { color: var(--link); }
+button { font: inherit; padding: .45rem 1.1rem; border: 1px solid transparent; border-radius: 999px; background: var(--accent);
+         color: #fff; cursor: pointer; box-shadow: var(--shadow); transition: background .15s, transform .1s, border-color .15s; }
+button:hover { background: var(--accent-hover); }
+button:active { transform: scale(.96); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+input:not([type=radio]):not([type=checkbox]) { font: inherit; padding: .45rem 1rem; border: 0; border-radius: 999px; box-shadow: var(--shadow); }
+/* a light panel over the map; its text and links are dark */
+.card { padding: .4rem .9rem; border-radius: 1rem; background: #fff; color: #111; box-shadow: var(--shadow); }
+.card a { color: #0b57d0; }
+/* over a photo or the 3D view, buttons are frosted glass instead */
+.glass button { background: rgba(20,20,20,.6); border-color: rgba(255,255,255,.3); backdrop-filter: blur(8px); }
+.glass button:hover { background: rgba(60,60,60,.7); border-color: rgba(255,255,255,.6); }
