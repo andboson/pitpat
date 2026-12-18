@@ -11,6 +11,7 @@ import { addWater, BANK_M, PAD, paintWater, skyColour } from './water.js';
 
 const EYE_M = 1.7;
 const WAY_M = 3; // drawn width of every way
+const KERB_M = 0.25; // the kerb along each side of a paved one
 const HORIZON = 0xc4daf0; // the sky at the horizon, and the haze
 const ZENITH = 0x3f7fd0;
 const SUN = new THREE.Vector3(0.4, 0.32, 0.53).normalize(); // a summer morning's, in the south-east, low enough to see
@@ -535,9 +536,15 @@ export function createWorld(canvas, origin) {
     for (const paved of [false, true]) {
       g.beginPath();
       for (const line of grounded(on)) if (line.paved === paved) trace(line.points);
-      g.strokeStyle = paved ? patterns.asphalt : patterns.dirt;
       // The square canvas covers a tile that isn't: stretch the pen, so a way is as wide whichever way it runs.
       g.setTransform(1, 0, 0, tileE / tileN, 0, 0);
+      if (paved) { // a pale kerb edges the road
+        g.lineWidth = ((WAY_M + 2 * KERB_M) / tileE) * TILE_PX;
+        g.strokeStyle = '#b4afa4';
+        g.stroke();
+        g.lineWidth = (WAY_M / tileE) * TILE_PX;
+      }
+      g.strokeStyle = paved ? patterns.asphalt : patterns.dirt;
       g.stroke();
       g.resetTransform();
     }

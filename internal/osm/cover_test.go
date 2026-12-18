@@ -76,8 +76,10 @@ func Test_Client_Cover(t *testing.T) {
 			{"amenity": "parking"},
 			{"place": "square"},
 			{"highway": "pedestrian", "area": "yes"},
+			{"natural": "beach"},
+			{"landuse": "residential"},
 		}
-		want := []string{"forest", "forest", "grass", "grass", "grass", "paved", "paved", "paved", "water", "water"}
+		want := []string{"forest", "forest", "grass", "grass", "grass", "paved", "paved", "paved", "sand", "urban", "water", "water"}
 		h := &covering{}
 
 		for i, tags := range tagged { // each smaller than the one before, handed over smallest first
@@ -91,6 +93,26 @@ func Test_Client_Cover(t *testing.T) {
 		require.Equal(t, want, kinds(areas))
 		require.Len(t, areas[0].Rings, 1)
 		require.Equal(t, box(0, 0, 98), areas[0].Rings[0]) // the wood, the largest that isn't water
+	})
+
+	t.Run("draws the sea to the right of an open coastline, and none for an island", func(t *testing.T) {
+		coast := []mapillary.Point{osmtest.At(0, -100), osmtest.At(0, 0), osmtest.At(0, 100)} // east: land to the north
+		h := &covering{elements: []map[string]any{
+			closedWay(1, coast, map[string]string{"natural": "coastline"}),
+			closedWay(2, box(50, 50, 20), map[string]string{"natural": "coastline"}),
+		}}
+
+		areas, _, err := osmtest.Client(t, h).Cover(t.Context(), origin, 100)
+
+		require.NoError(t, err)
+		require.Equal(t, []string{"water", "water"}, kinds(areas)) // a quad a segment
+
+		south := osmtest.At(-1000, 0).Lat
+
+		for _, p := range append(areas[0].Rings[0], areas[1].Rings[0]...) {
+			require.LessOrEqual(t, p.Lat, osmtest.At(0, 0).Lat+1e-9)
+			require.GreaterOrEqual(t, p.Lat, south-1e-6)
+		}
 	})
 
 	t.Run("draws water over larger areas, so a river isn't lost under the park it crosses", func(t *testing.T) {
