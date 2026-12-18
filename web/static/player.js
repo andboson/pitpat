@@ -387,7 +387,7 @@ async function poll(id) {
     await new Promise((r) => setTimeout(r, POLL_MS));
     if (id !== session) return;
     try {
-      const res = await fetch(`/api/walk/path?from=${steps.length}`);
+      const res = await fetch(`/api/walk/path?from=${steps.length}&speedup=${speedUp}`);
       if (id !== session) return;
       stalled = !res.ok && res.status !== 404; // 404: the walk is gone, not a loading failure
       if (res.ok) apply(await res.json());

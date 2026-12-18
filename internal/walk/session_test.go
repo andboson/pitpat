@@ -274,3 +274,16 @@ func Test_Session_noPrefetchAfterClose(t *testing.T) {
 	r.view(t, 0)
 	require.Empty(t, r.prefetch)
 }
+
+func Test_Session_speedUp(t *testing.T) {
+	// the path is built as far ahead of the sped-up walker as of one walking at the belt's speed
+	steps := func(speedUp float64) int {
+		r := newRig(t, false)
+		r.s.SetSpeedUp(speedUp)
+		r.counter += 40
+
+		return len(r.view(t, 0).Steps)
+	}
+
+	require.Greater(t, steps(4), steps(1))
+}
