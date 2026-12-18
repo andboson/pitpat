@@ -100,7 +100,7 @@ func Test_index_loaderHidesWorld(t *testing.T) {
 	require.Contains(t, string(html), "#player.generated.loading #world { visibility: hidden; }")
 }
 
-// A Photo walk loads the 3D view behind its photo and offers the switch; a Generated walk hides it.
+// Both kinds of walk offer the switch between the photos and the 3D view; a Generated walk looks its photos up as it goes.
 func Test_index_photoWalkSwitchesView(t *testing.T) {
 	html, err := fs.ReadFile(web.Static, "index.html")
 	require.NoError(t, err)
@@ -111,7 +111,8 @@ func Test_index_photoWalkSwitchesView(t *testing.T) {
 	js, err := fs.ReadFile(web.Static, "player.js")
 	require.NoError(t, err)
 
-	require.Contains(t, string(js), "viewBtn.hidden = generated")
+	require.Contains(t, string(js), "viewBtn.hidden = false")
+	require.Contains(t, string(js), "/api/images/nearest")
 }
 
 // Every module of the page parses; nothing else here loads player.js or start.js, whose slip would stop every walk.
