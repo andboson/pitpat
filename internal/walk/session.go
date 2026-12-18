@@ -58,6 +58,9 @@ type Session struct {
 	mu         sync.Mutex
 	route      Route
 	base       uint32
+	seen       uint32  // the distance counter at the last look
+	progress   float64 // meters along the path: the belt's, times the speed-up of the view at the time
+	speedUp    float64
 	choices    map[int]string // junction index to the branch picked before arrival
 	waiting    *Junction
 	end        bool
@@ -79,9 +82,11 @@ type Config struct {
 func NewSession(ctx context.Context, cfg Config) *Session {
 	bg, cancel := context.WithCancel(context.WithoutCancel(ctx))
 
+	base := cfg.Distance()
+
 	return &Session{
 		kind: cfg.Kind, distance: cfg.Distance, prefetch: cfg.Prefetch, bg: bg, cancel: cancel,
-		route: cfg.Route, base: cfg.Distance(), choices: map[int]string{},
+		route: cfg.Route, base: base, seen: base, choices: map[int]string{}, speedUp: 1,
 	}
 }
 
@@ -159,12 +164,26 @@ func (s *Session) Choose(index int, branch string) error {
 	return nil
 }
 
+// SetSpeedUp makes the walker cover the path times as fast as the belt runs, as the player's view does, so that the
+// path is built and the junctions taken as far ahead as the view goes. It counts from now.
+func (s *Session) SetSpeedUp(times float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.walked() // what came before counts at the old speed
+	s.speedUp = times
+}
+
+// walked is the meters along the path: the belt's distance, each meter worth the speed-up there was when it ran.
 func (s *Session) walked() float64 {
-	if d := s.distance(); d > s.base { // a counter reset reads as no progress
-		return float64(d - s.base)
+	if d := s.distance(); d > s.seen {
+		s.progress += float64(d-s.seen) * s.speedUp
+		s.seen = d
+	} else {
+		s.seen = d // a counter reset reads as no progress
 	}
 
-	return 0
+	return s.progress
 }
 
 // ahead is the number of path steps up to lookaheadM past the walker.

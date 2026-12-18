@@ -404,9 +404,31 @@ func (k *walks) end(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// path answers GET /api/walk/path?from=N: the path from step N on, extended ahead of the walker.
+// maxSpeedUp is the most the player's view may be sped up by.
+const maxSpeedUp = 4
+
+// parseSpeedUp reads a speed-up, 1 when there is none.
+func parseSpeedUp(raw string) (float64, bool) {
+	if raw == "" {
+		return 1, true
+	}
+
+	x, err := strconv.ParseFloat(raw, 64)
+
+	return x, err == nil && x >= 1 && x <= maxSpeedUp
+}
+
+// path answers GET /api/walk/path?from=N&speedup=X: the path from step N on, extended ahead of the walker, who covers
+// it X times (1 to maxSpeedUp, 1 when left out) as fast as the belt runs when the view is sped up.
 func (k *walks) path(w http.ResponseWriter, r *http.Request) {
 	from := 0
+
+	speedUp, ok := parseSpeedUp(r.URL.Query().Get("speedup"))
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	}
 
 	if raw := r.URL.Query().Get("from"); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -423,6 +445,8 @@ func (k *walks) path(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
+	sess.SetSpeedUp(speedUp)
 
 	view, err := sess.View(r.Context(), from)
 	if err != nil {

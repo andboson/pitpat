@@ -189,6 +189,7 @@ func Test_Walk(t *testing.T) {
 			"unknown image":    {http.MethodPost, "/api/walk", `{"imageId":"nope"}`, http.StatusNotFound, "no_imagery"},
 			"start needs id":   {http.MethodPost, "/api/walk", `{}`, http.StatusBadRequest, "bad_request"},
 			"bad from":         {http.MethodGet, "/api/walk/path?from=-1", "", http.StatusBadRequest, "bad_request"},
+			"bad speedup":      {http.MethodGet, "/api/walk/path?speedup=5", "", http.StatusBadRequest, "bad_request"},
 			"choice needs one": {http.MethodPost, "/api/walk/choice", `{"index":0}`, http.StatusBadRequest, "bad_request"},
 		} {
 			t.Run(name, func(t *testing.T) {

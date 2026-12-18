@@ -30,7 +30,9 @@ let baseM = 0; // the events stream's distance when the walk started
 let junction = null;
 let end = false;
 let stalled = false; // the last poll couldn't load more of the path
-let walked = 0; // meters, never decreases
+let walked = 0; // meters along the path, never decreases: the belt's, times the view's speed-up
+let realM = 0; // meters the belt has run, which the overlay shows
+let speedUp = 1; // how many times faster than the belt the view moves
 let shown = -1; // index of the photo on the front layer
 let front = 0; // which layer is in front
 let picked = null; // branch sequence chosen at the current junction
@@ -54,7 +56,11 @@ let lastElapsed = null;
 const events = new EventSource('/api/events');
 events.addEventListener('metrics', (e) => {
   const m = JSON.parse(e.data);
-  walked = Math.max(walked, m.distanceM - baseM);
+  const ran = m.distanceM - baseM;
+  if (ran > realM) {
+    walked += (ran - realM) * speedUp;
+    realM = ran;
+  }
   speedKmh = m.speedKmh;
   if (lastElapsed !== null) movedMs += m.elapsedMs >= lastElapsed ? m.elapsedMs - lastElapsed : m.elapsedMs;
   lastElapsed = m.elapsedMs;
@@ -75,6 +81,7 @@ document.getElementById('hud-end').addEventListener('click', () => {
 
 const KM_PER_MILE = 1.609344;
 const unitsBtn = document.getElementById('hud-units');
+const speedBtn = document.getElementById('hud-speed');
 const mm = (id) => document.getElementById(id);
 
 const clock = (sec) => {
@@ -86,7 +93,7 @@ let metricsKey = '';
 
 function renderMetrics() {
   // Only touch the DOM when a shown value changes, not on every animation frame.
-  const key = `${units}|${speedKmh}|${Math.round(walked)}|${Math.floor(movedMs / 1000)}`;
+  const key = `${units}|${speedKmh}|${Math.round(realM)}|${Math.floor(movedMs / 1000)}`;
   if (key === metricsKey) return;
   metricsKey = key;
   const imp = units === 'imperial';
@@ -94,8 +101,8 @@ function renderMetrics() {
   mm('m-speed').textContent = `${speed.toFixed(1)} ${imp ? 'mph' : 'km/h'}`;
   // Pace from the live speed; a stopped belt has none.
   mm('m-pace').textContent = speedKmh > 0 ? `${clock(3600 / speed)} /${imp ? 'mi' : 'km'}` : '--';
-  if (imp) mm('m-dist').textContent = `${(walked / 1000 / KM_PER_MILE).toFixed(2)} mi`;
-  else mm('m-dist').textContent = walked < 1000 ? `${Math.round(walked)} m` : `${(walked / 1000).toFixed(2)} km`;
+  if (imp) mm('m-dist').textContent = `${(realM / 1000 / KM_PER_MILE).toFixed(2)} mi`;
+  else mm('m-dist').textContent = realM < 1000 ? `${Math.round(realM)} m` : `${(realM / 1000).toFixed(2)} km`;
   const sec = Math.floor(movedMs / 1000);
   mm('m-time').textContent = sec >= 3600 ? `${Math.floor(sec / 3600)}:${clock(sec % 3600).padStart(5, '0')}` : clock(sec);
   unitsBtn.textContent = imp ? 'mph · mi' : 'km/h · km';
@@ -104,6 +111,11 @@ function renderMetrics() {
 fetch('/api/settings').then((r) => r.json()).then((s) => { if (s.units) units = s.units; }).catch(() => {});
 
 let savingUnits = false;
+speedBtn.addEventListener('click', () => {
+  speedUp = speedUp % 4 + 1;
+  speedBtn.textContent = `Move ×${speedUp}`;
+});
+
 unitsBtn.addEventListener('click', async () => {
   if (savingUnits) return; // one save at a time, so the UI and the saved choice can't drift apart
   savingUnits = true;
@@ -294,6 +306,9 @@ function begin(view) {
   steps = [];
   stalled = false;
   walked = 0;
+  realM = 0;
+  speedUp = 1;
+  speedBtn.textContent = 'Move ×1';
   shown = -1;
   picked = null;
   layers.forEach((l) => { l.style.opacity = 0; l.removeAttribute('src'); });
@@ -372,7 +387,7 @@ async function poll(id) {
     await new Promise((r) => setTimeout(r, POLL_MS));
     if (id !== session) return;
     try {
-      const res = await fetch(`/api/walk/path?from=${steps.length}`);
+      const res = await fetch(`/api/walk/path?from=${steps.length}&speedup=${speedUp}`);
       if (id !== session) return;
       stalled = !res.ok && res.status !== 404; // 404: the walk is gone, not a loading failure
       if (res.ok) apply(await res.json());
@@ -412,7 +427,7 @@ function loop(id) {
     if (i !== shown) show(i);
     zoom(i);
   }
-  world?.render(steps, walked, speedKmh);
+  world?.render(steps, walked, speedKmh * speedUp, speedUp);
   hud(i);
   renderMetrics();
   renderMini(i);
