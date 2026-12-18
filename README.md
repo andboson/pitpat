@@ -113,3 +113,7 @@ python3 -m venv .venv && .venv/bin/pip install bleak
 ```
 
 It connects to a hard-coded treadmill address; edit `ADDR` for yours.
+
+## License
+
+[MIT](LICENSE). Bundled libraries in `web/static/vendor` keep their own licenses.
