@@ -315,7 +315,7 @@ func (w *Walker) explore(ctx context.Context, a, b int64) float64 {
 
 // loadAround loads every cell within radiusM of p.
 func (w *Walker) loadAround(ctx context.Context, p mapillary.Point, radiusM float64) error {
-	for _, at := range cellsWithin(p, radiusM) {
+	for _, at := range cellsWithin(p, radiusM, 1) {
 		if err := w.load(ctx, at); err != nil {
 			return err
 		}

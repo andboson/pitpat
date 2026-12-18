@@ -131,7 +131,7 @@ func reaches(a area, at circle) bool {
 // ponytail: is_in knows no unnamed multipolygon, so a cell wholly inside one shows default ground; finding those takes
 // a much wider, slower search for relations.
 func coverQuery(at cell) string {
-	deg := func(n int) string { return strconv.FormatFloat((float64(n)+0.5)*cellDeg, 'f', 3, 64) }
+	deg := func(n int) string { return strconv.FormatFloat((float64(n)+0.5)*at.deg(), 'f', 3, 64) }
 
 	var q strings.Builder
 
