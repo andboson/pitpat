@@ -9,6 +9,36 @@ const BUSH_M = 70;
 const GRASS_M = 40;
 const REFILL_M = 4; // the walker moves this far before the nearby plants are picked again
 
+// One palm frond, spine up: leaflets hang off it, longest in the middle, in two greens.
+function frond() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const g = canvas.getContext('2d');
+  g.lineCap = 'round';
+  for (let y = 252, k = 0; y > 6; y -= 5, k++) {
+    const along = y / 256;
+    const long = 62 * Math.sin(Math.PI * Math.min(1, 0.12 + 0.88 * (1 - along) ** 0.6)) * (0.9 + 0.1 * ((k * 7) % 3));
+    for (const side of [-1, 1]) {
+      g.strokeStyle = k % 2 ? '#3f7a2c' : '#5b9a36';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(64, y);
+      g.quadraticCurveTo(64 + side * long * 0.6, y - 4, 64 + side * long, y + 22); // drooping
+      g.stroke();
+    }
+  }
+  g.strokeStyle = '#8a8a4a';
+  g.lineWidth = 4;
+  g.beginPath();
+  g.moveTo(64, 256);
+  g.lineTo(64, 0);
+  g.stroke();
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // A texture of one colour, for the parts that have no art.
 function solid(r, g, b) {
   const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
@@ -30,7 +60,7 @@ function load(anisotropy) {
   return {
     leaves: get('leaves.webp'), ivy: get('ivy.webp'), needles: get('needles.webp'), grass: get('grass.webp'),
     oakBark: get('bark_oak.jpg', true), firBark: get('bark_fir.jpg', true),
-    metal: solid(92, 98, 104), glass: solid(240, 232, 200),
+    frond: frond(), metal: solid(92, 98, 104), glass: solid(240, 232, 200),
   };
 }
 
@@ -128,6 +158,24 @@ function trunk(bottom, top, height, sides) {
   return geometry;
 }
 
+// A palm's crown: count fronds out from its top at height y, the upper ones raised, the lower ones drooping.
+function palmCrown(count, y, length) {
+  const q = quads();
+  for (let k = 0; k < count; k++) {
+    const a = k * 2.39996;
+    const rise = 0.9 - 1.5 * (k / count); // radians above level, from the top down
+    const dir = v(Math.cos(a), 0, Math.sin(a));
+    const side = UP.clone().cross(dir);
+    const base = v(0, y, 0);
+    const tip = base.clone().addScaledVector(dir, length * Math.cos(rise)).addScaledVector(UP, length * Math.sin(rise));
+    q.add([
+      base.clone().addScaledVector(side, -0.1), base.clone().addScaledVector(side, 0.1),
+      tip.clone().addScaledVector(side, 0.95), tip.clone().addScaledVector(side, -0.95),
+    ], v(0, 1, 0), [0, 0, 0.12, 0.12]);
+  }
+  return q.geometry();
+}
+
 // A closed cylinder standing on the ground, r0 wide at its foot and r1 at its top.
 function post(r0, r1, height, sides) {
   const geometry = new THREE.CylinderGeometry(r1, r0, height, sides).translate(0, height / 2, 0);
@@ -172,6 +220,10 @@ function shapes(t) {
     pine: {
       near: [[trunk(0.28, 0.1, 10, 8), t.firBark], [sprays(8, 7, 6, 10.4, pine, 0.2), t.needles]],
       far: [[trunk(0.28, 0.12, 9, 4), t.firBark], [sprays(4, 5, 6.3, 10.3, (up) => pine(up) * 1.15, 0.15), t.needles]],
+    },
+    palm: {
+      near: [[trunk(0.3, 0.17, 7.5, 8), t.oakBark], [palmCrown(16, 7.4, 3.4), t.frond]],
+      far: [[trunk(0.3, 0.2, 7.5, 4), t.oakBark], [palmCrown(8, 7.4, 3.4), t.frond]],
     },
     lamp: { near: lamp(t) },
     bush: { near: [[crown(22, 0.6, 0.5, 0.65, 0.45), t.ivy]] },

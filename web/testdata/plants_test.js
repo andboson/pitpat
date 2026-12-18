@@ -229,3 +229,14 @@ assert.ok(lamps.every((p) => Math.abs(Math.sin(p.turn) * Math.sign(xy(p)[1] - 30
 assert.equal(count(grown({ lines: [paving] }), 'lamp'), 0, 'not in the country');
 assert.equal(grown({ lines: [path], areas: [area('urban', all)] }).length, 0, 'not along an unpaved way');
 assert.equal(grown({ lines: [{ ...paving, bridge: 'yes', widthM: 8 }], areas: [area('urban', all)] }).length, 0);
+
+// Street trees are mostly palms in the warm south (here about 38 degrees north), oaks further north.
+const south = 63333;
+const eastS = 111195 * Math.cos((south * step.lat * Math.PI) / 180);
+const atS = (x, y) => ({ lon: i * step.lon + x / eastS, lat: south * step.lat + y / 111195 });
+const lineS = [atS(-20, 30), atS(90, 30)];
+const [sw, ne] = [atS(-100, -100), atS(200, 200)];
+const townS = boxed([sw, ne], { kind: 'urban', rings: [[sw, { lat: sw.lat, lon: ne.lon }, ne, { lat: ne.lat, lon: sw.lon }, sw]] });
+const warm = plantTile(i, south, step, data({ lines: [boxed(lineS, { points: lineS, paved: true })], areas: [townS] }));
+assert.ok(count(warm, 'palm') > 0 && count(warm, 'palm') > count(warm, 'oak'), `palms: ${count(warm, 'palm')}, oaks: ${count(warm, 'oak')}`);
+assert.equal(count(lit, 'palm'), 0, 'none at 51 degrees north');

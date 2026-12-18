@@ -11,6 +11,8 @@ const LAMP_M = 30;
 const STREET_TREE_M = 14;
 const LAMP_OFF_M = 2.4;
 const STREET_TREE_OFF_M = 3.2;
+const PALM_LAT = 40; // street trees are mostly palms this near the equator (degrees), as round the Mediterranean
+const PALM_SHARE = 0.85;
 // How close to a way's line (ways are drawn 3 m wide) and to a wall each plant may stand.
 const FROM_WAY_M = { tree: 2.3, bush: 2.4, grass: 2 };
 const FROM_WALL_M = { tree: 1, bush: 0.8, grass: 0.4 };
@@ -204,7 +206,7 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
   const nearHouse = (p) => houses.some((h) => distance(p, h.edges) < BUSH_M);
   const streets = near.filter((line) => line.paved && !line.bridge && !line.tunnel && line.points.length > 1);
   for (const { points } of streets) {
-    for (const [gap, off, side, type] of [[LAMP_M, LAMP_OFF_M, 1, 'lamp'], [STREET_TREE_M, STREET_TREE_OFF_M, -1, 'oak']]) {
+    for (const [gap, off, side, type] of [[LAMP_M, LAMP_OFF_M, 1, 'lamp'], [STREET_TREE_M, STREET_TREE_OFF_M, -1, 'tree']]) {
       const stems = rowStems(points, gap);
       stems.slice(1, -1).forEach((stem, k) => {
         const east = M_PER_DEG * Math.cos((stem.lat * Math.PI) / 180);
@@ -215,8 +217,10 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
         const town = ['paved', 'urban', 'sand'].some((kind) => ground.some((a) => a.kind === kind && inside(p, a.edges)));
         if (g.water || !(town || nearHouse(p)) || distance(p, ways) < 1.8 || built(p, 'tree') || decked(p, DECK_M.tree)) return;
         // a lamp's arm reaches over the way, which lies towards the line: -side times the left-hand normal
+        const palm = Math.abs(stem.lat) < PALM_LAT && (k * 0.618) % 1 < PALM_SHARE;
+        const kind = type === 'tree' ? (palm ? 'palm' : 'oak') : type;
         const turn = type === 'lamp' ? Math.atan2(-stem.de * side, stem.dn * side) : (k * 2.39996) % (2 * Math.PI);
-        grow(type, p, type === 'lamp' ? 1 : 0.8 + 0.3 * ((k * 0.618) % 1), turn, (k * 0.37) % 1);
+        grow(kind, p, type === 'lamp' ? 1 : 0.8 + 0.3 * ((k * 0.618) % 1), turn, (k * 0.37) % 1);
       });
     }
   }
