@@ -156,11 +156,11 @@ func parseCover(data []byte) ([]area, error) {
 
 	var out []area
 
+	var coasts []element
+
 	for _, e := range elements {
 		if e.Type == "way" && e.Tags["natural"] == "coastline" {
-			for i, quad := range sea(e.Geometry) {
-				out = append(out, bounded("sea"+strconv.FormatInt(e.ID, 10)+"_"+strconv.Itoa(i), Area{Kind: Water, Rings: [][]mapillary.Point{quad}}))
-			}
+			coasts = append(coasts, e)
 
 			continue
 		}
@@ -176,7 +176,7 @@ func parseCover(data []byte) ([]area, error) {
 		}
 	}
 
-	return out, nil
+	return append(out, seas(coasts)...), nil
 }
 
 // coverKind is what an area with these tags looks like from above, "" for nothing that shows on the ground.
@@ -292,44 +292,106 @@ func bounded(id string, a Area) area {
 	return out
 }
 
-// seaM is how far from the coast the sea is drawn.
-const seaM = 1000.0
+// seaM is how far from the coast the sea is drawn; seaStepM the shortest stretch of coast that gets a piece of it.
+// seaM is how far from the coast the sea is drawn; seaStepM the shortest stretch of coast that gets a piece of it.
+const (
+	seaM     = 1000.0
+	seaStepM = 10.0
+)
 
-// sea is the water to the right of an open coastline, which OSM maps with the land on its left: a quad for each
-// segment, reaching seaM to the right. Quads, because rings drawn together cancel where they overlap; closed
-// coastlines (islands) are left out.
-// ponytail: the sea is a band of fixed width, so a sharp bend of the coast can draw it over land; real polygons
-// assembled from the whole coastline would be exact.
-func sea(line []mapillary.Point) [][]mapillary.Point {
-	if len(line) < 2 || line[0] == line[len(line)-1] {
+// seas is the water to the right of the open coastlines, which OSM maps with the land on their left: a quad for each
+// stretch of coast, reaching seaM to the right or as far as the first coast in its way. Quads, because rings drawn
+// together cancel where they overlap; closed coastlines (islands) only stop the sea of the others.
+// ponytail: stretches are straight and unjoined, so the sea has thin wedges missing outside a bend of the coast.
+func seas(coasts []element) []area {
+	if len(coasts) == 0 {
 		return nil
 	}
 
-	mLat := mapillary.DistanceM(mapillary.Point{}, mapillary.Point{Lat: 1})
-	mLon := mLat * math.Cos(line[0].Lat*math.Pi/180)
+	w := newSeaWorld(coasts)
 
-	// each point and the one seaM to the right of it, along the bisector of its two segments
-	out := make([]mapillary.Point, len(line))
+	var out []area
 
-	for i, p := range line {
-		a, b := line[max(i-1, 0)], line[min(i+1, len(line)-1)]
-		east, north := (b.Lon-a.Lon)*mLon, (b.Lat-a.Lat)*mLat
-		length := math.Hypot(east, north)
-
-		if length == 0 {
-			out[i] = p
-
+	for _, c := range coasts {
+		line := c.Geometry
+		if len(line) < 2 || line[0] == line[len(line)-1] {
 			continue
 		}
 
-		out[i] = mapillary.Point{Lat: p.Lat - east/length*seaM/mLat, Lon: p.Lon + north/length*seaM/mLon}
+		from := line[0]
+
+		for i, to := range line[1:] {
+			if i < len(line)-2 && w.length(from, to) < seaStepM {
+				continue // mapped in metres' steps: too short to tell which way it faces
+			}
+
+			out = append(out, w.quad(c.ID, len(out), from, to))
+			from = to
+		}
 	}
 
-	quads := make([][]mapillary.Point, 0, len(line)-1)
+	return out
+}
 
-	for i := range len(line) - 1 {
-		quads = append(quads, []mapillary.Point{line[i], line[i+1], out[i+1], out[i], line[i]})
+// seaWorld is the coasts in meters east and north of the first one's start, which the sea stops at.
+type seaWorld struct {
+	ref, scale mapillary.Point // the origin, and the meters in a degree of latitude (Lat) and of longitude (Lon)
+	shores     [][2][2]float64
+}
+
+func newSeaWorld(coasts []element) seaWorld {
+	ref := coasts[0].Geometry[0]
+	mLat := mapillary.DistanceM(mapillary.Point{}, mapillary.Point{Lat: 1})
+	w := seaWorld{ref: ref, scale: mapillary.Point{Lat: mLat, Lon: mLat * math.Cos(ref.Lat*math.Pi/180)}}
+
+	for _, c := range coasts {
+		for i := range len(c.Geometry) - 1 {
+			w.shores = append(w.shores, [2][2]float64{w.metres(c.Geometry[i]), w.metres(c.Geometry[i+1])})
+		}
 	}
 
-	return quads
+	return w
+}
+
+func (w seaWorld) metres(p mapillary.Point) [2]float64 {
+	return [2]float64{(p.Lon - w.ref.Lon) * w.scale.Lon, (p.Lat - w.ref.Lat) * w.scale.Lat}
+}
+
+func (w seaWorld) length(a, b mapillary.Point) float64 {
+	p, q := w.metres(a), w.metres(b)
+
+	return math.Hypot(q[0]-p[0], q[1]-p[1])
+}
+
+// quad is the sea to the right of the coast from from to to, as far as the nearest shore.
+func (w seaWorld) quad(id int64, n int, from, to mapillary.Point) area {
+	a, b := w.metres(from), w.metres(to)
+	length := math.Hypot(b[0]-a[0], b[1]-a[1])
+	right := [2]float64{(b[1] - a[1]) / length, (a[0] - b[0]) / length}
+	mid := [2]float64{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2}
+	reach := seaM
+
+	for _, s := range w.shores {
+		ex, ey := s[1][0]-s[0][0], s[1][1]-s[0][1]
+		den := right[0]*ey - right[1]*ex
+
+		if den == 0 {
+			continue
+		}
+
+		dx, dy := s[0][0]-mid[0], s[0][1]-mid[1]
+		t := (dx*ey - dy*ex) / den             // along the ray
+		u := (dx*right[1] - dy*right[0]) / den // along the shore, 0 to 1
+
+		if t > 1 && t < reach && u >= 0 && u <= 1 {
+			reach = t
+		}
+	}
+
+	away := func(p mapillary.Point) mapillary.Point {
+		return mapillary.Point{Lat: p.Lat + right[1]*reach/w.scale.Lat, Lon: p.Lon + right[0]*reach/w.scale.Lon}
+	}
+	quad := []mapillary.Point{from, to, away(to), away(from), from}
+
+	return bounded("sea"+strconv.FormatInt(id, 10)+"_"+strconv.Itoa(n), Area{Kind: Water, Rings: [][]mapillary.Point{quad}})
 }
