@@ -12,7 +12,8 @@ import (
 )
 
 const (
-	namePrefix  = "PitPat"
+	// namePrefix skips "PitPat-World", a Bluetooth audio device with the same brand prefix and no treadmill service.
+	namePrefix  = "PitPat-T"
 	serviceUUID = "0000fba0-0000-1000-8000-00805f9b34fb"
 	notifyUUID  = "0000fba2-0000-1000-8000-00805f9b34fb"
 )
