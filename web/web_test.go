@@ -99,6 +99,20 @@ func Test_index_loaderHidesWorld(t *testing.T) {
 	require.Contains(t, string(html), "#player.generated.loading #world { visibility: hidden; }")
 }
 
+// A Photo walk loads the 3D view behind its photo and offers the switch; a Generated walk hides it.
+func Test_index_photoWalkSwitchesView(t *testing.T) {
+	html, err := fs.ReadFile(web.Static, "index.html")
+	require.NoError(t, err)
+
+	require.Contains(t, string(html), `id="hud-view"`)
+	require.Contains(t, string(html), "#player.opening:not(.generated) #world { visibility: hidden; }")
+
+	js, err := fs.ReadFile(web.Static, "player.js")
+	require.NoError(t, err)
+
+	require.Contains(t, string(js), "viewBtn.hidden = generated")
+}
+
 // runNodeCases runs the cases against a static module with Node, when it is installed.
 func runNodeCases(t *testing.T, module, casesFile string) {
 	t.Helper()

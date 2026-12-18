@@ -9,6 +9,7 @@ const layers = [...player.querySelectorAll('.photo')];
 const status = document.getElementById('player-status');
 const turns = document.getElementById('player-turns');
 const notice = document.getElementById('notice');
+const viewBtn = document.getElementById('hud-view');
 
 const ZOOM = 0.12; // extra scale reached just before the next photo
 const POLL_MS = 1000;
@@ -35,6 +36,8 @@ let front = 0; // which layer is in front
 let picked = null; // branch sequence chosen at the current junction
 let session = 0; // bumps on each start so a replaced walk's loops stop
 let generated = false; // a walk along mapped paths, shown in 3D
+let want3d = false; // the walker asked for the 3D view; a Photo walk keeps its photo until the view is ready
+let in3d = false; // the 3D view is on screen
 let world = null; // the 3D view of a Generated walk
 let worldFailed = false;
 let starting = null; // aborts the start still on its way
@@ -277,11 +280,14 @@ function begin(view) {
   lastElapsed = null;
   placeAt = null;
   mm('hud-place').textContent = '';
-  player.classList.toggle('generated', generated);
+  want3d = generated;
+  in3d = generated;
+  viewBtn.hidden = generated; // a Generated walk has no photos to go back to
+  syncView();
   player.hidden = false;
   startMini(steps[0]);
   closeWorld();
-  if (generated) openWorld(session);
+  if (want3d) openWorld(session);
   loop(session);
   poll(session);
 }
@@ -290,12 +296,34 @@ function begin(view) {
 async function openWorld(id) {
   try {
     const { createWorld } = await import('./world.js');
-    if (id === session) world = createWorld(document.getElementById('world'), steps[0]);
+    if (id === session && want3d && !world) world = createWorld(document.getElementById('world'), steps[0]);
   } catch (err) {
     console.error(err);
-    if (id === session) worldFailed = true;
+    if (id === session) {
+      worldFailed = true;
+      if (!generated) want3d = false; // a Photo walk stays on its photos
+      syncView();
+    }
   }
 }
+
+// The class `generated` is on while the 3D view is on screen, `opening` while a Photo walk loads it behind the photo.
+function syncView() {
+  player.classList.toggle('generated', in3d);
+  player.classList.toggle('opening', want3d && !in3d);
+  viewBtn.textContent = want3d ? 'Photos' : '3D view';
+}
+
+viewBtn.addEventListener('click', () => {
+  want3d = !want3d;
+  closeWorld();
+  if (want3d) openWorld(session);
+  else {
+    in3d = false;
+    shown = -1; // the photo for where the walker is now
+  }
+  syncView();
+});
 
 function closeWorld() {
   world?.close();
@@ -346,7 +374,11 @@ function loop(id) {
   if (id !== session) return;
   countFrame();
   const i = current();
-  if (!generated) {
+  if (want3d && !in3d && world?.ready()) {
+    in3d = true;
+    syncView();
+  }
+  if (!in3d) {
     if (i !== shown) show(i);
     zoom(i);
   }
@@ -394,9 +426,10 @@ function hud(i) {
   if (stalled) text = "Couldn't load more of the path, retrying…";
   if (!text && worldFailed) text = "This browser can't draw the 3D view. The walk goes on, follow it on the mini-map.";
   // no photo on screen yet, or no map ways in the 3D world, without which a walker on a bridge is shown below it
-  const loading = generated ? !worldFailed && !world?.ready() : shown < 0;
+  const loading = in3d ? !worldFailed && !world?.ready() : shown < 0 && !want3d;
   player.classList.toggle('loading', loading);
-  if (!text && loading) text = generated ? 'Loading the map…' : 'Loading the first photo…';
+  if (!text && loading) text = in3d ? 'Loading the map…' : 'Loading the first photo…';
+  if (!text && want3d && !in3d) text = 'Loading the map…'; // the photo stays meanwhile
   if (!text) text = world?.notice() ?? '';
   if (status.textContent !== text) status.textContent = text; // a rewrite would be announced again
   status.hidden = !status.textContent;
