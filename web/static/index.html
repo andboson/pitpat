@@ -36,6 +36,8 @@
     #history-link a { color: #0b57d0; }
     .pick { color: #111; }
     .pick p { margin: 0 0 .4rem; }
+    /* The start map would keep drawing, full screen, under the walk and cost most of its frame time. */
+    #app:has(~ #player:not([hidden])) { display: none; }
     #player { position: fixed; inset: 0; z-index: 30; background: #000; overflow: hidden; }
     #player .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform-origin: center; }
     #player-status { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); padding: .5rem 1rem; border-radius: .5rem; background: rgba(0,0,0,.7); }
