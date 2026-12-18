@@ -1,8 +1,8 @@
 // The walk player, paced by the treadmill's distance. The server owns the path (/api/walk). A Photo walk shows the
 // Mapillary photo whose distance the walker has reached, zooming slowly into it until the next one is due and
-// cross-fading to that; a Generated walk shows the world around the walker in 3D (world.js), which a Photo walk can switch to and back. Either lets the walker
-// pick a branch at junctions.
-import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
+// cross-fading to that; a Generated walk shows the world around the walker in 3D (world.js). A Photo walk can switch
+// to that view and back. Either lets the walker pick a branch at junctions.
+import import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 
 const player = document.getElementById('player');
 const layers = [...player.querySelectorAll('.photo')];
