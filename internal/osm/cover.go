@@ -90,8 +90,9 @@ func (a area) rank() int {
 	return 0
 }
 
+// coverLayer caches under cover2: cells cached under cover lack beaches, built-up land and coastlines.
 var coverLayer = layer[area]{
-	dir: "cover", query: coverQuery, parse: parseCover,
+	dir: "cover2", query: coverQuery, parse: parseCover,
 	id:   func(a area) string { return a.id },
 	near: reaches,
 }
