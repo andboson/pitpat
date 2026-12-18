@@ -158,8 +158,8 @@ func parseCover(data []byte) ([]area, error) {
 
 	for _, e := range elements {
 		if e.Type == "way" && e.Tags["natural"] == "coastline" {
-			if ring := sea(e.Geometry); ring != nil {
-				out = append(out, bounded("sea"+strconv.FormatInt(e.ID, 10), Area{Kind: Water, Rings: [][]mapillary.Point{ring}}))
+			for i, quad := range sea(e.Geometry) {
+				out = append(out, bounded("sea"+strconv.FormatInt(e.ID, 10)+"_"+strconv.Itoa(i), Area{Kind: Water, Rings: [][]mapillary.Point{quad}}))
 			}
 
 			continue
@@ -293,13 +293,14 @@ func bounded(id string, a Area) area {
 }
 
 // seaM is how far from the coast the sea is drawn.
-const seaM = 2000.0
+const seaM = 1000.0
 
-// sea is the water to the right of an open coastline, which OSM maps with the land on its left: the line, then the
-// points seaM to its right back again. Closed coastlines (islands) are left out.
-// ponytail: the sea is a band of fixed width, so a sharp bend of the coast can draw it over land; a bay of the
-// coast itself, or the water of a closed coastline, would need real polygons assembled from the whole coastline.
-func sea(line []mapillary.Point) []mapillary.Point {
+// sea is the water to the right of an open coastline, which OSM maps with the land on its left: a quad for each
+// segment, reaching seaM to the right. Quads, because rings drawn together cancel where they overlap; closed
+// coastlines (islands) are left out.
+// ponytail: the sea is a band of fixed width, so a sharp bend of the coast can draw it over land; real polygons
+// assembled from the whole coastline would be exact.
+func sea(line []mapillary.Point) [][]mapillary.Point {
 	if len(line) < 2 || line[0] == line[len(line)-1] {
 		return nil
 	}
@@ -307,22 +308,28 @@ func sea(line []mapillary.Point) []mapillary.Point {
 	mLat := mapillary.DistanceM(mapillary.Point{}, mapillary.Point{Lat: 1})
 	mLon := mLat * math.Cos(line[0].Lat*math.Pi/180)
 
-	ring := slices.Clone(line)
+	// each point and the one seaM to the right of it, along the bisector of its two segments
+	out := make([]mapillary.Point, len(line))
 
-	for i, p := range slices.Backward(line) {
-		a, b := line[max(i-1, 0)], line[min(i+1, len(line)-1)] // the bend's two sides
+	for i, p := range line {
+		a, b := line[max(i-1, 0)], line[min(i+1, len(line)-1)]
 		east, north := (b.Lon-a.Lon)*mLon, (b.Lat-a.Lat)*mLat
 		length := math.Hypot(east, north)
 
 		if length == 0 {
+			out[i] = p
+
 			continue
 		}
 
-		ring = append(ring, mapillary.Point{
-			Lat: p.Lat - east/length*seaM/mLat,
-			Lon: p.Lon + north/length*seaM/mLon,
-		})
+		out[i] = mapillary.Point{Lat: p.Lat - east/length*seaM/mLat, Lon: p.Lon + north/length*seaM/mLon}
 	}
 
-	return append(ring, ring[0])
+	quads := make([][]mapillary.Point, 0, len(line)-1)
+
+	for i := range len(line) - 1 {
+		quads = append(quads, []mapillary.Point{line[i], line[i+1], out[i+1], out[i], line[i]})
+	}
+
+	return quads
 }

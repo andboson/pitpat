@@ -105,11 +105,11 @@ func Test_Client_Cover(t *testing.T) {
 		areas, _, err := osmtest.Client(t, h).Cover(t.Context(), origin, 100)
 
 		require.NoError(t, err)
-		require.Equal(t, []string{"water"}, kinds(areas))
+		require.Equal(t, []string{"water", "water"}, kinds(areas)) // a quad a segment
 
-		south := osmtest.At(-2000, 0).Lat
+		south := osmtest.At(-1000, 0).Lat
 
-		for _, p := range areas[0].Rings[0] {
+		for _, p := range append(areas[0].Rings[0], areas[1].Rings[0]...) {
 			require.LessOrEqual(t, p.Lat, osmtest.At(0, 0).Lat+1e-9)
 			require.GreaterOrEqual(t, p.Lat, south-1e-6)
 		}
