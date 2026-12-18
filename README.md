@@ -11,9 +11,9 @@ and paces your walk as the belt moves. Pick a start on a map and one of two kind
 
 Each walk is saved as a GPX file.
 
-[![A tour of pitpat](docs/media/pitpat-intro.png)](docs/media/pitpat-intro.mp4)
+![A tour of pitpat](docs/media/pitpat-intro.gif)
 
-A 34-second tour: [watch `pitpat-intro.mp4`](docs/media/pitpat-intro.mp4). The numbers in it come from a simulated belt.
+A 34-second tour, also as a [full-quality video](docs/media/pitpat-intro.mp4). The numbers in it come from a simulated belt.
 
 See [PLAN.md](PLAN.md) for the design and [ARCHITECTURE.md](ARCHITECTURE.md) for the components.
 
