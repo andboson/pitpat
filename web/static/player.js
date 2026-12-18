@@ -212,8 +212,9 @@ async function place(pos) {
   placing = false;
 }
 
-async function start(body) {
-  if (!player.hidden || (starting && !startingOnMap)) return;
+// start begins a walk and reports whether it did; replacing lets it take over the walk on screen.
+async function start(body, replacing = false) {
+  if ((!player.hidden && !replacing) || (starting && !startingOnMap)) return false;
   starting?.abort();
   const abort = new AbortController();
   starting = abort;
@@ -230,16 +231,18 @@ async function start(body) {
       signal: abort.signal,
     });
     const answer = await res.json().catch(() => ({}));
-    if (abort.signal.aborted) return;
+    if (abort.signal.aborted) return false;
     if (!res.ok) {
       notice.textContent = startErrors[answer.error] ?? "Couldn't start the walk, try again.";
-      return;
+      return false;
     }
     notice.textContent = '';
     generated = onMap;
     begin(answer);
+    return true;
   } catch {
     if (!abort.signal.aborted) notice.textContent = 'Could not reach pitpat, is it still running?';
+    return false;
   } finally {
     // A replaced start leaves its successor alone.
     if (starting === abort) {
@@ -260,6 +263,28 @@ if (query.has('continue')) {
   if (document.getElementById('app').hidden) document.addEventListener('pitpat:app-shown', resume, { once: true });
   else resume();
 }
+// Reverse turns the walker around where they stand: a new walk from here, heading back the way they came. The old
+// one is saved to the History as it ends; a failed start leaves it going.
+const reverseBtn = document.getElementById('hud-reverse');
+reverseBtn.addEventListener('click', async () => {
+  const i = current();
+  const [a, b] = i + 1 < steps.length ? [steps[i], steps[i + 1]] : [steps[Math.max(i - 1, 0)], steps[i]];
+  if (a === b) return; // a path of one step has no direction yet
+  const rad = Math.PI / 180;
+  const dLon = (b.lon - a.lon) * rad;
+  const y = Math.sin(dLon) * Math.cos(b.lat * rad);
+  const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos(dLon);
+  const back = (Math.atan2(y, x) / rad + 540) % 360; // the bearing from a to b, turned half way round
+  const [lon, lat] = position(i);
+  reverseBtn.disabled = true;
+  const ok = await start(generated ? { lat, lon, heading: back } : { imageId: steps[i].id, heading: back }, true);
+  reverseBtn.disabled = false;
+  if (!ok) {
+    reverseBtn.textContent = "Can't reverse here";
+    setTimeout(() => { reverseBtn.textContent = '↺ Reverse'; }, 2500);
+  }
+});
+
 document.addEventListener('pitpat:cancel-walk', () => {
   if (startingOnMap) starting?.abort();
 });
