@@ -7,7 +7,7 @@ const dresel = "https://ovp.dresel.systems/"
 type box struct{ south, west, north, east float64 }
 
 func (b box) has(at cell) bool {
-	lat, lon := float64(at.y)*cellDeg, float64(at.x)*cellDeg
+	lat, lon := float64(at.y)*at.deg(), float64(at.x)*at.deg()
 
 	return lat >= b.south && lat < b.north && lon >= b.west && lon < b.east
 }

@@ -87,24 +87,34 @@ func NewClient(userAgent, dir string) *Client {
 	}
 }
 
-type cell struct{ x, y int }
+// cell is a square of the map, cellDeg wide, or a div-th of that when div is more than 1.
+type cell struct{ x, y, div int }
 
-func cellAt(p mapillary.Point) cell {
-	return cell{x: int(math.Floor(p.Lon / cellDeg)), y: int(math.Floor(p.Lat / cellDeg))}
+// deg is the cell's side in degrees.
+func (c cell) deg() float64 { return cellDeg / float64(max(c.div, 1)) }
+
+func cellAt(p mapillary.Point) cell { return cellAtDiv(p, 1) }
+
+func cellAtDiv(p mapillary.Point, div int) cell {
+	at := cell{div: div}
+	d := at.deg()
+
+	return cell{x: int(math.Floor(p.Lon / d)), y: int(math.Floor(p.Lat / d)), div: div}
 }
 
-// cellsWithin lists the cells within radiusM of p.
-func cellsWithin(p mapillary.Point, radiusM float64) []cell {
+// cellsWithin lists the cells, div to a side's cellDeg, within radiusM of p.
+func cellsWithin(p mapillary.Point, radiusM float64, div int) []cell {
+	div = max(div, 1) // so a cell of a whole degree's cellDeg is one, whoever asks
 	dLat := radiusM / mapillary.DistanceM(mapillary.Point{Lat: p.Lat}, mapillary.Point{Lat: p.Lat + 1})
 	dLon := dLat / max(math.Cos(p.Lat*math.Pi/180), 0.01)
-	lo := cellAt(mapillary.Point{Lat: p.Lat - dLat, Lon: p.Lon - dLon})
-	hi := cellAt(mapillary.Point{Lat: p.Lat + dLat, Lon: p.Lon + dLon})
+	lo := cellAtDiv(mapillary.Point{Lat: p.Lat - dLat, Lon: p.Lon - dLon}, div)
+	hi := cellAtDiv(mapillary.Point{Lat: p.Lat + dLat, Lon: p.Lon + dLon}, div)
 
 	var out []cell
 
 	for x := lo.x; x <= hi.x; x++ {
 		for y := lo.y; y <= hi.y; y++ {
-			out = append(out, cell{x, y})
+			out = append(out, cell{x, y, div})
 		}
 	}
 
@@ -136,6 +146,7 @@ type Line struct {
 // layer is one kind of map data, downloaded and cached cell by cell.
 type layer[T any] struct {
 	dir   string // under the client's cache dir
+	div   int    // cells are this many to a side's cellDeg; 0 is 1
 	query func(cell) string
 	parse func([]byte) ([]T, error)
 	id    func(T) string // every cell an item crosses answers with it
@@ -191,7 +202,7 @@ func around[T any](ctx context.Context, c *Client, l layer[T], at circle) ([]T, 
 
 	loaded := false
 
-	cells := cellsWithin(at.p, at.radiusM)
+	cells := cellsWithin(at.p, at.radiusM, l.div)
 	// when every server fails all downloads pause, so a cell that failed waits behind the others, the latest failure last
 	slices.SortStableFunc(cells, func(a, b cell) int { return c.failedAt(l.file(a)).Compare(c.failedAt(l.file(b))) })
 
@@ -399,7 +410,12 @@ func ask[T any](ctx context.Context, c *Client, s *Server, l layer[T], at cell) 
 
 // bbox is the cell's box as Overpass takes it: south, west, north, east.
 func bbox(at cell) string {
-	deg := func(n int) string { return strconv.FormatFloat(float64(n)*cellDeg, 'f', 2, 64) }
+	digits := 2
+	if at.div > 1 {
+		digits = 4 // 0.0050 and 0.0025 degrees
+	}
+
+	deg := func(n int) string { return strconv.FormatFloat(float64(n)*at.deg(), 'f', digits, 64) }
 
 	return "(" + deg(at.y) + "," + deg(at.x) + "," + deg(at.y+1) + "," + deg(at.x+1) + ")"
 }

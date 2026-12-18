@@ -307,7 +307,7 @@ func Test_Client_Buildings_reach(t *testing.T) {
 		_, _, err := osmtest.Client(t, h).Buildings(t.Context(), at(0, 0), 250)
 
 		require.NoError(t, err)
-		require.Len(t, h.queries, 1+3*5) // the buildings, and the ways of the cells within 1.25 km
+		require.Len(t, h.queries, 4+3*5) // the buildings of 4 half cells, and the ways of the cells within 1.25 km
 	})
 }
 
@@ -388,7 +388,7 @@ func Test_Client_Buildings_failures(t *testing.T) {
 
 	t.Run("says partial when the buildings of one cell can't be loaded", func(t *testing.T) {
 		h := &covering{elements: []map[string]any{house(1, yes)}}
-		c := osmtest.Client(t, refusing(h, `way["building"]`, "(51.51,"))
+		c := osmtest.Client(t, refusing(h, `way["building"]`, "(51.5050,"))
 
 		// the ways first, as the browser asks: after a failure downloads pause
 		_, _, err := c.Nearby(t.Context(), at(400, 0), 500)
@@ -407,24 +407,26 @@ func Test_Client_Buildings_download(t *testing.T) {
 		h := &covering{elements: []map[string]any{house(1, map[string]string{"building": "yes"})}}
 		c := osmtest.Client(t, h)
 
+		var asked []string
+
 		for range 2 {
 			got, _, err := c.Buildings(t.Context(), osmtest.At(0, 0), 250)
 
 			require.NoError(t, err)
 			require.Len(t, got, 1)
-		}
 
-		var asked []string
+			asked = asked[:0]
 
-		for _, q := range h.queries {
-			if strings.Contains(q, `way["building"]`) {
-				asked = append(asked, q)
+			for _, q := range h.queries {
+				if strings.Contains(q, `way["building"]`) {
+					asked = append(asked, q)
+				}
 			}
 		}
 
-		require.Len(t, asked, 1)
+		require.Len(t, asked, 4) // the half cells around, each once: the second pass asked for none
 		require.Contains(t, asked[0], `rel["building"]["type"="multipolygon"](`)
-		require.Len(t, h.queries, 2) // and once for the walkable ways
+		require.Len(t, h.queries, 4+1) // and once for the walkable ways
 	})
 
 	t.Run("says when there is no building data", func(t *testing.T) {

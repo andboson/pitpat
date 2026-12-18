@@ -248,9 +248,9 @@ export function createWorld(canvas, origin) {
         const body = await res.json();
         if (abort.signal.aborted) return;
         state.failed = false;
-        apply(body);
+        const again = apply(body); // true: ask again at once, for more
         state.loaded = true;
-        at = body.partial ? null : [x, z];
+        at = body.partial || again ? null : [x, z];
         if (body.partial) retryLater(); // ask again for the missing part
         else retryMs = RETRY_MS;
       } catch {
@@ -410,11 +410,16 @@ export function createWorld(canvas, origin) {
     }
   }
 
-  const buildings = feed((lat, lon) => `/api/walk/buildings?lat=${lat}&lon=${lon}&radius=${SKYLINE_M}`, (body) => {
+  // The nearby buildings come first, a few map cells to download, then the skyline, which is many more.
+  let skyline = false;
+  const buildings = feed((lat, lon) => `/api/walk/buildings?lat=${lat}&lon=${lon}&radius=${skyline ? SKYLINE_M : DATA_M}`, (body) => {
     blocks = body.buildings.map((b) => boxed(b.rings[0], b));
     buildings.partial = body.partial;
     plantVersion++;
     raise();
+    if (skyline || body.partial) return false;
+    skyline = true;
+    return true;
   });
 
   const trees = feed((lat, lon) => `/api/walk/trees?lat=${lat}&lon=${lon}`, (body) => {
@@ -728,6 +733,7 @@ export function createWorld(canvas, origin) {
         ? "Couldn't load more elevation data, the ground further on is flat."
         : "Couldn't load elevation data, the ground is flat.");
     }
+    if (!buildings.loaded && !buildings.failed) said.push('Loading the buildings…');
     if (buildings.failed || buildings.partial) said.push("Couldn't load all the buildings.");
     if (trees.failed || trees.partial) said.push("Couldn't load all the mapped trees.");
     return said.join(' ');

@@ -35,7 +35,7 @@ type footprint struct {
 }
 
 var buildingLayer = layer[footprint]{
-	dir: "buildings", query: buildingQuery, parse: parseBuildings,
+	dir: "buildings-500m", div: 2, query: buildingQuery, parse: parseBuildings,
 	id:   func(f footprint) string { return f.id },
 	near: func(f footprint, at circle) bool { return reaches(f.area, at) },
 }
@@ -93,8 +93,8 @@ func everyWay() layer[way] {
 func (c *Client) waysBeyond(
 	ctx context.Context, at circle, found []footprint, checked map[string]bool,
 ) ([]way, bool, error) {
-	near := cellsWithin(at.p, at.radiusM)
-	cells := slices.DeleteFunc(cellsWithin(at.p, at.radiusM+reachM), func(in cell) bool {
+	near := cellsWithin(at.p, at.radiusM, 1)
+	cells := slices.DeleteFunc(cellsWithin(at.p, at.radiusM+reachM, 1), func(in cell) bool {
 		return slices.Contains(near, in) || !slices.ContainsFunc(found, func(f footprint) bool { return f.spans(in) })
 	})
 	// as in around: a cell that failed waits behind the others

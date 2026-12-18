@@ -134,7 +134,7 @@ func Test_Client_fallback(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, partial)
 
-			require.Len(t, asked, 4)
+			require.Len(t, asked, 7) // the ways, the land cover, the buildings' four half cells and the trees
 		})
 	})
 
