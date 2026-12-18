@@ -226,6 +226,7 @@ export function createWorld(canvas, origin) {
   const vegetation = createVegetation(scene, renderer.capabilities.getMaxAnisotropy());
   const tiles = new Map();
   let here = { lat: origin.lat, lon: origin.lon };
+  let boost = 1; // how many times faster than the belt the view moves
 
   // Keeps one kind of data around the walker up to date: asked for again every REFETCH_M, and after a failed or
   // partial answer, waiting twice as long each time in a row.
@@ -264,7 +265,7 @@ export function createWorld(canvas, origin) {
     }
 
     state.tick = (x, z) => {
-      if (!state.loading && performance.now() >= retryAt && (!at || Math.hypot(x - at[0], z - at[1]) > REFETCH_M)) load(x, z);
+      if (!state.loading && performance.now() >= retryAt && (!at || Math.hypot(x - at[0], z - at[1]) > REFETCH_M * Math.min(boost, 2))) load(x, z);
     };
     return state;
   }
@@ -646,14 +647,16 @@ export function createWorld(canvas, origin) {
 
   // The treadmill counts whole meters, a few seconds apart at walking speed, so the belt's speed carries the view
   // between counts, never more than a meter ahead of them; a stopped belt holds it still.
+  // With the view sped up each counted meter is worth that many, so a count moves the view that far at once.
   function advance(walked, speedKmh, dt) {
-    if (walked - viewM > 10) viewM = walked; // the page was in the background: catch up at once
+    if (walked - viewM > 10 * boost) viewM = walked; // the page was in the background: catch up at once
     if (speedKmh <= 0) return;
-    const speed = speedKmh / 3.6 + (walked + 0.5 - viewM) / 4; // drift towards the count, too gently to be seen
-    viewM = Math.min(walked + 1, viewM + Math.max(0, speed) * dt);
+    const speed = speedKmh / 3.6 + (walked + 0.5 * boost - viewM) / 4; // drift towards the count, too gently to be seen
+    viewM = Math.min(walked + boost, viewM + Math.max(0, speed) * dt);
   }
 
-  function render(steps, walked, speedKmh) {
+  function render(steps, walked, speedKmh, speedUp) {
+    boost = speedUp;
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;

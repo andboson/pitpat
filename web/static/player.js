@@ -427,7 +427,7 @@ function loop(id) {
     if (i !== shown) show(i);
     zoom(i);
   }
-  world?.render(steps, walked, speedKmh * speedUp);
+  world?.render(steps, walked, speedKmh * speedUp, speedUp);
   hud(i);
   renderMetrics();
   renderMini(i);
