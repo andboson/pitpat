@@ -12,7 +12,7 @@ photos and no token (a Generated walk).
 | Stack | One Go binary: BLE client + localhost web server + opens the default browser tab. UI is static files embedded in the binary. |
 | Platforms | Windows, macOS, Linux. GitHub Actions cross-compiles Linux and Windows on Ubuntu, builds macOS on a Mac (BLE needs cgo), and attaches binaries to a release. |
 | Audience | The author first; built so it can be shared later (no hard-coded keys or devices). |
-| Treadmill | Any device whose name starts with `PitPat`, found by scan. Read-only, never sends commands. |
+| Treadmill | Any device whose name starts with `PitPat-T` (the brand's `PitPat-World` audio device is not a treadmill), found by scan. Read-only, never sends commands. |
 | Reconnect | On disconnect: banner in the UI, retry every few seconds, keep the same walk. |
 | Kinds of walk | Photo (Mapillary) or Generated (OpenStreetMap paths), picked on the start screen. Junction, Dead end, Overlay, Pause and end rules, GPX and History are shared. |
 | Map path data | Overpass API (overpass-api.de; when its download fails, the same query goes to overpass.private.coffee, then to the ovp.dresel.systems database of that region), fetched by 0.01° cell and cached in the OS cache dir for 30 days (a stale copy beats none, once every server asked has failed). A walk that can't start says whether a map server answered with an error (`map_server_error`) or none answered (`map_unavailable`). Walkable = any `highway` way except motorways and ways closed to foot traffic. |
@@ -103,7 +103,7 @@ Config and data live in the OS config / data dirs (`os.UserConfigDir`, `os.UserC
 Each item is a GitHub issue on the project board, roughly in order.
 
 1. **Skeleton** — Go module, HTTP server with embedded UI, config file, open default browser.
-2. **Treadmill BLE** — scan for `PitPat*`, connect, decode frames (unit test on `testdata/frames.csv`), auto-reconnect.
+2. **Treadmill BLE** — scan for `PitPat-T*`, connect, decode frames (unit test on `testdata/frames.csv`), auto-reconnect.
 3. **Live metrics to UI** — SSE stream, distance-delta handling, connection-state banner.
 4. **First-run setup** — page that asks for the Mapillary token and saves it.
 5. **Start screen** — OSM map, place search, Mapillary coverage layer, click to choose start image.
