@@ -17,6 +17,8 @@ https://github.com/user-attachments/assets/e6605ec3-d60d-49aa-8928-0a3887e72e1a
 
 See [PLAN.md](PLAN.md) for the design and [ARCHITECTURE.md](ARCHITECTURE.md) for the components.
 
+Built with [flow](https://github.com/andboson/my-claude/tree/main/plugins/flow).
+
 ## What it does
 
 - **Paced by your belt.** The walk moves as the belt does: it starts when the belt moves, pauses when it stops, and
