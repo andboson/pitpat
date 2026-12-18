@@ -104,6 +104,8 @@ func Test_Walk_buildings(t *testing.T) {
 	}{
 		"map data unavailable": {get(target), http.StatusBadGateway, "map_unavailable"},
 		"no point":             {get("/api/walk/buildings"), http.StatusBadRequest, "bad_request"},
+		"radius too small":     {get(target + "&radius=100"), http.StatusBadRequest, "bad_request"},
+		"radius too large":     {get(target + "&radius=5000"), http.StatusBadRequest, "bad_request"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := newEnv(t, false, "", down).do(t, tc.req)

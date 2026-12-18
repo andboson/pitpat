@@ -38,7 +38,11 @@ func (k *walks) cover(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"areas": areas, "partial": partial})
 }
 
-// buildings answers GET /api/walk/buildings?lat=&lon=: the buildings around the point, which a Generated walk draws.
+// maxSkylineM is the farthest buildings may be asked for: the skyline a Generated walk shows past its haze.
+const maxSkylineM = 1000.0
+
+// buildings answers GET /api/walk/buildings?lat=&lon=&radius=: the buildings around the point, which a Generated walk
+// draws; radius (nearbyM to maxSkylineM metres, nearbyM when left out) reaches further for the skyline.
 func (k *walks) buildings(w http.ResponseWriter, r *http.Request) {
 	at, ok := parsePoint(r.URL.Query())
 	if !ok {
@@ -47,7 +51,20 @@ func (k *walks) buildings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	found, partial, err := k.paths.Buildings(r.Context(), at, nearbyM)
+	radius := nearbyM
+
+	if raw := r.URL.Query().Get("radius"); raw != "" {
+		m, err := strconv.ParseFloat(raw, 64)
+		if err != nil || m < nearbyM || m > maxSkylineM {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+			return
+		}
+
+		radius = m
+	}
+
+	found, partial, err := k.paths.Buildings(r.Context(), at, radius)
 	if err != nil {
 		k.pathFailed(w, "buildings failed", err)
 

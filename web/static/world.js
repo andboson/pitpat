@@ -20,6 +20,7 @@ const LIGHT = new THREE.Vector3(0.4, 0.45, 0.53).normalize();
 const SHADOW_M = 60; // things this far around the walker cast shadows
 const SHADOW_PX = 1024; // a side of the shadow map
 const DATA_M = 250; // how far around the walker the server lists ways, land cover, buildings and trees
+const SKYLINE_M = 600; // buildings are asked for this far, and the far ones stand dimmed in the haze
 const VIEW_M = 220; // ground is built this far around the walker
 const REFETCH_M = 50; // ask for the data again this far from where it was last asked for
 const RETRY_MS = 5000;
@@ -151,7 +152,7 @@ export function createWorld(canvas, origin) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(HORIZON);
   scene.fog = new THREE.Fog(HORIZON, ...FOG_M);
-  const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 500);
+  const camera = new THREE.PerspectiveCamera(65, 1, 0.5, SKYLINE_M + 200);
   const time = { value: 0 }; // moves the clouds and the water
   const sky = skyDome(time);
   sky.renderOrder = -1;
@@ -302,8 +303,8 @@ export function createWorld(canvas, origin) {
 
   // All walls are one mesh and all roofs another, so a city block costs two draw calls.
   let blocks = []; // the buildings: their rings (the outline, then courtyards) and height
-  const walls = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ map: windows }));
-  const roofs = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color: 0x8d6f63 }));
+  const walls = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ map: windows, vertexColors: true, fog: false }));
+  const roofs = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color: 0x8d6f63, vertexColors: true, fog: false }));
   scene.add(walls, roofs);
   for (const mesh of [walls, roofs]) mesh.castShadow = mesh.receiveShadow = true;
 
@@ -324,19 +325,26 @@ export function createWorld(canvas, origin) {
     return [low, high];
   }
 
-  function fill(mesh, xyz, normal, uv) {
+  function fill(mesh, xyz, normal, tint, uv) {
     mesh.geometry.dispose();
     mesh.geometry = new THREE.BufferGeometry()
       .setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
-      .setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+      .setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3))
+      .setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
     if (uv) mesh.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   }
 
   // Stands the buildings on the ground as it is now known.
   function raise() {
-    const wall = { xyz: [], normal: [], uv: [] };
-    const roof = { xyz: [], normal: [] };
+    const wall = { xyz: [], normal: [], uv: [], tint: [] };
+    const roof = { xyz: [], normal: [], tint: [] };
+    const haze = new THREE.Color(HORIZON);
+    const [wx, wz] = flat(here);
     for (const { rings, heightM } of blocks) {
+      // Past the haze's end the fog can't be used (it would hide them), so far blocks are tinted towards it instead.
+      const [bx, bz] = flat(rings[0][0]);
+      const mist = 0.85 * THREE.MathUtils.smoothstep(Math.hypot(bx - wx, bz - wz), FOG_M[0], SKYLINE_M);
+      const tint = new THREE.Color(1, 1, 1).lerp(haze, mist);
       const [low, high] = groundUnder(rings[0]);
       const top = roofHeight(low, high, heightM, STOREY_M);
       const flats = rings.map((ring) => ring.slice(1).map((p) => new THREE.Vector2(...flat(p))));
@@ -357,6 +365,7 @@ export function createWorld(canvas, origin) {
             wall.xyz.push(p.x, y, p.y);
             wall.normal.push((a.y - b.y) / long, 0, (b.x - a.x) / long);
             wall.uv.push(u, t);
+            wall.tint.push(tint.r, tint.g, tint.b);
           }
         });
       }
@@ -369,11 +378,12 @@ export function createWorld(canvas, origin) {
         for (const p of up ? [a, b, c] : [a, c, b]) {
           roof.xyz.push(p.x, top, p.y);
           roof.normal.push(0, 1, 0);
+          roof.tint.push(tint.r, tint.g, tint.b);
         }
       }
     }
-    fill(walls, wall.xyz, wall.normal, wall.uv);
-    fill(roofs, roof.xyz, roof.normal);
+    fill(walls, wall.xyz, wall.normal, wall.tint, wall.uv);
+    fill(roofs, roof.xyz, roof.normal, roof.tint);
   }
 
   // The decks of hard and of other surfaces and their railings are a mesh each, however many the bridges.
@@ -399,7 +409,7 @@ export function createWorld(canvas, origin) {
     }
   }
 
-  const buildings = feed((lat, lon) => `/api/walk/buildings?lat=${lat}&lon=${lon}`, (body) => {
+  const buildings = feed((lat, lon) => `/api/walk/buildings?lat=${lat}&lon=${lon}&radius=${SKYLINE_M}`, (body) => {
     blocks = body.buildings.map((b) => boxed(b.rings[0], b));
     buildings.partial = body.partial;
     plantVersion++;
