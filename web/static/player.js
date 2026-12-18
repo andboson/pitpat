@@ -299,7 +299,7 @@ async function openWorld(id) {
     if (id === session && want3d && !world) world = createWorld(document.getElementById('world'), steps[0]);
   } catch (err) {
     console.error(err);
-    if (id === session) {
+    if (id === session && want3d) {
       worldFailed = true;
       if (!generated) want3d = false; // a Photo walk stays on its photos
       syncView();
@@ -320,7 +320,7 @@ viewBtn.addEventListener('click', () => {
   if (want3d) openWorld(session);
   else {
     in3d = false;
-    shown = -1; // the photo for where the walker is now
+    shown = -2; // the photo on screen is out of date: the loop shows the one for where the walker is now
   }
   syncView();
 });
@@ -426,7 +426,7 @@ function hud(i) {
   if (stalled) text = "Couldn't load more of the path, retrying…";
   if (!text && worldFailed) text = `This browser can't draw the 3D view. The walk goes on${generated ? ', follow it on the mini-map' : ' with photos'}.`;
   // no photo on screen yet, or no map ways in the 3D world, without which a walker on a bridge is shown below it
-  const loading = in3d ? !worldFailed && !world?.ready() : shown < 0 && !want3d;
+  const loading = in3d ? !worldFailed && !world?.ready() : shown === -1 && !want3d;
   player.classList.toggle('loading', loading);
   if (!text && loading) text = in3d ? 'Loading the map…' : 'Loading the first photo…';
   if (!text && want3d && !in3d) text = 'Loading the map…'; // the photo stays meanwhile
