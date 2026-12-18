@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -111,6 +112,31 @@ func Test_index_photoWalkSwitchesView(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Contains(t, string(js), "viewBtn.hidden = generated")
+}
+
+// Every module of the page parses; nothing else here loads player.js or start.js, whose slip would stop every walk.
+func Test_static_modulesParse(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+
+	files, err := fs.Glob(web.Static, "*.js")
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+
+	for _, name := range files {
+		t.Run(name, func(t *testing.T) {
+			src, err := fs.ReadFile(web.Static, name)
+			require.NoError(t, err)
+
+			path := filepath.Join(t.TempDir(), name+".mjs")
+			require.NoError(t, os.WriteFile(path, src, 0o600))
+
+			out, err := exec.CommandContext(t.Context(), node, "--check", path).CombinedOutput() //nolint:gosec // G204: node and a temp file this test wrote.
+			require.NoError(t, err, string(out))
+		})
+	}
 }
 
 // runNodeCases runs the cases against a static module with Node, when it is installed.

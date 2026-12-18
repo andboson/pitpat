@@ -2,7 +2,7 @@
 // Mapillary photo whose distance the walker has reached, zooming slowly into it until the next one is due and
 // cross-fading to that; a Generated walk shows the world around the walker in 3D (world.js). A Photo walk can switch
 // to that view and back. Either lets the walker pick a branch at junctions.
-import import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
+import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 
 const player = document.getElementById('player');
 const layers = [...player.querySelectorAll('.photo')];
