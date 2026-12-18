@@ -19,6 +19,8 @@ const (
 	Forest Kind = "forest"
 	Grass  Kind = "grass"
 	Paved  Kind = "paved"
+	Sand   Kind = "sand"  // beaches
+	Urban  Kind = "urban" // built-up land: no meadow between the houses
 )
 
 // Growth is what else an area's use says about its plants, "" for nothing more than its Kind does.
@@ -35,8 +37,8 @@ var growths = map[string]Growth{"leisure=park": Park, "leisure=garden": Park, "n
 
 // coverFilters pick the areas that coverKind knows.
 var coverFilters = []string{
-	`["natural"~"^(water|wood|grassland|heath|scrub)$"]`,
-	`["landuse"~"^(reservoir|basin|forest|grass|meadow|village_green|recreation_ground|cemetery)$"]`,
+	`["natural"~"^(water|wood|grassland|heath|scrub|beach|sand)$"]`,
+	`["landuse"~"^(reservoir|basin|forest|grass|meadow|village_green|recreation_ground|cemetery|residential|commercial|retail|industrial)$"]`,
 	`["leisure"~"^(park|garden|pitch|golf_course)$"]`,
 	`["amenity"="parking"]`,
 	`["place"="square"]`,
@@ -54,6 +56,8 @@ var coverKinds = map[string]Kind{
 	"landuse=grass": Grass, "landuse=meadow": Grass, "landuse=village_green": Grass,
 	"landuse=recreation_ground": Grass, "landuse=cemetery": Grass,
 	"leisure=park": Grass, "leisure=garden": Grass, "leisure=pitch": Grass, "leisure=golf_course": Grass,
+	"natural=beach": Sand, "natural=sand": Sand,
+	"landuse=residential": Urban, "landuse=commercial": Urban, "landuse=retail": Urban, "landuse=industrial": Urban,
 	"amenity=parking": Paved, "place=square": Paved,
 }
 

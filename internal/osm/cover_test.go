@@ -76,8 +76,10 @@ func Test_Client_Cover(t *testing.T) {
 			{"amenity": "parking"},
 			{"place": "square"},
 			{"highway": "pedestrian", "area": "yes"},
+			{"natural": "beach"},
+			{"landuse": "residential"},
 		}
-		want := []string{"forest", "forest", "grass", "grass", "grass", "paved", "paved", "paved", "water", "water"}
+		want := []string{"forest", "forest", "grass", "grass", "grass", "paved", "paved", "paved", "sand", "urban", "water", "water"}
 		h := &covering{}
 
 		for i, tags := range tagged { // each smaller than the one before, handed over smallest first

@@ -122,7 +122,7 @@ export function plantTile(i, j, step, { areas, lines, buildings, trees }) {
     const top = here.at(-1);
     return {
       water: top?.kind === 'water',
-      bare: top?.kind === 'water' || top?.kind === 'paved',
+      bare: ['water', 'paved', 'sand', 'urban'].includes(top?.kind),
       pitch: here.some((a) => a.growth === 'pitch'),
       wood: top?.kind === 'forest',
       park: here.some((a) => a.growth === 'park'), // lawns are often mapped on top of their park
