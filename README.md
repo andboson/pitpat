@@ -76,6 +76,9 @@ Download the file for your computer from the
 [latest release](https://github.com/andboson/pitpat/releases/latest). The binaries are not signed.
 Run it from a terminal: it prints its address, opens it in your browser, and stops on Ctrl-C.
 
+By default it listens on all interfaces so a phone can open the remote control, so macOS and Windows show a
+firewall prompt on first run. Run with `-addr 127.0.0.1:0` to keep it local, which turns the remote control off.
+
 ### Linux (x86-64): `pitpat-linux-amd64`
 
 ```bash

@@ -24,8 +24,50 @@ type remote struct {
 	events *Events
 }
 
-// interfaceAddrs lists the machine's addresses; tests replace it.
-var interfaceAddrs = net.InterfaceAddrs
+// interfaceAddrs lists the addresses of the machine's real network interfaces; tests replace it.
+var interfaceAddrs = realInterfaceAddrs
+
+// virtualPrefixes name the interfaces of containers and VMs, whose addresses no phone can reach.
+var virtualPrefixes = []string{"docker", "br-", "veth", "virbr", "vboxnet", "vmnet"}
+
+// usableInterface reports whether a phone could reach the machine through ifc: up, not loopback, not virtual.
+func usableInterface(ifc net.Interface) bool {
+	if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+		return false
+	}
+
+	for _, p := range virtualPrefixes {
+		if strings.HasPrefix(ifc.Name, p) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func realInterfaceAddrs() ([]net.Addr, error) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil, fmt.Errorf("list interfaces: %w", err)
+	}
+
+	var all []net.Addr
+
+	for _, ifc := range ifaces {
+		if !usableInterface(ifc) {
+			continue
+		}
+
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+
+		all = append(all, addrs...)
+	}
+
+	return all, nil
+}
 
 // newRemote makes the token for this run.
 func newRemote(events *Events) *remote {

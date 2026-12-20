@@ -300,7 +300,11 @@ func Test_Handler_remoteWalkHistory(t *testing.T) {
 	link := e.do(t, call{method: http.MethodGet, target: "/api/remote"}).Body.String()
 	rec := e.doFrom(t, lan, "/api/remote/walks?t="+regexpToken(t, link))
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.JSONEq(t, `{"units":"","walks":[{"id":"old","kind":"generated","start":"2026-12-01T09:00:00Z","place":"","lat":0,"lon":0,"distanceM":0,"movingS":0,"avgKmh":0}]}`, rec.Body.String())
+	require.JSONEq(t, `{"units":"","walks":[{"start":"2026-12-01T09:00:00Z","distanceM":0,"movingS":0,"avgKmh":0}]}`, rec.Body.String())
+
+	for _, no := range []string{"lat", "lon", "place"} {
+		require.NotContains(t, rec.Body.String(), `"`+no+`"`)
+	}
 }
 
 // The page asks for the history with its token and shows date, distance, time and pace.
@@ -311,4 +315,43 @@ func Test_remote_pageShowsTheHistory(t *testing.T) {
 	for _, want := range []string{"/api/remote/walks?", "KM_PER_MILE", `id="history"`} {
 		require.Contains(t, string(html), want)
 	}
+}
+
+func Test_validCommand(t *testing.T) {
+	for _, c := range [][2]string{
+		{"start", ""},
+		{"end", ""},
+		{"reverse", ""},
+		{"mode", "photo"},
+		{"mode", "generated"},
+		{"speed", "1"},
+		{"speed", "2"},
+		{"speed", "3"},
+		{"speed", "4"},
+	} {
+		require.True(t, validCommand(c[0], c[1]), c[0]+" "+c[1])
+	}
+
+	for _, c := range [][2]string{
+		{"", ""},
+		{"nope", ""},
+		{"start", "x"},
+		{"end", "1"},
+		{"mode", ""},
+		{"mode", "x"},
+		{"speed", ""},
+		{"speed", "0"},
+		{"speed", "5"},
+	} {
+		require.False(t, validCommand(c[0], c[1]), c[0]+" "+c[1])
+	}
+}
+
+func Test_usableInterface(t *testing.T) {
+	for name, want := range map[string]bool{"wlan0": true, "eth0": true, "en0": true, "docker0": false, "br-1a2b": false, "veth9": false, "virbr0": false, "vboxnet0": false, "vmnet8": false} {
+		require.Equal(t, want, usableInterface(net.Interface{Name: name, Flags: net.FlagUp}), name)
+	}
+
+	require.False(t, usableInterface(net.Interface{Name: "wlan0"}), "down")
+	require.False(t, usableInterface(net.Interface{Name: "lo", Flags: net.FlagUp | net.FlagLoopback}), "loopback")
 }

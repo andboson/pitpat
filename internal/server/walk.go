@@ -347,8 +347,7 @@ func (k *walks) save(sess *walk.Session) {
 	}
 }
 
-// list answers GET /api/walks and the phone's GET /api/remote/walks: the saved walks, newest first, and the units
-// to show them in.
+// list answers GET /api/walks: the saved walks, newest first, and the units to show them in.
 func (k *walks) list(w http.ResponseWriter, _ *http.Request) {
 	all, err := k.history.List()
 	if err != nil {
@@ -363,6 +362,31 @@ func (k *walks) list(w http.ResponseWriter, _ *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"walks": all, "units": k.start.store.Get().Units})
+}
+
+// remoteList answers the phone's GET /api/remote/walks: list without where the walks started.
+func (k *walks) remoteList(w http.ResponseWriter, _ *http.Request) {
+	all, err := k.history.List()
+	if err != nil {
+		slog.Error("couldn't read the walk history", "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
+
+		return
+	}
+
+	type row struct {
+		Start     time.Time `json:"start"`
+		DistanceM float64   `json:"distanceM"`
+		MovingS   float64   `json:"movingS"`
+		AvgKmh    float64   `json:"avgKmh"`
+	}
+
+	rows := make([]row, 0, len(all))
+	for _, s := range all {
+		rows = append(rows, row{s.Start, s.DistanceM, s.MovingS, s.AvgKmh})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"walks": rows, "units": k.start.store.Get().Units})
 }
 
 // download answers GET /api/walks/{id}: the walk's GPX file.
