@@ -79,6 +79,18 @@ Run it from a terminal: it prints its address, opens it in your browser, and sto
 By default it listens on all interfaces so a phone can open the remote control, so macOS and Windows show a
 firewall prompt on first run. Run with `-addr 127.0.0.1:0` to keep it local, which turns the remote control off.
 
+If the phone can't connect (the browser says `ERR_CONNECTION_ABORTED` or times out), a host firewall is probably
+dropping it. The port is random on every run, so run on a fixed port and allow it from your local network. On Linux
+with ufw:
+
+```bash
+./pitpat-linux-amd64 -addr :8765
+sudo ufw allow from 192.168.1.0/24 to any port 8765 proto tcp
+```
+
+Use your own network range. On macOS and Windows, allow pitpat in the first-run prompt. The phone popover shows the
+port, and the startup log prints the phone's address.
+
 ### Linux (x86-64): `pitpat-linux-amd64`
 
 ```bash

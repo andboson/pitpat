@@ -118,6 +118,7 @@
   <div id="remote-pop" role="dialog" aria-label="Control from your phone" hidden>
     <img id="remote-qr" alt="QR code that opens the remote control on your phone" hidden>
     <p id="remote-text"></p>
+    <p id="remote-hint" hidden>Port <span id="remote-port"></span>. Can't connect? Allow this port in your firewall.</p>
   </div>
   <section id="player" class="glass" aria-label="Walk" hidden>
     <img class="photo" alt="Street view along the walk">
@@ -234,11 +235,14 @@
     const remotePop = document.getElementById('remote-pop');
     const remoteQr = document.getElementById('remote-qr');
     const remoteText = document.getElementById('remote-text');
+    const remoteHint = document.getElementById('remote-hint');
     remoteBtn.addEventListener('click', async () => {
       remotePop.hidden = !remotePop.hidden;
       remoteBtn.setAttribute('aria-expanded', String(!remotePop.hidden));
       if (remotePop.hidden) return;
       remoteQr.hidden = true;
+      remoteHint.hidden = true;
+      document.getElementById('remote-port').textContent = location.port || (location.protocol === 'https:' ? '443' : '80');
       remoteText.textContent = 'Looking for your network address…';
       try {
         const res = await fetch('/api/remote');
@@ -248,6 +252,7 @@
         remoteQr.src = `/api/remote/qr.svg?${Date.now()}`;
         remoteQr.hidden = false;
         remoteText.textContent = url;
+        remoteHint.hidden = false;
       } catch {
         remoteText.textContent = 'Could not reach pitpat, is it still running?';
       }

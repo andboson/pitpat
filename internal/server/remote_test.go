@@ -148,7 +148,7 @@ func stubLAN(t *testing.T) {
 		return []net.Addr{&net.IPNet{IP: net.IPv4(192, 168, 1, 5), Mask: net.CIDRMask(24, 32)}}, nil
 	}
 
-	t.Cleanup(func() { interfaceAddrs = net.InterfaceAddrs })
+	t.Cleanup(func() { interfaceAddrs = realInterfaceAddrs })
 }
 
 func Test_Handler_remoteWithTheToken(t *testing.T) {
@@ -265,15 +265,15 @@ func Test_lanIP(t *testing.T) {
 	require.Equal(t, netip.MustParseAddr("192.168.1.9"), got)
 }
 
-func Test_loopbackOnly(t *testing.T) {
+func Test_loopbackAddr(t *testing.T) {
 	stubLAN(t)
 
-	for addr, want := range map[string]bool{"127.0.0.1:8080": true, "[::1]:8080": true, "[::]:8080": false, "192.168.1.5:80": false, "": false} {
-		req := httptest.NewRequestWithContext(context.WithValue(t.Context(), http.ServerContextKey, &http.Server{Addr: addr}), http.MethodGet, "/api/remote", nil)
-		req.Host = "127.0.0.1:8080" // a Host that would give a link, so only the listen address can refuse it
-		require.Equal(t, want, loopbackOnly(req), addr)
+	for addr, want := range map[string]bool{"127.0.0.1:8080": true, "[::1]:8080": true, "[::ffff:127.0.0.1]:8080": true, "[::]:8080": false, "192.168.1.5:80": false, "": false} {
+		require.Equal(t, want, loopbackAddr(addr), addr)
 
 		// with a LAN address to offer, only the loopback listener makes the link refuse
+		req := httptest.NewRequestWithContext(context.WithValue(t.Context(), http.ServerContextKey, &http.Server{Addr: addr}), http.MethodGet, "/api/remote", nil)
+		req.Host = "127.0.0.1:8080" // a Host that would give a link, so only the listen address can refuse it
 		w := httptest.NewRecorder()
 		newRemote(NewEvents()).show(w, req)
 
@@ -282,8 +282,6 @@ func Test_loopbackOnly(t *testing.T) {
 			require.Contains(t, w.Body.String(), "no_lan")
 		}
 	}
-
-	require.False(t, loopbackOnly(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)))
 }
 
 // The phone lists the walks through its token; /api/walks stays out of the LAN's reach.
@@ -380,4 +378,49 @@ func Test_usableInterface(t *testing.T) {
 
 	require.False(t, usableInterface(net.Interface{Name: "wlan0"}), "down")
 	require.False(t, usableInterface(net.Interface{Name: "lo", Flags: net.FlagUp | net.FlagLoopback}), "loopback")
+}
+
+type stringAddr string
+
+func (a stringAddr) Network() string { return "tcp" }
+func (a stringAddr) String() string  { return string(a) }
+
+func Test_LANURL(t *testing.T) {
+	stubLAN(t)
+
+	got, ok := LANURL(&net.TCPAddr{IP: net.IPv6unspecified, Port: 8765})
+	require.True(t, ok)
+	require.Equal(t, "http://192.168.1.5:8765/", got) // no token
+
+	got, ok = LANURL(&net.TCPAddr{IP: net.IPv4(10, 0, 0, 5), Port: 8765})
+	require.True(t, ok)
+	require.Equal(t, "http://10.0.0.5:8765/", got) // the bound interface, not the first private one
+
+	got, ok = LANURL(stringAddr("[::ffff:10.0.0.5]:8765")) // a mapped bind is shown in its IPv4 form
+	require.True(t, ok)
+	require.Equal(t, "http://10.0.0.5:8765/", got)
+
+	_, ok = LANURL(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8765})
+	require.False(t, ok)
+
+	interfaceAddrs = func() ([]net.Addr, error) { return nil, nil }
+	_, ok = LANURL(&net.TCPAddr{IP: net.IPv6unspecified, Port: 8765})
+	require.False(t, ok)
+}
+
+func Test_remote_linkUsesTheBoundIP(t *testing.T) {
+	stubLAN(t)
+
+	ctx := context.WithValue(t.Context(), http.ServerContextKey, &http.Server{Addr: "10.0.0.5:8765"})
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/remote", nil)
+	req.Host = "127.0.0.1:8765"
+
+	got, ok := (&remote{token: "TOK"}).link(req)
+	require.True(t, ok)
+	require.Equal(t, "http://10.0.0.5:8765/remote?t=TOK", got) // not the first private address
+
+	ctx = context.WithValue(t.Context(), http.ServerContextKey, &http.Server{Addr: "[::ffff:10.0.0.5]:8765"})
+	got, ok = (&remote{token: "TOK"}).link(req.WithContext(ctx))
+	require.True(t, ok)
+	require.Equal(t, "http://10.0.0.5:8765/remote?t=TOK", got) // a mapped bind is shown in its IPv4 form
 }
