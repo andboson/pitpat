@@ -93,20 +93,14 @@ func (r *remote) page(w http.ResponseWriter, req *http.Request) {
 	http.ServeFileFS(w, req, web.Static, "remote.html")
 }
 
-// link is the address a phone opens, or false when the machine has no private IPv4 address.
+// link is the address a phone opens, or false when the app can't be reached from a phone.
 func (r *remote) link(req *http.Request) (string, bool) {
-	if loopbackOnly(req) {
-		return "", false
+	listen := ""
+	if srv, ok := req.Context().Value(http.ServerContextKey).(*http.Server); ok {
+		listen = srv.Addr
 	}
 
-	addrs, err := interfaceAddrs()
-	if err != nil {
-		slog.Warn("couldn't list the network addresses", "err", err)
-
-		return "", false
-	}
-
-	ip, ok := lanIP(addrs)
+	ip, ok := phoneIP(listen)
 	if !ok {
 		return "", false
 	}
@@ -119,6 +113,30 @@ func (r *remote) link(req *http.Request) (string, bool) {
 	u := url.URL{Scheme: "http", Host: net.JoinHostPort(ip.String(), port), Path: "/remote", RawQuery: url.Values{"t": {r.token}}.Encode()}
 
 	return u.String(), true
+}
+
+// phoneIP is the address a phone reaches the app at, for a host:port listen address: the bound IP when it is a
+// specific one, else the first private IPv4 address. It is false for a loopback-only bind or when the machine has no
+// private IPv4 address. An address that doesn't parse (or is empty) counts as a wildcard bind.
+func phoneIP(listen string) (netip.Addr, bool) {
+	if loopbackAddr(listen) {
+		return netip.Addr{}, false
+	}
+
+	if host, _, err := net.SplitHostPort(listen); err == nil {
+		if ip, err := netip.ParseAddr(host); err == nil && !ip.IsUnspecified() {
+			return ip.Unmap(), true
+		}
+	}
+
+	addrs, err := interfaceAddrs()
+	if err != nil {
+		slog.Warn("couldn't list the network addresses", "err", err)
+
+		return netip.Addr{}, false
+	}
+
+	return lanIP(addrs)
 }
 
 // loopbackOnly reports whether the server listens on a loopback address, which no phone can reach. The listen
@@ -148,26 +166,13 @@ func loopbackAddr(addr string) bool {
 // when the app listens on a specific one, else the first private IPv4 address. It is false when the app listens on
 // loopback only or the machine has no private IPv4 address.
 func LANURL(listen net.Addr) (string, bool) {
-	if loopbackAddr(listen.String()) {
-		return "", false
-	}
-
-	host, port, err := net.SplitHostPort(listen.String())
-	if err != nil {
-		return "", false
-	}
-
-	if ip, err := netip.ParseAddr(host); err == nil && !ip.IsUnspecified() {
-		return "http://" + net.JoinHostPort(host, port) + "/", true
-	}
-
-	addrs, err := interfaceAddrs()
-	if err != nil {
-		return "", false
-	}
-
-	ip, ok := lanIP(addrs)
+	ip, ok := phoneIP(listen.String())
 	if !ok {
+		return "", false
+	}
+
+	_, port, err := net.SplitHostPort(listen.String())
+	if err != nil {
 		return "", false
 	}
 

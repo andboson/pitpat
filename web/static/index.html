@@ -236,13 +236,13 @@
     const remoteQr = document.getElementById('remote-qr');
     const remoteText = document.getElementById('remote-text');
     const remoteHint = document.getElementById('remote-hint');
-    document.getElementById('remote-port').textContent = location.port;
     remoteBtn.addEventListener('click', async () => {
       remotePop.hidden = !remotePop.hidden;
       remoteBtn.setAttribute('aria-expanded', String(!remotePop.hidden));
       if (remotePop.hidden) return;
       remoteQr.hidden = true;
       remoteHint.hidden = true;
+      document.getElementById('remote-port').textContent = location.port;
       remoteText.textContent = 'Looking for your network address…';
       try {
         const res = await fetch('/api/remote');

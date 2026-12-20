@@ -400,3 +400,15 @@ func Test_LANURL(t *testing.T) {
 	_, ok = LANURL(&net.TCPAddr{IP: net.IPv6unspecified, Port: 8765})
 	require.False(t, ok)
 }
+
+func Test_remote_linkUsesTheBoundIP(t *testing.T) {
+	stubLAN(t)
+
+	ctx := context.WithValue(t.Context(), http.ServerContextKey, &http.Server{Addr: "10.0.0.5:8765"})
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/remote", nil)
+	req.Host = "127.0.0.1:8765"
+
+	got, ok := (&remote{token: "TOK"}).link(req)
+	require.True(t, ok)
+	require.Equal(t, "http://10.0.0.5:8765/remote?t=TOK", got) // not the first private address
+}
