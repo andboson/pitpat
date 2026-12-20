@@ -381,3 +381,18 @@ func Test_usableInterface(t *testing.T) {
 	require.False(t, usableInterface(net.Interface{Name: "wlan0"}), "down")
 	require.False(t, usableInterface(net.Interface{Name: "lo", Flags: net.FlagUp | net.FlagLoopback}), "loopback")
 }
+
+func Test_LANURL(t *testing.T) {
+	stubLAN(t)
+
+	got, ok := LANURL(&net.TCPAddr{IP: net.IPv6unspecified, Port: 8765})
+	require.True(t, ok)
+	require.Equal(t, "http://192.168.1.5:8765/", got) // no token
+
+	_, ok = LANURL(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8765})
+	require.False(t, ok)
+
+	interfaceAddrs = func() ([]net.Addr, error) { return nil, nil }
+	_, ok = LANURL(&net.TCPAddr{IP: net.IPv6unspecified, Port: 8765})
+	require.False(t, ok)
+}

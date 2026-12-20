@@ -129,7 +129,12 @@ func loopbackOnly(req *http.Request) bool {
 		return false
 	}
 
-	host, _, err := net.SplitHostPort(srv.Addr)
+	return loopbackAddr(srv.Addr)
+}
+
+// loopbackAddr reports whether a host:port listen address is a loopback one.
+func loopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return false
 	}
@@ -137,6 +142,31 @@ func loopbackOnly(req *http.Request) bool {
 	ip, err := netip.ParseAddr(host)
 
 	return err == nil && ip.Unmap().IsLoopback()
+}
+
+// LANURL is the address a phone reaches the app at, without the token, for the startup log. It is false when the
+// app listens on loopback only or the machine has no private IPv4 address.
+func LANURL(listen net.Addr) (string, bool) {
+	if loopbackAddr(listen.String()) {
+		return "", false
+	}
+
+	addrs, err := interfaceAddrs()
+	if err != nil {
+		return "", false
+	}
+
+	ip, ok := lanIP(addrs)
+	if !ok {
+		return "", false
+	}
+
+	_, port, err := net.SplitHostPort(listen.String())
+	if err != nil {
+		return "", false
+	}
+
+	return "http://" + net.JoinHostPort(ip.String(), port) + "/", true
 }
 
 // lanIP picks the first private IPv4 address.
