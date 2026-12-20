@@ -72,6 +72,7 @@ events.addEventListener('walk', (e) => {
   session++;
   closeWorld();
   player.hidden = true;
+  reportUI();
   notice.textContent = 'Walk ended.';
 });
 events.addEventListener('walksave', () => { notice.textContent = 'Walk ended, but it could not be saved.'; });
@@ -114,15 +115,34 @@ function renderMetrics() {
   const sec = Math.floor(movedMs / 1000);
   mm('m-time').textContent = sec >= 3600 ? `${Math.floor(sec / 3600)}:${clock(sec % 3600).padStart(5, '0')}` : clock(sec);
   unitsBtn.textContent = imp ? 'mph · mi' : 'km/h · km';
+  reportUI();
 }
+
+// The phone's remote shows what this page shows, and its commands act through the same handlers as the buttons here.
+const lastStart = {}; // the body of the last walk started in each mode, to start again from the remote
+const modeNow = () => document.querySelector('input[name=mode]:checked').value;
+let reported = '';
+
+function reportUI() {
+  const body = JSON.stringify({
+    mode: player.hidden ? modeNow() : (want3d ? 'generated' : 'photo'), speedUp, canStart: Boolean(lastStart[modeNow()]),
+    speed: mm('m-speed').textContent, pace: mm('m-pace').textContent, distance: mm('m-dist').textContent, time: mm('m-time').textContent,
+  });
+  if (body === reported) return;
+  reported = body;
+  fetch('/api/ui', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }).catch(() => { reported = ''; });
+}
+document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', reportUI));
 
 fetch('/api/settings').then((r) => r.json()).then((s) => { if (s.units) units = s.units; }).catch(() => {});
 
 let savingUnits = false;
-speedBtn.addEventListener('click', () => {
-  speedUp = speedUp % 4 + 1;
+function setSpeedUp(n) {
+  speedUp = n;
   speedBtn.textContent = `Move ×${speedUp}`;
-});
+  reportUI();
+}
+speedBtn.addEventListener('click', () => setSpeedUp(speedUp % 4 + 1));
 
 unitsBtn.addEventListener('click', async () => {
   if (savingUnits) return; // one save at a time, so the UI and the saved choice can't drift apart
@@ -258,6 +278,7 @@ async function start(body, replacing = false) {
     }
     notice.textContent = '';
     generated = onMap;
+    if (!body.continue) lastStart[onMap ? 'generated' : 'photo'] = { ...body, heading: undefined };
     begin(answer);
     return true;
   } catch {
@@ -277,11 +298,14 @@ document.addEventListener('pitpat:walk', (e) => start(e.detail));
 // Continue in the History opens this page with the walk to carry on. It waits for the app to be shown (start.js,
 // which listens first, clears the notice then), and leaves the address so that a reload starts nothing.
 const query = new URLSearchParams(location.search);
-if (query.has('continue')) {
-  history.replaceState(null, '', location.pathname);
-  const resume = () => start({ continue: query.get('continue'), kind: query.get('kind') });
+const resumeWalk = (id, kind) => {
+  const resume = () => start({ continue: id, kind });
   if (document.getElementById('app').hidden) document.addEventListener('pitpat:app-shown', resume, { once: true });
   else resume();
+};
+if (query.has('continue')) {
+  history.replaceState(null, '', location.pathname);
+  resumeWalk(query.get('continue'), query.get('kind'));
 }
 // Reverse turns the walker around where they stand: a new walk from here, heading back the way they came. The old
 // one is saved to the History as it ends; a failed start leaves it going.
@@ -305,6 +329,19 @@ reverseBtn.addEventListener('click', async () => {
   }
 });
 
+events.addEventListener('command', (e) => {
+  const { cmd, value, kind } = JSON.parse(e.data);
+  const live = !player.hidden;
+  // A walk has its own view button; the start screen's choice is only for the next walk.
+  if (cmd === 'mode' && live) { if ((value === 'generated') !== want3d && !viewBtn.hidden) viewBtn.click(); }
+  else if (cmd === 'mode') document.dispatchEvent(new CustomEvent('pitpat:set-mode', { detail: value }));
+  else if (cmd === 'speed') setSpeedUp(Number(value));
+  else if (cmd === 'start' && !live && lastStart[modeNow()]) start(lastStart[modeNow()]);
+  else if (cmd === 'end' && live) document.getElementById('hud-end').click();
+  else if (cmd === 'reverse' && live) reverseBtn.click();
+  else if (cmd === 'continue' && !live) resumeWalk(value, kind || 'photo');
+});
+
 document.addEventListener('pitpat:cancel-walk', () => {
   if (startingOnMap) starting?.abort();
 });
@@ -315,8 +352,7 @@ function begin(view) {
   stalled = false;
   walked = 0;
   realM = 0;
-  speedUp = 1;
-  speedBtn.textContent = 'Move ×1';
+  setSpeedUp(1);
   shown = -1;
   picked = null;
   layers.forEach((l) => { l.style.opacity = 0; l.removeAttribute('src'); });
@@ -336,6 +372,7 @@ function begin(view) {
   nearbyNone = false;
   syncView();
   player.hidden = false;
+  reportUI();
   startMini(steps[0]);
   closeWorld();
   if (want3d) openWorld(session);
@@ -363,6 +400,7 @@ function syncView() {
   player.classList.toggle('generated', in3d);
   player.classList.toggle('opening', want3d && !in3d);
   viewBtn.textContent = want3d ? 'Photos' : '3D view';
+  reportUI();
 }
 
 viewBtn.addEventListener('click', () => {
@@ -555,3 +593,4 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   choose(pick);
 });
+reportUI();

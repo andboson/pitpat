@@ -347,7 +347,7 @@ func (k *walks) save(sess *walk.Session) {
 	}
 }
 
-// list answers GET /api/walks: the saved walks, newest first.
+// list answers GET /api/walks: the saved walks, newest first, and the units to show them in.
 func (k *walks) list(w http.ResponseWriter, _ *http.Request) {
 	all, err := k.history.List()
 	if err != nil {
@@ -361,7 +361,23 @@ func (k *walks) list(w http.ResponseWriter, _ *http.Request) {
 		all = []walk.Summary{}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"walks": all})
+	writeJSON(w, http.StatusOK, map[string]any{"walks": all, "units": k.start.store.Get().Units})
+}
+
+// kindOf gives the kind of the saved walk id; ok is false for an id the history doesn't hold.
+func (k *walks) kindOf(id string) (string, bool) {
+	all, err := k.history.List()
+	if err != nil {
+		return "", false
+	}
+
+	for _, s := range all {
+		if s.ID == id {
+			return string(s.Kind), true
+		}
+	}
+
+	return "", false
 }
 
 // download answers GET /api/walks/{id}: the walk's GPX file.

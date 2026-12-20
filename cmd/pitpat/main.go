@@ -39,7 +39,7 @@ func main() {
 }
 
 func run() error {
-	addr := flag.String("addr", "127.0.0.1:0", "listen address; port 0 picks a free port")
+	addr := flag.String("addr", ":0", "listen address; port 0 picks a free port; all interfaces by default, for the phone remote; a loopback address such as 127.0.0.1:0 turns the remote off")
 	noBrowser := flag.Bool("no-browser", false, "don't open the browser on start")
 
 	flag.Parse()
@@ -98,6 +98,7 @@ func run() error {
 	defer closeWalk()
 
 	srv := &http.Server{
+		Addr:              ln.Addr().String(),
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		// Requests end with the app: Shutdown would otherwise wait on a slow path load.

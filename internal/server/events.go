@@ -38,6 +38,7 @@ type Events struct {
 	metrics []byte // latest "metrics" event, nil until the first frame
 	total   uint32 // distanceM of that event
 	walk    []byte // latest "walk" event, nil until a walk starts
+	ui      []byte // latest "ui" event: what the main page shows, nil until it says
 
 	onSpeed func(kmh float64, elapsed time.Duration) // called for every frame
 }
@@ -145,6 +146,10 @@ func (e *Events) subscribe() (chan []byte, [][]byte) {
 		snapshot = append(snapshot, e.walk)
 	}
 
+	if e.ui != nil {
+		snapshot = append(snapshot, e.ui)
+	}
+
 	return ch, snapshot
 }
 
@@ -178,6 +183,15 @@ func (e *Events) setWalk(p walk.Phase) {
 
 	e.walk = encode("walk", p.String())
 	e.broadcast(e.walk)
+}
+
+// setUI remembers msg as the latest "ui" event and sends it to every browser.
+func (e *Events) setUI(msg []byte) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.ui = msg
+	e.broadcast(msg)
 }
 
 // notify sends one event to every browser without remembering it: it is news, not state.

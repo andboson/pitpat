@@ -51,6 +51,13 @@ Object.values(modes).forEach((r) => r.addEventListener('change', () => {
   applyMode();
 }));
 
+// The phone's remote picks the mode: Photo only with a token, as there is no setup page to send it to.
+document.addEventListener('pitpat:set-mode', (e) => {
+  if (e.detail === mode() || (e.detail === 'photo' && !app.dataset.token)) return;
+  modes[e.detail].checked = true;
+  modes[e.detail].dispatchEvent(new Event('change'));
+});
+
 // A Generated start still looking for its path is no longer wanted.
 function cancelWalk() {
   document.dispatchEvent(new Event('pitpat:cancel-walk'));

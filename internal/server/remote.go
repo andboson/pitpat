@@ -1,0 +1,280 @@
+package server
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+
+	"github.com/skip2/go-qrcode"
+
+	"github.com/andboson/pitpat/web"
+)
+
+type remote struct {
+	token  string
+	events *Events
+	// kindOf finds a saved walk and gives its kind (empty in an entry saved before there were two).
+	kindOf func(id string) (kind string, ok bool)
+}
+
+// interfaceAddrs lists the addresses of the machine's real network interfaces; tests replace it.
+var interfaceAddrs = realInterfaceAddrs
+
+// virtualPrefixes name the interfaces of containers and VMs, whose addresses no phone can reach.
+var virtualPrefixes = []string{"docker", "br-", "veth", "virbr", "vboxnet", "vmnet"}
+
+// usableInterface reports whether a phone could reach the machine through ifc: up, not loopback, not virtual.
+func usableInterface(ifc net.Interface) bool {
+	if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+		return false
+	}
+
+	for _, p := range virtualPrefixes {
+		if strings.HasPrefix(ifc.Name, p) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func realInterfaceAddrs() ([]net.Addr, error) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil, fmt.Errorf("list interfaces: %w", err)
+	}
+
+	var all []net.Addr
+
+	for _, ifc := range ifaces {
+		if !usableInterface(ifc) {
+			continue
+		}
+
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+
+		all = append(all, addrs...)
+	}
+
+	return all, nil
+}
+
+// newRemote makes the token for this run.
+func newRemote(events *Events) *remote {
+	return &remote{token: rand.Text(), events: events}
+}
+
+// guard lets a request through only with this run's token in the t parameter, from any Host.
+func (r *remote) guard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		got := req.URL.Query().Get("t")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(r.token)) != 1 || !originMatches(req) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+
+			return
+		}
+
+		next(w, req)
+	}
+}
+
+// page answers GET /remote: the phone's control page.
+func (r *remote) page(w http.ResponseWriter, req *http.Request) {
+	http.ServeFileFS(w, req, web.Static, "remote.html")
+}
+
+// link is the address a phone opens, or false when the machine has no private IPv4 address.
+func (r *remote) link(req *http.Request) (string, bool) {
+	if loopbackOnly(req) {
+		return "", false
+	}
+
+	addrs, err := interfaceAddrs()
+	if err != nil {
+		slog.Warn("couldn't list the network addresses", "err", err)
+
+		return "", false
+	}
+
+	ip, ok := lanIP(addrs)
+	if !ok {
+		return "", false
+	}
+
+	_, port, err := net.SplitHostPort(req.Host)
+	if err != nil {
+		return "", false
+	}
+
+	u := url.URL{Scheme: "http", Host: net.JoinHostPort(ip.String(), port), Path: "/remote", RawQuery: url.Values{"t": {r.token}}.Encode()}
+
+	return u.String(), true
+}
+
+// loopbackOnly reports whether the server listens on a loopback address, which no phone can reach. The listen
+// address is the http.Server's Addr, which main sets; without one the answer is no.
+func loopbackOnly(req *http.Request) bool {
+	srv, ok := req.Context().Value(http.ServerContextKey).(*http.Server)
+	if !ok {
+		return false
+	}
+
+	host, _, err := net.SplitHostPort(srv.Addr)
+	if err != nil {
+		return false
+	}
+
+	ip, err := netip.ParseAddr(host)
+
+	return err == nil && ip.Unmap().IsLoopback()
+}
+
+// lanIP picks the first private IPv4 address.
+func lanIP(addrs []net.Addr) (netip.Addr, bool) {
+	for _, a := range addrs {
+		n, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+
+		if ip, ok := netip.AddrFromSlice(n.IP); ok && ip.Unmap().Is4() && ip.IsPrivate() {
+			return ip.Unmap(), true
+		}
+	}
+
+	return netip.Addr{}, false
+}
+
+// show answers GET /api/remote with the link, or 404 no_lan.
+func (r *remote) show(w http.ResponseWriter, req *http.Request) {
+	link, ok := r.link(req)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_lan"})
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"url": link})
+}
+
+// qr answers GET /api/remote/qr.svg with the link as a QR code, or 404.
+func (r *remote) qr(w http.ResponseWriter, req *http.Request) {
+	link, ok := r.link(req)
+	if !ok {
+		http.NotFound(w, req)
+
+		return
+	}
+
+	code, err := qrcode.New(link, qrcode.Medium)
+	if err != nil {
+		slog.Error("couldn't make the QR code", "err", err)
+		http.Error(w, "qr failed", http.StatusInternalServerError)
+
+		return
+	}
+
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(svg(code.Bitmap())))
+}
+
+// svg draws the modules as one path of unit squares, dark on white.
+func svg(modules [][]bool) string {
+	var b strings.Builder
+
+	n := len(modules)
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %[1]d %[1]d" shape-rendering="crispEdges">`, n)
+	fmt.Fprintf(&b, `<rect width="%[1]d" height="%[1]d" fill="#fff"/><path fill="#000" d="`, n)
+
+	for y, row := range modules {
+		for x, dark := range row {
+			if dark {
+				fmt.Fprintf(&b, "M%d %dh1v1h-1z", x, y)
+			}
+		}
+	}
+
+	b.WriteString(`"/></svg>`)
+
+	return b.String()
+}
+
+// command answers POST /api/remote/command: it passes mode, start, end, reverse, speed and continue on to the main page.
+func (r *remote) command(w http.ResponseWriter, req *http.Request) {
+	var c struct {
+		Cmd   string `json:"cmd"`
+		Value string `json:"value,omitempty"`
+		Kind  string `json:"kind,omitempty"`
+	}
+
+	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxBody)).Decode(&c); err != nil || !validCommand(c.Cmd, c.Value) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	}
+
+	c.Kind = "" // a phone doesn't say what the walk was: the history does
+
+	if c.Cmd == "continue" {
+		kind, ok := r.kindOf(c.Value)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+			return
+		}
+
+		c.Kind = kind
+	}
+
+	r.events.notify("command", c)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func validCommand(cmd, value string) bool {
+	switch cmd {
+	case "start", "end", "reverse":
+		return value == ""
+	case "mode":
+		return value == "photo" || value == "generated"
+	case "continue":
+		return value != "" // the id is checked against the history
+	case "speed":
+		return value == "1" || value == "2" || value == "3" || value == "4"
+	}
+
+	return false
+}
+
+// ui answers PUT /api/ui: the main page tells what it shows, for the phone to show too.
+func (r *remote) ui(w http.ResponseWriter, req *http.Request) {
+	var s struct {
+		Mode     string `json:"mode"`
+		SpeedUp  int    `json:"speedUp"`
+		CanStart bool   `json:"canStart"`
+		Speed    string `json:"speed"`
+		Pace     string `json:"pace"`
+		Distance string `json:"distance"`
+		Time     string `json:"time"`
+	}
+
+	err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxBody)).Decode(&s)
+	if err != nil || (s.Mode != "photo" && s.Mode != "generated") || s.SpeedUp < 1 || s.SpeedUp > 4 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+		return
+	}
+
+	r.events.setUI(encode("ui", s))
+	w.WriteHeader(http.StatusNoContent)
+}

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pitpat remote</title>
+  <style>
+    body { box-sizing: border-box; margin: 0; padding: 1rem; font: 1rem system-ui, sans-serif; background: #111; color: #eee; display: grid; gap: 1rem; max-width: 26rem; margin-inline: auto; }
+    h1 { margin: 0; font-size: 1.2rem; }
+    p { margin: 0; }
+    dl { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: 0; padding: .75rem; border-radius: .5rem; background: #222; }
+    dt { font-size: .7rem; text-transform: uppercase; opacity: .7; }
+    dd { margin: 0; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); gap: .5rem; }
+    button { min-width: 0; padding: .9rem .5rem; font: inherit; border-radius: .5rem; border: 2px solid #444; background: #222; color: inherit; }
+    button[aria-pressed=true] { border-color: #05cb63; background: #05cb63; color: #000; }
+    button:disabled { opacity: .4; }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+    th { text-align: left; font-size: .7rem; text-transform: uppercase; opacity: .7; }
+    th, td { padding: .3rem .25rem; border-bottom: 1px solid #333; }
+    body > * { min-width: 0; }
+    #scroll { overflow-x: auto; }
+    #end { background: #b91c1c; border-color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <h1>pitpat remote</h1>
+  <p id="status" role="status">Connecting…</p>
+  <dl>
+    <div><dt>Speed</dt><dd id="speed">--</dd></div>
+    <div><dt>Pace</dt><dd id="pace">--</dd></div>
+    <div><dt>Distance</dt><dd id="distance">--</dd></div>
+    <div><dt>Time</dt><dd id="time">--</dd></div>
+  </dl>
+  <div class="row" role="group" aria-label="Mode">
+    <button type="button" data-mode="photo">Photo</button>
+    <button type="button" data-mode="generated">Generated</button>
+  </div>
+  <div class="row">
+    <button type="button" id="start">Start walk</button>
+    <button type="button" id="end">End walk</button>
+  </div>
+  <button type="button" id="reverse">↺ Reverse</button>
+  <div class="row" role="group" aria-label="How much faster than the belt the view moves">
+    <button type="button" data-speed="1">×1</button>
+    <button type="button" data-speed="2">×2</button>
+    <button type="button" data-speed="3">×3</button>
+    <button type="button" data-speed="4">×4</button>
+  </div>
+  <h2 style="margin:0;font-size:1rem">History</h2>
+  <p id="empty" hidden>No walks yet.</p>
+  <div id="scroll"><table id="history" hidden>
+    <thead><tr><th>Date</th><th>Place</th><th>Distance</th><th>Time</th><th>Pace</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <script>
+    const t = new URLSearchParams(location.search).get('t') ?? '';
+    const $ = (id) => document.getElementById(id);
+    let ui = null;
+    let phase = 'none';
+
+    const send = (cmd, value) => fetch(`/api/remote/command?${new URLSearchParams({ t })}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cmd, value }),
+    }).then((r) => { if (!r.ok) $('status').textContent = 'The link is no longer valid, scan the code again.'; })
+      .catch(() => { $('status').textContent = 'Could not reach pitpat.'; });
+
+    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => send('mode', b.dataset.mode)));
+    document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => send('speed', b.dataset.speed)));
+    for (const cmd of ['start', 'end', 'reverse']) $(cmd).addEventListener('click', () => send(cmd));
+
+    const walking = () => phase !== 'none' && phase !== 'ended';
+
+    function render() {
+      $('status').textContent = !ui ? 'Waiting for the pitpat page…'
+        : walking() ? `Walk ${phase}` : 'No walk running';
+      for (const k of ['speed', 'pace', 'distance', 'time']) $(k).textContent = (walking() && ui?.[k]) || '--';
+      document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.mode === b.dataset.mode)));
+      document.querySelectorAll('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.speedUp === Number(b.dataset.speed))));
+      $('start').disabled = !ui || walking() || !ui.canStart;
+      $('end').disabled = !walking();
+      $('reverse').disabled = !walking();
+    }
+
+    const KM_PER_MILE = 1.609344;
+    const pad = (n) => String(n).padStart(2, '0');
+
+    // Read-only: the same figures and units as the history page, newest first as the server sends them.
+    async function history() {
+      const r = await fetch(`/api/remote/walks?${new URLSearchParams({ t })}`);
+      if (!r.ok) throw new Error(String(r.status));
+      const { walks, units } = await r.json();
+      const imp = units === 'imperial';
+      $('empty').hidden = walks.length > 0;
+      $('history').hidden = walks.length === 0;
+      const body = document.querySelector('#history tbody');
+      for (const w of walks) {
+        const sec = Math.round(w.movingS);
+        const km = w.distanceM / 1000;
+        const perUnit = w.avgKmh > 0 ? Math.round(3600 / (imp ? w.avgKmh / KM_PER_MILE : w.avgKmh)) : 0;
+        const cells = [
+          new Date(w.start).toLocaleDateString(),
+          w.place || `${w.lat.toFixed(5)}, ${w.lon.toFixed(5)}`,
+          imp ? `${(km / KM_PER_MILE).toFixed(2)} mi` : `${km.toFixed(2)} km`,
+          `${Math.floor(sec / 3600)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`,
+          perUnit ? `${Math.floor(perUnit / 60)}:${pad(perUnit % 60)} /${imp ? 'mi' : 'km'}` : '--',
+        ];
+        const tr = body.insertRow();
+        for (const text of cells) tr.insertCell().textContent = text;
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.textContent = 'Continue';
+        go.addEventListener('click', () => send('continue', w.id));
+        tr.insertCell().append(go);
+      }
+    }
+    history().catch(() => { $('empty').textContent = 'Could not load the history.'; $('empty').hidden = false; });
+
+    const events = new EventSource(`/api/remote/events?${new URLSearchParams({ t })}`);
+    events.addEventListener('ui', (e) => { ui = JSON.parse(e.data); render(); });
+    events.addEventListener('walk', (e) => { phase = JSON.parse(e.data); render(); });
+    events.onerror = () => { $('status').textContent = 'Lost contact with pitpat'; };
+    render();
+  </script>
+</body>
+</html>

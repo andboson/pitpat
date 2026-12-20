@@ -96,11 +96,11 @@ func (s settings) saveUnits(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// localOnly rejects requests whose Host isn't a loopback name (DNS rebinding) or whose Origin isn't the page itself
-// (another website driving the user's browser).
+// localOnly rejects requests that don't come from this machine, whatever Host they claim, whose Host isn't a loopback
+// name (DNS rebinding) or whose Origin isn't the page itself (another website driving the user's browser).
 func localOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !isLoopbackHost(r.Host) || !originMatches(r) {
+		if !isLocal(r) || !originMatches(r) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 
 			return
@@ -108,6 +108,19 @@ func localOnly(next http.HandlerFunc) http.HandlerFunc {
 
 		next(w, r)
 	}
+}
+
+// isLocal is true for a request from a loopback peer that also names a loopback Host: the server listens on every
+// interface, so the Host header alone proves nothing.
+func isLocal(r *http.Request) bool {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+
+	ip, err := netip.ParseAddr(peer)
+
+	return err == nil && ip.Unmap().IsLoopback() && isLoopbackHost(r.Host)
 }
 
 func isLoopbackHost(hostport string) bool {
