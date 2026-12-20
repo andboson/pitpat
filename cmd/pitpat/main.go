@@ -83,7 +83,7 @@ func run() error {
 	}
 
 	link := browser.URL(ln.Addr())
-	slog.Info("serving", "url", link, "version", version)
+	logServing(link, ln.Addr())
 
 	userAgent := "pitpat/" + version + " (virtual walking app; https://github.com/andboson/pitpat)"
 	mly := mapillary.NewClient()
@@ -155,4 +155,15 @@ func openCaches(store *config.Store, mly *mapillary.Client, userAgent string) (*
 	paths := osm.NewClient(userAgent, filepath.Join(dir, "paths"))
 
 	return images, paths, elevation.NewClient(userAgent, filepath.Join(dir, "elevation")), nil
+}
+
+// logServing logs the local URL, and the phone's when the app is reachable from the network.
+func logServing(link string, listen net.Addr) {
+	if lan, ok := server.LANURL(listen); ok {
+		slog.Info("serving", "url", link, "phone", lan, "version", version)
+
+		return
+	}
+
+	slog.Info("serving", "url", link, "version", version)
 }
