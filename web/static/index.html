@@ -49,8 +49,8 @@
     #hud-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
     #hud-actions button { padding: .25rem .8rem; font-size: .9rem; }
     #hud-end { background: rgba(185,28,28,.7) !important; }
-    #hud-cast { position: absolute; top: .75rem; right: .75rem; display: grid; place-items: center; padding: .35rem; }
-    #hud-cast-tip { position: absolute; top: 3.25rem; right: .75rem; width: 15rem; margin: 0; padding: .3rem .6rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .85rem; }
+    #hud-cast { position: fixed; z-index: 40; top: .75rem; right: .75rem; display: grid; place-items: center; padding: .35rem; }
+    #hud-cast-tip { position: fixed; z-index: 40; color: #eee; top: 3.25rem; right: .75rem; width: 15rem; margin: 0; padding: .3rem .6rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .85rem; }
     #remote-open { position: fixed; top: .75rem; right: 3.5rem; z-index: 40; display: grid; place-items: center; padding: .35rem; }
     #remote-pop { position: fixed; top: 3.25rem; right: .75rem; z-index: 40; width: 14rem; margin: 0; padding: .6rem; border-radius: .5rem; background: rgba(0,0,0,.8); color: #eee; font-size: .85rem; word-break: break-all; }
     #remote-qr { display: block; width: 100%; background: #fff; }
@@ -119,6 +119,8 @@
     <img id="remote-qr" alt="QR code that opens the remote control on your phone" hidden>
     <p id="remote-text"></p>
   </div>
+  <button type="button" id="hud-cast" aria-label="Cast to a Chromecast" aria-controls="hud-cast-tip" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11zm20-7H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg></button>
+  <p id="hud-cast-tip" hidden>To cast to a Chromecast, use Chrome's menu ⋮ → Cast, save and share, → Cast… and pick your device (share this tab).</p>
   <section id="player" class="glass" aria-label="Walk" hidden>
     <img class="photo" alt="Street view along the walk">
     <img class="photo" alt="" aria-hidden="true">
@@ -143,8 +145,6 @@
       <div id="minimap"></div>
     </div>
     <p id="hud-fps"></p>
-    <button type="button" id="hud-cast" aria-label="Cast to a Chromecast" aria-controls="hud-cast-tip" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11zm20-7H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg></button>
-    <p id="hud-cast-tip" hidden>To cast to a Chromecast, use Chrome's menu ⋮ → Cast, save and share, → Cast… and pick your device (share this tab).</p>
     <p id="player-credit">Street imagery ©
       <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors,
       <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>
@@ -234,8 +234,20 @@
     const remotePop = document.getElementById('remote-pop');
     const remoteQr = document.getElementById('remote-qr');
     const remoteText = document.getElementById('remote-text');
+    // A page can't start Chrome's tab Cast itself, so the button shows how. One of the two popups is open at a time.
+    const castBtn = document.getElementById('hud-cast');
+    const castTip = document.getElementById('hud-cast-tip');
+    castBtn.addEventListener('click', () => {
+      castTip.hidden = !castTip.hidden;
+      castBtn.setAttribute('aria-expanded', String(!castTip.hidden));
+      if (castTip.hidden) return;
+      remotePop.hidden = true;
+      remoteBtn.setAttribute('aria-expanded', 'false');
+    });
     remoteBtn.addEventListener('click', async () => {
       remotePop.hidden = !remotePop.hidden;
+      castTip.hidden = true;
+      castBtn.setAttribute('aria-expanded', 'false');
       remoteBtn.setAttribute('aria-expanded', String(!remotePop.hidden));
       if (remotePop.hidden) return;
       remoteQr.hidden = true;
