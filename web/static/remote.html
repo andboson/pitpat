@@ -15,6 +15,9 @@
     button { padding: .9rem .5rem; font: inherit; border-radius: .5rem; border: 2px solid #444; background: #222; color: inherit; }
     button[aria-pressed=true] { border-color: #05cb63; background: #05cb63; color: #000; }
     button:disabled { opacity: .4; }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+    th { text-align: left; font-size: .7rem; text-transform: uppercase; opacity: .7; }
+    th, td { padding: .3rem .25rem; border-bottom: 1px solid #333; }
     #end { background: #b91c1c; border-color: #b91c1c; }
   </style>
 </head>
@@ -42,6 +45,12 @@
     <button type="button" data-speed="3">×3</button>
     <button type="button" data-speed="4">×4</button>
   </div>
+  <h2 style="margin:0;font-size:1rem">History</h2>
+  <p id="empty" hidden>No walks yet.</p>
+  <table id="history" hidden>
+    <thead><tr><th>Date</th><th>Distance</th><th>Time</th><th>Pace</th></tr></thead>
+    <tbody></tbody>
+  </table>
   <script>
     const t = new URLSearchParams(location.search).get('t') ?? '';
     const $ = (id) => document.getElementById(id);
@@ -71,6 +80,34 @@
       $('end').disabled = !walking();
       $('reverse').disabled = !walking();
     }
+
+    const KM_PER_MILE = 1.609344;
+    const pad = (n) => String(n).padStart(2, '0');
+
+    // Read-only: the same figures and units as the history page, newest first as the server sends them.
+    async function history() {
+      const r = await fetch(`/api/remote/walks?${new URLSearchParams({ t })}`);
+      if (!r.ok) throw new Error(String(r.status));
+      const { walks, units } = await r.json();
+      const imp = units === 'imperial';
+      $('empty').hidden = walks.length > 0;
+      $('history').hidden = walks.length === 0;
+      const body = document.querySelector('#history tbody');
+      for (const w of walks) {
+        const sec = Math.round(w.movingS);
+        const km = w.distanceM / 1000;
+        const perUnit = w.avgKmh > 0 ? Math.round(3600 / (imp ? w.avgKmh / KM_PER_MILE : w.avgKmh)) : 0;
+        const cells = [
+          new Date(w.start).toLocaleDateString(),
+          imp ? `${(km / KM_PER_MILE).toFixed(2)} mi` : `${km.toFixed(2)} km`,
+          `${Math.floor(sec / 3600)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`,
+          perUnit ? `${Math.floor(perUnit / 60)}:${pad(perUnit % 60)} /${imp ? 'mi' : 'km'}` : '--',
+        ];
+        const tr = body.insertRow();
+        for (const text of cells) tr.insertCell().textContent = text;
+      }
+    }
+    history().catch(() => { $('empty').textContent = 'Could not load the history.'; $('empty').hidden = false; });
 
     const events = new EventSource(`/api/remote/events?${new URLSearchParams({ t })}`);
     events.addEventListener('ui', (e) => { ui = JSON.parse(e.data); render(); });

@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/andboson/pitpat/internal/mapillary"
+	"github.com/andboson/pitpat/internal/walk"
+	"github.com/andboson/pitpat/web"
 )
 
 // hostReq is one request to a handler, as from host.
@@ -132,12 +137,19 @@ func Test_Handler_lanPeerWithALoopbackHost(t *testing.T) {
 	}
 }
 
-func Test_Handler_remoteWithTheToken(t *testing.T) {
+// stubLAN gives the machine one private address for the test.
+func stubLAN(t *testing.T) {
+	t.Helper()
+
 	interfaceAddrs = func() ([]net.Addr, error) {
 		return []net.Addr{&net.IPNet{IP: net.IPv4(192, 168, 1, 5), Mask: net.CIDRMask(24, 32)}}, nil
 	}
 
 	t.Cleanup(func() { interfaceAddrs = net.InterfaceAddrs })
+}
+
+func Test_Handler_remoteWithTheToken(t *testing.T) {
+	stubLAN(t)
 
 	h := testHandler(NewEvents())
 
@@ -248,17 +260,55 @@ func Test_lanIP(t *testing.T) {
 }
 
 func Test_loopbackOnly(t *testing.T) {
+	stubLAN(t)
+
 	for addr, want := range map[string]bool{"127.0.0.1:8080": true, "[::1]:8080": true, "[::]:8080": false, "192.168.1.5:80": false, "": false} {
 		req := httptest.NewRequestWithContext(context.WithValue(t.Context(), http.ServerContextKey, &http.Server{Addr: addr}), http.MethodGet, "/api/remote", nil)
+		req.Host = "127.0.0.1:8080" // a Host that would give a link, so only the listen address can refuse it
 		require.Equal(t, want, loopbackOnly(req), addr)
 
+		// with a LAN address to offer, only the loopback listener makes the link refuse
+		w := httptest.NewRecorder()
+		newRemote(NewEvents()).show(w, req)
+
 		if want {
-			w := httptest.NewRecorder()
-			newRemote(NewEvents()).show(w, req)
-			require.Equal(t, http.StatusNotFound, w.Code)
+			require.Equal(t, http.StatusNotFound, w.Code, addr)
 			require.Contains(t, w.Body.String(), "no_lan")
 		}
 	}
 
 	require.False(t, loopbackOnly(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)))
+}
+
+// The phone lists the walks through its token; /api/walks stays out of the LAN's reach.
+func Test_Handler_remoteWalkHistory(t *testing.T) {
+	stubLAN(t)
+
+	e := newWalkEnv(t, false)
+	e.keep(t, walk.Generated, mapillary.Point{Lat: 1, Lon: 1}, mapillary.Point{Lat: 1.0001, Lon: 1})
+
+	const lan = "192.168.1.5:8080"
+
+	for name, q := range map[string]string{"missing": "", "wrong": "?t=nope"} {
+		require.Equal(t, http.StatusForbidden, e.doFrom(t, lan, "/api/remote/walks"+q).Code, name)
+	}
+
+	for _, path := range []string{"/api/walks", "/api/walks/old", "/api/walks?t=nope"} {
+		require.Equal(t, http.StatusForbidden, e.doFrom(t, lan, path).Code, path)
+	}
+
+	link := e.do(t, call{method: http.MethodGet, target: "/api/remote"}).Body.String()
+	rec := e.doFrom(t, lan, "/api/remote/walks?t="+regexpToken(t, link))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"units":"","walks":[{"id":"old","kind":"generated","start":"2026-12-01T09:00:00Z","place":"","lat":0,"lon":0,"distanceM":0,"movingS":0,"avgKmh":0}]}`, rec.Body.String())
+}
+
+// The page asks for the history with its token and shows date, distance, time and pace.
+func Test_remote_pageShowsTheHistory(t *testing.T) {
+	html, err := fs.ReadFile(web.Static, "remote.html")
+	require.NoError(t, err)
+
+	for _, want := range []string{"/api/remote/walks?", "KM_PER_MILE", `id="history"`} {
+		require.Contains(t, string(html), want)
+	}
 }

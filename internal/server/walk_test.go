@@ -93,6 +93,13 @@ func newEnv(t *testing.T, branch bool, token string, overpass http.Handler) walk
 	return walkEnv{h: h, events: ev, dir: dir, geoDown: down, groundDown: groundDown, closeWalks: closeWalks}
 }
 
+// doFrom is a GET from a LAN peer at host.
+func (e walkEnv) doFrom(t *testing.T, host, target string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	return remoteDo(t, e.h, hostReq{http.MethodGet, target, host, ""})
+}
+
 // call is one request to the handler.
 type call struct {
 	method, target, body string
@@ -342,7 +349,7 @@ func Test_Walk_saving(t *testing.T) {
 		e.do(t, end)
 
 		require.Equal(t, http.StatusOK, e.do(t, call{method: http.MethodGet, target: "/api/walks"}).Code)
-		require.JSONEq(t, `{"walks":[]}`, e.do(t, call{method: http.MethodGet, target: "/api/walks"}).Body.String())
+		require.JSONEq(t, `{"walks":[],"units":""}`, e.do(t, call{method: http.MethodGet, target: "/api/walks"}).Body.String())
 		require.Empty(t, e.saved(t))
 		require.NoDirExists(t, e.dir)
 	})
