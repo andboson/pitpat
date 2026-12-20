@@ -104,6 +104,7 @@ func (e walkEnv) do(t *testing.T, c call) *httptest.ResponseRecorder {
 
 	req := httptest.NewRequestWithContext(t.Context(), c.method, c.target, strings.NewReader(c.body))
 	req.Host = localHost
+	req.RemoteAddr = "127.0.0.1:50000"
 
 	if c.mutate != nil {
 		c.mutate(req)

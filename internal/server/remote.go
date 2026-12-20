@@ -3,7 +3,6 @@ package server
 import (
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -27,12 +26,7 @@ type remote struct {
 
 // newRemote makes the token for this run.
 func newRemote(events *Events) *remote {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil { // never fails on the supported platforms
-		panic(fmt.Sprintf("make remote token: %v", err))
-	}
-
-	return &remote{token: hex.EncodeToString(b), events: events}
+	return &remote{token: rand.Text(), events: events}
 }
 
 // guard lets a request through only with this run's token in the t parameter, from any Host.

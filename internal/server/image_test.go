@@ -50,6 +50,7 @@ func Test_Image(t *testing.T) {
 	get := func(target string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 		req.Host = localHost
+		req.RemoteAddr = "127.0.0.1:50000"
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 
@@ -83,6 +84,7 @@ func Test_Image_noToken(t *testing.T) {
 	h, _ := Handler(NewEvents(), config.NewStore("", config.Default()), &mapillary.Client{}, nominatim.NewClient("test"), cache, nil, nil, nil)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/img/42", nil)
 	req.Host = localHost
+	req.RemoteAddr = "127.0.0.1:50000"
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 

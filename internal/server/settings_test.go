@@ -68,6 +68,7 @@ func (e settingsEnv) do(t *testing.T, method, body string, mutate func(*http.Req
 
 	req := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
 	req.Host = localHost
+	req.RemoteAddr = "127.0.0.1:50000"
 
 	if method != http.MethodGet {
 		req.Header.Set("Origin", localOrigin)
@@ -89,6 +90,7 @@ func (e settingsEnv) putUnits(t *testing.T, body string, mutate func(*http.Reque
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/settings/units", strings.NewReader(body))
 	req.Host = localHost
+	req.RemoteAddr = "127.0.0.1:50000"
 	req.Header.Set("Origin", localOrigin)
 
 	if mutate != nil {

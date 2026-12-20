@@ -68,7 +68,7 @@ func staticFiles() http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The LAN gets the remote page only, which has its own route.
-		if !isLoopbackHost(r.Host) {
+		if !isLocal(r) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 
 			return

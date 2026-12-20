@@ -20,6 +20,7 @@ func remoteDo(t *testing.T, h http.Handler, c hostReq) *httptest.ResponseRecorde
 
 	req := httptest.NewRequestWithContext(t.Context(), c.method, c.target, strings.NewReader(c.body))
 	req.Host = c.host
+	req.RemoteAddr = c.host
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
@@ -30,7 +31,7 @@ func Test_remote_guardNeedsTheToken(t *testing.T) {
 	rm := newRemote(NewEvents())
 	h := rm.guard(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	tok := rm.token
-	require.Len(t, tok, 32)
+	require.Len(t, tok, 26)
 
 	for name, q := range map[string]string{"missing": "", "wrong": "?t=nope", "empty": "?t=", "prefix": "?t=" + tok[:8]} {
 		require.Equal(t, http.StatusForbidden, remoteDo(t, h, hostReq{http.MethodGet, "/remote" + q, "192.168.1.5:80", ""}).Code, name)
@@ -88,6 +89,47 @@ func Test_Handler_lanHostOnlyReachesTheRemote(t *testing.T) {
 	}
 }
 
+// A LAN peer can send any Host header; the peer's address is what says the request is local.
+func Test_Handler_lanPeerWithALoopbackHost(t *testing.T) {
+	h := testHandler(NewEvents())
+
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/api/events"},
+		{"GET", "/"},
+		{"GET", "/index.html"},
+		{"POST", "/api/walk"},
+		{"GET", "/api/walk/path"},
+		{"GET", "/api/walk/ways"},
+		{"GET", "/api/walk/cover"},
+		{"GET", "/api/walk/buildings"},
+		{"GET", "/api/walk/trees"},
+		{"GET", "/api/walk/elevation"},
+		{"POST", "/api/walk/choice"},
+		{"POST", "/api/walk/end"},
+		{"GET", "/api/walks"},
+		{"GET", "/api/walks/x"},
+		{"GET", "/api/settings"},
+		{"PUT", "/api/settings/token"},
+		{"PUT", "/api/settings/units"},
+		{"GET", "/api/place"},
+		{"GET", "/api/places"},
+		{"GET", "/api/tiles/1/1/1"},
+		{"GET", "/api/images/nearest"},
+		{"GET", "/img/x"},
+		{"GET", "/api/remote"},
+		{"GET", "/api/remote/qr.svg"},
+		{"PUT", "/api/ui"},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), c.method, c.path, strings.NewReader("{}"))
+		req.Host = "localhost:8080"
+		req.RemoteAddr = "192.168.1.5:1234"
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusForbidden, rec.Code, c.method+" "+c.path)
+	}
+}
+
 func Test_Handler_remoteWithTheToken(t *testing.T) {
 	h := testHandler(NewEvents())
 
@@ -101,7 +143,7 @@ func Test_Handler_remoteWithTheToken(t *testing.T) {
 	}
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Regexp(t, `"url":"http://[0-9.]+:8080/remote\?t=[0-9a-f]{32}"`, rec.Body.String())
+	require.Regexp(t, `"url":"http://[0-9.]+:8080/remote\?t=[A-Z2-7]{26}"`, rec.Body.String())
 	tok := regexpToken(t, rec.Body.String())
 
 	page := remoteDo(t, h, hostReq{http.MethodGet, "/remote?t=" + tok, lan, ""})
@@ -120,7 +162,7 @@ func regexpToken(t *testing.T, body string) string {
 	_, after, ok := strings.Cut(body, "?t=")
 	require.True(t, ok)
 
-	return after[:32]
+	return after[:26]
 }
 
 func Test_remote_commandIsPassedToThePage(t *testing.T) {
@@ -149,6 +191,8 @@ func Test_remote_uiReachesTheStream(t *testing.T) {
 
 	require.Equal(t, http.StatusNoContent, remoteDo(t, http.HandlerFunc(rm.ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", body}).Code)
 	require.Equal(t, http.StatusBadRequest, remoteDo(t, http.HandlerFunc(rm.ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", `{"mode":"x","speedUp":1}`}).Code)
+	require.Equal(t, http.StatusBadRequest, remoteDo(t, http.HandlerFunc(rm.ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", `{"mode":"photo","speedUp":5}`}).Code)
+	require.Equal(t, http.StatusBadRequest, remoteDo(t, http.HandlerFunc(rm.ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", `{"mode":"photo","speedUp":0}`}).Code)
 
 	// a phone that connects later still gets it
 	_, snapshot := ev.subscribe()

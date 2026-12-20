@@ -60,6 +60,7 @@ func (e startEnv) get(t *testing.T, target string, mutate func(*http.Request)) *
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 	req.Host = localHost
+	req.RemoteAddr = "127.0.0.1:50000"
 
 	if mutate != nil {
 		mutate(req)
@@ -276,6 +277,7 @@ func Test_Tiles(t *testing.T) {
 			&mapillary.Client{HTTP: &http.Client{}, TileURL: "http://127.0.0.1:1"}, nominatim.NewClient("test"), nil, nil, nil, nil)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/tiles/6/1/1", nil)
 		req.Host = localHost
+		req.RemoteAddr = "127.0.0.1:50000"
 		bad.ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NotEmpty(t, logs.String())
