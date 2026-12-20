@@ -17,8 +17,6 @@ import (
 	"github.com/andboson/pitpat/web"
 )
 
-// remote is the phone's remote control: a page and a few routes that a LAN Host may reach, each guarded by a token
-// made for this run. The walk is still driven by the main page: a command is passed on to it as a "command" event.
 type remote struct {
 	token  string
 	events *Events
@@ -229,11 +227,7 @@ func (r *remote) command(w http.ResponseWriter, req *http.Request) {
 	c.Kind = "" // a phone doesn't say what the walk was: the history does
 
 	if c.Cmd == "continue" {
-		kind, ok := "", false
-		if r.kindOf != nil {
-			kind, ok = r.kindOf(c.Value)
-		}
-
+		kind, ok := r.kindOf(c.Value)
 		if !ok {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 

@@ -127,12 +127,15 @@ func Test_Handler_lanPeerWithALoopbackHost(t *testing.T) {
 		{"GET", "/api/remote/qr.svg"},
 		{"PUT", "/api/ui"},
 	} {
-		req := httptest.NewRequestWithContext(t.Context(), c.method, c.path, strings.NewReader("{}"))
+		// a broken guard lets /api/events stream: the timeout ends it so the status assertion fails at once
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		req := httptest.NewRequestWithContext(ctx, c.method, c.path, strings.NewReader("{}"))
 		req.Host = "localhost:8080"
 		req.RemoteAddr = "192.168.1.5:1234"
 
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
+		cancel()
 		require.Equal(t, http.StatusForbidden, rec.Code, c.method+" "+c.path)
 	}
 }
@@ -187,9 +190,12 @@ func Test_remote_commandIsPassedToThePage(t *testing.T) {
 	ch, _ := ev.subscribe()
 	url := "/api/remote/command?t=" + rm.token
 
-	for _, ok := range []string{`{"cmd":"start"}`, `{"cmd":"end"}`, `{"cmd":"reverse"}`, `{"cmd":"mode","value":"photo"}`, `{"cmd":"speed","value":"3"}`} {
+	for _, ok := range []string{`{"cmd":"start"}`, `{"cmd":"end"}`, `{"cmd":"reverse"}`, `{"cmd":"mode","value":"photo","kind":"photo"}`, `{"cmd":"speed","value":"3"}`} {
 		require.Equal(t, http.StatusNoContent, remoteDo(t, h, hostReq{http.MethodPost, url, "192.168.1.5:80", ok}).Code, ok)
-		require.Contains(t, string(<-ch), "event: command")
+
+		msg := string(<-ch)
+		require.Contains(t, msg, "event: command")
+		require.NotContains(t, msg, `"kind"`, "a phone doesn't say what the walk was")
 	}
 
 	for _, bad := range []string{`{"cmd":"rm"}`, `{"cmd":"mode","value":"x"}`, `{"cmd":"speed","value":"9"}`, `{"cmd":"end","value":"x"}`, `nope`} {
