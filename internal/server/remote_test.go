@@ -148,7 +148,7 @@ func stubLAN(t *testing.T) {
 		return []net.Addr{&net.IPNet{IP: net.IPv4(192, 168, 1, 5), Mask: net.CIDRMask(24, 32)}}, nil
 	}
 
-	t.Cleanup(func() { interfaceAddrs = net.InterfaceAddrs })
+	t.Cleanup(func() { interfaceAddrs = realInterfaceAddrs })
 }
 
 func Test_Handler_remoteWithTheToken(t *testing.T) {
@@ -388,6 +388,10 @@ func Test_LANURL(t *testing.T) {
 	got, ok := LANURL(&net.TCPAddr{IP: net.IPv6unspecified, Port: 8765})
 	require.True(t, ok)
 	require.Equal(t, "http://192.168.1.5:8765/", got) // no token
+
+	got, ok = LANURL(&net.TCPAddr{IP: net.IPv4(10, 0, 0, 5), Port: 8765})
+	require.True(t, ok)
+	require.Equal(t, "http://10.0.0.5:8765/", got) // the bound interface, not the first private one
 
 	_, ok = LANURL(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8765})
 	require.False(t, ok)

@@ -144,11 +144,21 @@ func loopbackAddr(addr string) bool {
 	return err == nil && ip.Unmap().IsLoopback()
 }
 
-// LANURL is the address a phone reaches the app at, without the token, for the startup log. It is false when the
-// app listens on loopback only or the machine has no private IPv4 address.
+// LANURL is the address a phone reaches the app at, without the token, for the startup log. It is the bound address
+// when the app listens on a specific one, else the first private IPv4 address. It is false when the app listens on
+// loopback only or the machine has no private IPv4 address.
 func LANURL(listen net.Addr) (string, bool) {
 	if loopbackAddr(listen.String()) {
 		return "", false
+	}
+
+	host, port, err := net.SplitHostPort(listen.String())
+	if err != nil {
+		return "", false
+	}
+
+	if ip, err := netip.ParseAddr(host); err == nil && !ip.IsUnspecified() {
+		return "http://" + net.JoinHostPort(host, port) + "/", true
 	}
 
 	addrs, err := interfaceAddrs()
@@ -158,11 +168,6 @@ func LANURL(listen net.Addr) (string, bool) {
 
 	ip, ok := lanIP(addrs)
 	if !ok {
-		return "", false
-	}
-
-	_, port, err := net.SplitHostPort(listen.String())
-	if err != nil {
 		return "", false
 	}
 
