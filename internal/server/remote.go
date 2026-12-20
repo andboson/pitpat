@@ -24,6 +24,9 @@ type remote struct {
 	events *Events
 }
 
+// interfaceAddrs lists the machine's addresses; tests replace it.
+var interfaceAddrs = net.InterfaceAddrs
+
 // newRemote makes the token for this run.
 func newRemote(events *Events) *remote {
 	return &remote{token: rand.Text(), events: events}
@@ -54,7 +57,7 @@ func (r *remote) link(req *http.Request) (string, bool) {
 		return "", false
 	}
 
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := interfaceAddrs()
 	if err != nil {
 		slog.Warn("couldn't list the network addresses", "err", err)
 

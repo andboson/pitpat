@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -132,17 +133,18 @@ func Test_Handler_lanPeerWithALoopbackHost(t *testing.T) {
 }
 
 func Test_Handler_remoteWithTheToken(t *testing.T) {
+	interfaceAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.IPv4(192, 168, 1, 5), Mask: net.CIDRMask(24, 32)}}, nil
+	}
+
+	t.Cleanup(func() { interfaceAddrs = net.InterfaceAddrs })
+
 	h := testHandler(NewEvents())
 
 	const lan = "192.168.1.5:8080"
 
 	// the local page learns the link; its token is the one the guard takes
 	rec := remoteDo(t, h, hostReq{http.MethodGet, "/api/remote", "127.0.0.1:8080", ""})
-	if rec.Code == http.StatusNotFound { // a machine with no private IPv4 address says so
-		require.JSONEq(t, `{"error":"no_lan"}`, rec.Body.String())
-		t.Skip("no private IPv4 address here")
-	}
-
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Regexp(t, `"url":"http://[0-9.]+:8080/remote\?t=[A-Z2-7]{26}"`, rec.Body.String())
 	tok := regexpToken(t, rec.Body.String())
@@ -188,9 +190,18 @@ func Test_remote_commandIsPassedToThePage(t *testing.T) {
 func Test_remote_uiReachesTheStream(t *testing.T) {
 	ev := NewEvents()
 	rm := newRemote(ev)
+	ch, _ := ev.subscribe()
 	body := `{"mode":"generated","speedUp":2,"canStart":true,"speed":"3.0 km/h","pace":"20:00 /km","distance":"10 m","time":"0:05"}`
 
 	require.Equal(t, http.StatusNoContent, remoteDo(t, http.HandlerFunc(rm.ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", body}).Code)
+
+	select { // a connected phone is told at once
+	case msg := <-ch:
+		require.Contains(t, string(msg), "event: ui")
+	case <-time.After(time.Second):
+		t.Fatal("no ui event reached the stream")
+	}
+
 	require.Equal(t, http.StatusBadRequest, remoteDo(t, http.HandlerFunc(rm.ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", `{"mode":"x","speedUp":1}`}).Code)
 	require.Equal(t, http.StatusBadRequest, remoteDo(t, http.HandlerFunc(rm.ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", `{"mode":"photo","speedUp":5}`}).Code)
 	require.Equal(t, http.StatusBadRequest, remoteDo(t, http.HandlerFunc(rm.ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", `{"mode":"photo","speedUp":0}`}).Code)
