@@ -8,10 +8,10 @@ const element = () => ({
   hidden: true,
   dataset: {},
   classList: { toggled: {}, add() {}, remove() {}, toggle(name, on) { this.toggled[name] = on; } },
-  addEventListener() {},
+  addEventListener(type, fn) { if (type === 'click') this.onclick = fn; },
   querySelectorAll: () => [],
   replaceChildren() {},
-  click() { this.clicks = (this.clicks ?? 0) + 1; },
+  click() { this.clicks = (this.clicks ?? 0) + 1; this.onclick?.(); },
   setAttribute() {},
 });
 const listeners = {};
@@ -39,7 +39,9 @@ console.error = () => {}; // the 3D view can't load here
 const starts = [];
 const signals = [];
 let answer;
+const reports = [];
 globalThis.fetch = (url, opts) => {
+  if (url === '/api/ui') reports.push(JSON.parse(opts.body).mode);
   if (url !== '/api/walk') return Promise.resolve({ json: async () => ({}) });
   starts.push(JSON.parse(opts.body));
   signals.push(opts.signal);
@@ -77,6 +79,22 @@ command('reverse');
 command('speed', '3');
 assert.deepEqual([elements['hud-end'].clicks, elements['hud-reverse'].clicks], [1, 1]);
 assert.equal(elements['hud-speed'].textContent, 'Move ×3');
+// During a walk the phone's mode is the walk's own view, as the 3D view button flips it, and it is reported.
+const lastMode = () => reports.at(-1);
+const generatedNow = () => elements.player.classList.toggled.generated;
+assert.equal(lastMode(), generatedKind ? 'generated' : 'photo');
+const viewClicks = () => elements['hud-view'].clicks ?? 0;
+const before = viewClicks();
+command('mode', generatedKind ? 'generated' : 'photo');
+assert.equal(viewClicks(), before, 'already in that view');
+const other = generatedKind ? 'photo' : 'generated';
+command('mode', other);
+assert.equal(viewClicks(), before + 1);
+assert.equal(lastMode(), other);
+assert.equal(elements['hud-view'].textContent, other === 'generated' ? 'Photos' : '3D view');
+command('mode', generatedKind ? 'generated' : 'photo');
+assert.equal(lastMode(), generatedKind ? 'generated' : 'photo');
+
 elements.player.hidden = true;
 command('end');
 assert.equal(elements['hud-end'].clicks, 1, 'no walk to end');

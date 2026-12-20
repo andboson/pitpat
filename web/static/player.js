@@ -72,6 +72,7 @@ events.addEventListener('walk', (e) => {
   session++;
   closeWorld();
   player.hidden = true;
+  reportUI();
   notice.textContent = 'Walk ended.';
 });
 events.addEventListener('walksave', () => { notice.textContent = 'Walk ended, but it could not be saved.'; });
@@ -124,7 +125,7 @@ let reported = '';
 
 function reportUI() {
   const body = JSON.stringify({
-    mode: modeNow(), speedUp, canStart: Boolean(lastStart[modeNow()]),
+    mode: player.hidden ? modeNow() : (want3d ? 'generated' : 'photo'), speedUp, canStart: Boolean(lastStart[modeNow()]),
     speed: mm('m-speed').textContent, pace: mm('m-pace').textContent, distance: mm('m-dist').textContent, time: mm('m-time').textContent,
   });
   if (body === reported) return;
@@ -331,7 +332,9 @@ reverseBtn.addEventListener('click', async () => {
 events.addEventListener('command', (e) => {
   const { cmd, value, kind } = JSON.parse(e.data);
   const live = !player.hidden;
-  if (cmd === 'mode') document.dispatchEvent(new CustomEvent('pitpat:set-mode', { detail: value }));
+  // A walk has its own view button; the start screen's choice is only for the next walk.
+  if (cmd === 'mode' && live) { if ((value === 'generated') !== want3d && !viewBtn.hidden) viewBtn.click(); }
+  else if (cmd === 'mode') document.dispatchEvent(new CustomEvent('pitpat:set-mode', { detail: value }));
   else if (cmd === 'speed') setSpeedUp(Number(value));
   else if (cmd === 'start' && !live && lastStart[modeNow()]) start(lastStart[modeNow()]);
   else if (cmd === 'end' && live) document.getElementById('hud-end').click();
@@ -369,6 +372,7 @@ function begin(view) {
   nearbyNone = false;
   syncView();
   player.hidden = false;
+  reportUI();
   startMini(steps[0]);
   closeWorld();
   if (want3d) openWorld(session);
@@ -396,6 +400,7 @@ function syncView() {
   player.classList.toggle('generated', in3d);
   player.classList.toggle('opening', want3d && !in3d);
   viewBtn.textContent = want3d ? 'Photos' : '3D view';
+  reportUI();
 }
 
 viewBtn.addEventListener('click', () => {

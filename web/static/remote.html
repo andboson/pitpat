@@ -5,19 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>pitpat remote</title>
   <style>
-    body { margin: 0; padding: 1rem; font: 1rem system-ui, sans-serif; background: #111; color: #eee; display: grid; gap: 1rem; max-width: 26rem; margin-inline: auto; }
+    body { box-sizing: border-box; margin: 0; padding: 1rem; font: 1rem system-ui, sans-serif; background: #111; color: #eee; display: grid; gap: 1rem; max-width: 26rem; margin-inline: auto; }
     h1 { margin: 0; font-size: 1.2rem; }
     p { margin: 0; }
     dl { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: 0; padding: .75rem; border-radius: .5rem; background: #222; }
     dt { font-size: .7rem; text-transform: uppercase; opacity: .7; }
     dd { margin: 0; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
-    .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .5rem; }
-    button { padding: .9rem .5rem; font: inherit; border-radius: .5rem; border: 2px solid #444; background: #222; color: inherit; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); gap: .5rem; }
+    button { min-width: 0; padding: .9rem .5rem; font: inherit; border-radius: .5rem; border: 2px solid #444; background: #222; color: inherit; }
     button[aria-pressed=true] { border-color: #05cb63; background: #05cb63; color: #000; }
     button:disabled { opacity: .4; }
     table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
     th { text-align: left; font-size: .7rem; text-transform: uppercase; opacity: .7; }
     th, td { padding: .3rem .25rem; border-bottom: 1px solid #333; }
+    body > * { min-width: 0; }
+    #scroll { overflow-x: auto; }
     #end { background: #b91c1c; border-color: #b91c1c; }
   </style>
 </head>
@@ -47,10 +49,10 @@
   </div>
   <h2 style="margin:0;font-size:1rem">History</h2>
   <p id="empty" hidden>No walks yet.</p>
-  <table id="history" hidden>
+  <div id="scroll"><table id="history" hidden>
     <thead><tr><th>Date</th><th>Place</th><th>Distance</th><th>Time</th><th>Pace</th><th></th></tr></thead>
     <tbody></tbody>
-  </table>
+  </table></div>
   <script>
     const t = new URLSearchParams(location.search).get('t') ?? '';
     const $ = (id) => document.getElementById(id);
