@@ -79,6 +79,14 @@ document.getElementById('hud-end').addEventListener('click', () => {
   fetch('/api/walk/end', { method: 'POST' }).catch(() => { notice.textContent = 'Could not reach pitpat, is it still running?'; });
 });
 
+// A page can't start Chrome's tab Cast itself, so the button shows how.
+const castBtn = document.getElementById('hud-cast');
+const castTip = document.getElementById('hud-cast-tip');
+castBtn.addEventListener('click', () => {
+  castTip.hidden = !castTip.hidden;
+  castBtn.setAttribute('aria-expanded', String(!castTip.hidden));
+});
+
 const KM_PER_MILE = 1.609344;
 const unitsBtn = document.getElementById('hud-units');
 const speedBtn = document.getElementById('hud-speed');
