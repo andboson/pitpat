@@ -29,11 +29,12 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 	events.OnSpeed(k.speed)
 
 	rm := newRemote(events)
+	rm.kindOf = k.kindOf
 
 	mux.Handle("GET /api/events", localOnly(events.ServeHTTP))
 	mux.HandleFunc("GET /remote", rm.guard(rm.page))
 	mux.HandleFunc("GET /api/remote/events", rm.guard(events.ServeHTTP))
-	mux.HandleFunc("GET /api/remote/walks", rm.guard(k.remoteList))
+	mux.HandleFunc("GET /api/remote/walks", rm.guard(k.list))
 	mux.HandleFunc("POST /api/remote/command", rm.guard(rm.command))
 	mux.HandleFunc("GET /api/remote", localOnly(rm.show))
 	mux.HandleFunc("GET /api/remote/qr.svg", localOnly(rm.qr))

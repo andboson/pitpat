@@ -297,11 +297,14 @@ document.addEventListener('pitpat:walk', (e) => start(e.detail));
 // Continue in the History opens this page with the walk to carry on. It waits for the app to be shown (start.js,
 // which listens first, clears the notice then), and leaves the address so that a reload starts nothing.
 const query = new URLSearchParams(location.search);
-if (query.has('continue')) {
-  history.replaceState(null, '', location.pathname);
-  const resume = () => start({ continue: query.get('continue'), kind: query.get('kind') });
+const resumeWalk = (id, kind) => {
+  const resume = () => start({ continue: id, kind });
   if (document.getElementById('app').hidden) document.addEventListener('pitpat:app-shown', resume, { once: true });
   else resume();
+};
+if (query.has('continue')) {
+  history.replaceState(null, '', location.pathname);
+  resumeWalk(query.get('continue'), query.get('kind'));
 }
 // Reverse turns the walker around where they stand: a new walk from here, heading back the way they came. The old
 // one is saved to the History as it ends; a failed start leaves it going.
@@ -326,13 +329,14 @@ reverseBtn.addEventListener('click', async () => {
 });
 
 events.addEventListener('command', (e) => {
-  const { cmd, value } = JSON.parse(e.data);
+  const { cmd, value, kind } = JSON.parse(e.data);
   const live = !player.hidden;
   if (cmd === 'mode') document.dispatchEvent(new CustomEvent('pitpat:set-mode', { detail: value }));
   else if (cmd === 'speed') setSpeedUp(Number(value));
   else if (cmd === 'start' && !live && lastStart[modeNow()]) start(lastStart[modeNow()]);
   else if (cmd === 'end' && live) document.getElementById('hud-end').click();
   else if (cmd === 'reverse' && live) reverseBtn.click();
+  else if (cmd === 'continue' && !live) resumeWalk(value, kind || 'photo');
 });
 
 document.addEventListener('pitpat:cancel-walk', () => {

@@ -300,11 +300,29 @@ func Test_Handler_remoteWalkHistory(t *testing.T) {
 	link := e.do(t, call{method: http.MethodGet, target: "/api/remote"}).Body.String()
 	rec := e.doFrom(t, lan, "/api/remote/walks?t="+regexpToken(t, link))
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.JSONEq(t, `{"units":"","walks":[{"start":"2026-12-01T09:00:00Z","distanceM":0,"movingS":0,"avgKmh":0}]}`, rec.Body.String())
+	require.JSONEq(t, `{"units":"","walks":[{"id":"old","kind":"generated","start":"2026-12-01T09:00:00Z","place":"","lat":0,"lon":0,"distanceM":0,"movingS":0,"avgKmh":0}]}`, rec.Body.String())
+}
 
-	for _, no := range []string{"lat", "lon", "place"} {
-		require.NotContains(t, rec.Body.String(), `"`+no+`"`)
+// A phone continues only a walk the history holds, and the page gets the kind from the history, not from the phone.
+func Test_Handler_remoteContinue(t *testing.T) {
+	stubLAN(t)
+
+	e := newWalkEnv(t, false)
+	id, _ := e.keep(t, walk.Generated, mapillary.Point{Lat: 1, Lon: 1}, mapillary.Point{Lat: 1.0001, Lon: 1})
+	link := e.do(t, call{method: http.MethodGet, target: "/api/remote"}).Body.String()
+	tok := regexpToken(t, link)
+	ch, _ := e.events.subscribe()
+	post := func(target, body string) int {
+		return remoteDo(t, e.h, hostReq{http.MethodPost, target, "192.168.1.5:8080", body}).Code
 	}
+
+	require.Equal(t, http.StatusBadRequest, post("/api/remote/command?t="+tok, `{"cmd":"continue","value":"nope"}`))
+	require.Equal(t, http.StatusBadRequest, post("/api/remote/command?t="+tok, `{"cmd":"continue"}`))
+	require.Equal(t, http.StatusForbidden, post("/api/remote/command?t=x", `{"cmd":"continue","value":"`+id+`"}`))
+	require.Empty(t, ch)
+
+	require.Equal(t, http.StatusNoContent, post("/api/remote/command?t="+tok, `{"cmd":"continue","value":"`+id+`","kind":"photo"}`))
+	require.Contains(t, string(<-ch), `"cmd":"continue","value":"old","kind":"generated"`)
 }
 
 // The page asks for the history with its token and shows date, distance, time and pace.
@@ -312,7 +330,7 @@ func Test_remote_pageShowsTheHistory(t *testing.T) {
 	html, err := fs.ReadFile(web.Static, "remote.html")
 	require.NoError(t, err)
 
-	for _, want := range []string{"/api/remote/walks?", "KM_PER_MILE", `id="history"`} {
+	for _, want := range []string{"/api/remote/walks?", "KM_PER_MILE", `id="history"`, "'continue'", "w.place", "toFixed(5)"} {
 		require.Contains(t, string(html), want)
 	}
 }
@@ -328,6 +346,7 @@ func Test_validCommand(t *testing.T) {
 		{"speed", "2"},
 		{"speed", "3"},
 		{"speed", "4"},
+		{"continue", "2026-12-01T09-00-00"},
 	} {
 		require.True(t, validCommand(c[0], c[1]), c[0]+" "+c[1])
 	}
@@ -342,6 +361,7 @@ func Test_validCommand(t *testing.T) {
 		{"speed", ""},
 		{"speed", "0"},
 		{"speed", "5"},
+		{"continue", ""},
 	} {
 		require.False(t, validCommand(c[0], c[1]), c[0]+" "+c[1])
 	}

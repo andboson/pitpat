@@ -22,6 +22,8 @@ import (
 type remote struct {
 	token  string
 	events *Events
+	// kindOf finds a saved walk and gives its kind (empty in an entry saved before there were two).
+	kindOf func(id string) (kind string, ok bool)
 }
 
 // interfaceAddrs lists the addresses of the machine's real network interfaces; tests replace it.
@@ -210,17 +212,35 @@ func svg(modules [][]bool) string {
 	return b.String()
 }
 
-// command answers POST /api/remote/command: it passes mode, start, end, reverse and speed on to the main page.
+// command answers POST /api/remote/command: it passes mode, start, end, reverse, speed and continue on to the main page.
 func (r *remote) command(w http.ResponseWriter, req *http.Request) {
 	var c struct {
 		Cmd   string `json:"cmd"`
 		Value string `json:"value,omitempty"`
+		Kind  string `json:"kind,omitempty"`
 	}
 
 	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxBody)).Decode(&c); err != nil || !validCommand(c.Cmd, c.Value) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return
+	}
+
+	c.Kind = "" // a phone doesn't say what the walk was: the history does
+
+	if c.Cmd == "continue" {
+		kind, ok := "", false
+		if r.kindOf != nil {
+			kind, ok = r.kindOf(c.Value)
+		}
+
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
+
+			return
+		}
+
+		c.Kind = kind
 	}
 
 	r.events.notify("command", c)
@@ -233,6 +253,8 @@ func validCommand(cmd, value string) bool {
 		return value == ""
 	case "mode":
 		return value == "photo" || value == "generated"
+	case "continue":
+		return value != "" // the id is checked against the history
 	case "speed":
 		return value == "1" || value == "2" || value == "3" || value == "4"
 	}

@@ -48,7 +48,7 @@
   <h2 style="margin:0;font-size:1rem">History</h2>
   <p id="empty" hidden>No walks yet.</p>
   <table id="history" hidden>
-    <thead><tr><th>Date</th><th>Distance</th><th>Time</th><th>Pace</th></tr></thead>
+    <thead><tr><th>Date</th><th>Place</th><th>Distance</th><th>Time</th><th>Pace</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
   <script>
@@ -99,12 +99,18 @@
         const perUnit = w.avgKmh > 0 ? Math.round(3600 / (imp ? w.avgKmh / KM_PER_MILE : w.avgKmh)) : 0;
         const cells = [
           new Date(w.start).toLocaleDateString(),
+          w.place || `${w.lat.toFixed(5)}, ${w.lon.toFixed(5)}`,
           imp ? `${(km / KM_PER_MILE).toFixed(2)} mi` : `${km.toFixed(2)} km`,
           `${Math.floor(sec / 3600)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`,
           perUnit ? `${Math.floor(perUnit / 60)}:${pad(perUnit % 60)} /${imp ? 'mi' : 'km'}` : '--',
         ];
         const tr = body.insertRow();
         for (const text of cells) tr.insertCell().textContent = text;
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.textContent = 'Continue';
+        go.addEventListener('click', () => send('continue', w.id));
+        tr.insertCell().append(go);
       }
     }
     history().catch(() => { $('empty').textContent = 'Could not load the history.'; $('empty').hidden = false; });

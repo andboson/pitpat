@@ -364,29 +364,20 @@ func (k *walks) list(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"walks": all, "units": k.start.store.Get().Units})
 }
 
-// remoteList answers the phone's GET /api/remote/walks: list without where the walks started.
-func (k *walks) remoteList(w http.ResponseWriter, _ *http.Request) {
+// kindOf gives the kind of the saved walk id; ok is false for an id the history doesn't hold.
+func (k *walks) kindOf(id string) (string, bool) {
 	all, err := k.history.List()
 	if err != nil {
-		slog.Error("couldn't read the walk history", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
-
-		return
+		return "", false
 	}
 
-	type row struct {
-		Start     time.Time `json:"start"`
-		DistanceM float64   `json:"distanceM"`
-		MovingS   float64   `json:"movingS"`
-		AvgKmh    float64   `json:"avgKmh"`
-	}
-
-	rows := make([]row, 0, len(all))
 	for _, s := range all {
-		rows = append(rows, row{s.Start, s.DistanceM, s.MovingS, s.AvgKmh})
+		if s.ID == id {
+			return string(s.Kind), true
+		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"walks": rows, "units": k.start.store.Get().Units})
+	return "", false
 }
 
 // download answers GET /api/walks/{id}: the walk's GPX file.
