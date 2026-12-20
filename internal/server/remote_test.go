@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -224,4 +225,29 @@ func Test_lanIP(t *testing.T) {
 
 	_, ok = lanIP([]net.Addr{ipnet("127.0.0.1/8"), ipnet("fe80::1/64"), ipnet("8.8.4.4/24"), &net.UnixAddr{}})
 	require.False(t, ok)
+
+	// a unique-local IPv6 address is private but is no IPv4 link
+	_, ok = lanIP([]net.Addr{ipnet("fd00::5/64")})
+	require.False(t, ok)
+
+	// an IPv4-mapped IPv6 address is unmapped to its IPv4 form
+	got, ok = lanIP([]net.Addr{&net.IPNet{IP: net.ParseIP("::ffff:192.168.1.9"), Mask: net.CIDRMask(64, 128)}})
+	require.True(t, ok)
+	require.Equal(t, netip.MustParseAddr("192.168.1.9"), got)
+}
+
+func Test_loopbackOnly(t *testing.T) {
+	for addr, want := range map[string]bool{"127.0.0.1:8080": true, "[::1]:8080": true, "[::]:8080": false, "192.168.1.5:80": false, "": false} {
+		req := httptest.NewRequestWithContext(context.WithValue(t.Context(), http.ServerContextKey, &http.Server{Addr: addr}), http.MethodGet, "/api/remote", nil)
+		require.Equal(t, want, loopbackOnly(req), addr)
+
+		if want {
+			w := httptest.NewRecorder()
+			newRemote(NewEvents()).show(w, req)
+			require.Equal(t, http.StatusNotFound, w.Code)
+			require.Contains(t, w.Body.String(), "no_lan")
+		}
+	}
+
+	require.False(t, loopbackOnly(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)))
 }

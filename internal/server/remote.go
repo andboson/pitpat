@@ -50,6 +50,10 @@ func (r *remote) page(w http.ResponseWriter, req *http.Request) {
 
 // link is the address a phone opens, or false when the machine has no private IPv4 address.
 func (r *remote) link(req *http.Request) (string, bool) {
+	if loopbackOnly(req) {
+		return "", false
+	}
+
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
 		slog.Warn("couldn't list the network addresses", "err", err)
@@ -70,6 +74,24 @@ func (r *remote) link(req *http.Request) (string, bool) {
 	u := url.URL{Scheme: "http", Host: net.JoinHostPort(ip.String(), port), Path: "/remote", RawQuery: url.Values{"t": {r.token}}.Encode()}
 
 	return u.String(), true
+}
+
+// loopbackOnly reports whether the server listens on a loopback address, which no phone can reach. The listen
+// address is the http.Server's Addr, which main sets; without one the answer is no.
+func loopbackOnly(req *http.Request) bool {
+	srv, ok := req.Context().Value(http.ServerContextKey).(*http.Server)
+	if !ok {
+		return false
+	}
+
+	host, _, err := net.SplitHostPort(srv.Addr)
+	if err != nil {
+		return false
+	}
+
+	ip, err := netip.ParseAddr(host)
+
+	return err == nil && ip.Unmap().IsLoopback()
 }
 
 // lanIP picks the first private IPv4 address.
