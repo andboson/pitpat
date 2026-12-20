@@ -11,16 +11,21 @@ const element = () => ({
   addEventListener() {},
   querySelectorAll: () => [],
   replaceChildren() {},
+  click() { this.clicks = (this.clicks ?? 0) + 1; },
+  setAttribute() {},
 });
 const listeners = {};
 const options = {};
 globalThis.document = {
   getElementById: (id) => (elements[id] ??= element()),
+  querySelectorAll: () => [],
+  querySelector: () => ({ value: 'photo' }),
   createElement: () => ({ style: {} }),
   addEventListener: (type, fn, opts) => { listeners[type] = fn; options[type] = opts; },
 };
 if (APP_SHOWN) elements.app = { hidden: false };
-globalThis.EventSource = class { addEventListener() {} };
+const streamed = {};
+globalThis.EventSource = class { addEventListener(type, fn) { streamed[type] = fn; } };
 globalThis.location = { search: KIND && `?continue=old&kind=${KIND}`, pathname: '/' };
 const replaced = [];
 globalThis.history = { replaceState: (_state, _title, url) => replaced.push(url) };
@@ -64,6 +69,17 @@ await settle();
 assert.equal(elements.notice.textContent, '');
 assert.equal(elements.player.hidden, false);
 assert.equal(elements.player.classList.toggled.generated, generatedKind);
+
+// The phone's commands press the page's own buttons and set its speed-up.
+const command = (cmd, value) => streamed.command({ data: JSON.stringify({ cmd, value }) });
+command('end');
+command('reverse');
+command('speed', '3');
+assert.deepEqual([elements['hud-end'].clicks, elements['hud-reverse'].clicks], [1, 1]);
+assert.equal(elements['hud-speed'].textContent, 'Move ×3');
+elements.player.hidden = true;
+command('end');
+assert.equal(elements['hud-end'].clicks, 1, 'no walk to end');
 
 // A refused continue says why and opens no walk.
 elements.player.hidden = true;

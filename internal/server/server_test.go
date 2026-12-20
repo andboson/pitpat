@@ -132,15 +132,13 @@ func Test_Handler_pinsScriptType(t *testing.T) {
 	h := testHandler(NewEvents())
 
 	for _, path := range []string{"/start.js", "/vendor/maplibre-gl/maplibre-gl.mjs"} {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		rec := remoteDo(t, h, hostReq{http.MethodGet, path, "127.0.0.1:1", ""})
 
 		require.Equal(t, http.StatusOK, rec.Code, path)
 		require.Equal(t, "text/javascript; charset=utf-8", rec.Header().Get("Content-Type"), path)
 	}
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing.js", nil))
+	rec := remoteDo(t, h, hostReq{http.MethodGet, "/missing.js", "127.0.0.1:1", ""})
 
 	require.Equal(t, http.StatusNotFound, rec.Code)
 	require.NotContains(t, rec.Header().Get("Content-Type"), "javascript")

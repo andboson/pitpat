@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pitpat remote</title>
+  <style>
+    body { margin: 0; padding: 1rem; font: 1rem system-ui, sans-serif; background: #111; color: #eee; display: grid; gap: 1rem; max-width: 26rem; margin-inline: auto; }
+    h1 { margin: 0; font-size: 1.2rem; }
+    p { margin: 0; }
+    dl { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: 0; padding: .75rem; border-radius: .5rem; background: #222; }
+    dt { font-size: .7rem; text-transform: uppercase; opacity: .7; }
+    dd { margin: 0; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+    .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .5rem; }
+    button { padding: .9rem .5rem; font: inherit; border-radius: .5rem; border: 2px solid #444; background: #222; color: inherit; }
+    button[aria-pressed=true] { border-color: #05cb63; background: #05cb63; color: #000; }
+    button:disabled { opacity: .4; }
+    #end { background: #b91c1c; border-color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <h1>pitpat remote</h1>
+  <p id="status" role="status">Connecting…</p>
+  <dl>
+    <div><dt>Speed</dt><dd id="speed">--</dd></div>
+    <div><dt>Pace</dt><dd id="pace">--</dd></div>
+    <div><dt>Distance</dt><dd id="distance">--</dd></div>
+    <div><dt>Time</dt><dd id="time">--</dd></div>
+  </dl>
+  <div class="row" role="group" aria-label="Mode">
+    <button type="button" data-mode="photo">Photo</button>
+    <button type="button" data-mode="generated">Generated</button>
+  </div>
+  <div class="row">
+    <button type="button" id="start">Start walk</button>
+    <button type="button" id="end">End walk</button>
+  </div>
+  <button type="button" id="reverse">↺ Reverse</button>
+  <div class="row" role="group" aria-label="How much faster than the belt the view moves">
+    <button type="button" data-speed="1">×1</button>
+    <button type="button" data-speed="2">×2</button>
+    <button type="button" data-speed="3">×3</button>
+    <button type="button" data-speed="4">×4</button>
+  </div>
+  <script>
+    const t = new URLSearchParams(location.search).get('t') ?? '';
+    const $ = (id) => document.getElementById(id);
+    let ui = null;
+    let phase = 'none';
+
+    const send = (cmd, value) => fetch(`/api/remote/command?${new URLSearchParams({ t })}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cmd, value }),
+    }).then((r) => { if (!r.ok) $('status').textContent = 'The link is no longer valid, scan the code again.'; })
+      .catch(() => { $('status').textContent = 'Could not reach pitpat.'; });
+
+    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => send('mode', b.dataset.mode)));
+    document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => send('speed', b.dataset.speed)));
+    for (const cmd of ['start', 'end', 'reverse']) $(cmd).addEventListener('click', () => send(cmd));
+
+    const walking = () => phase !== 'none' && phase !== 'ended';
+
+    function render() {
+      $('status').textContent = !ui ? 'Waiting for the pitpat page…'
+        : walking() ? `Walk ${phase}` : 'No walk running';
+      for (const k of ['speed', 'pace', 'distance', 'time']) $(k).textContent = (walking() && ui?.[k]) || '--';
+      document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.mode === b.dataset.mode)));
+      document.querySelectorAll('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.speedUp === Number(b.dataset.speed))));
+      $('start').disabled = !ui || walking() || !ui.canStart;
+      $('end').disabled = !walking();
+      $('reverse').disabled = !walking();
+    }
+
+    const events = new EventSource(`/api/remote/events?${new URLSearchParams({ t })}`);
+    events.addEventListener('ui', (e) => { ui = JSON.parse(e.data); render(); });
+    events.addEventListener('walk', (e) => { phase = JSON.parse(e.data); render(); });
+    events.onerror = () => { $('status').textContent = 'Lost contact with pitpat'; };
+    render();
+  </script>
+</body>
+</html>

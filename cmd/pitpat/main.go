@@ -39,7 +39,7 @@ func main() {
 }
 
 func run() error {
-	addr := flag.String("addr", "127.0.0.1:0", "listen address; port 0 picks a free port")
+	addr := flag.String("addr", ":0", "listen address; port 0 picks a free port; all interfaces by default, for the phone remote")
 	noBrowser := flag.Bool("no-browser", false, "don't open the browser on start")
 
 	flag.Parse()

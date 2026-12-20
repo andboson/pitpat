@@ -51,6 +51,10 @@
     #hud-end { background: rgba(185,28,28,.7) !important; }
     #hud-cast { position: absolute; top: .75rem; right: .75rem; display: grid; place-items: center; padding: .35rem; }
     #hud-cast-tip { position: absolute; top: 3.25rem; right: .75rem; width: 15rem; margin: 0; padding: .3rem .6rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .85rem; }
+    #remote-open { position: fixed; top: .75rem; right: 3.5rem; z-index: 40; display: grid; place-items: center; padding: .35rem; }
+    #remote-pop { position: fixed; top: 3.25rem; right: .75rem; z-index: 40; width: 14rem; margin: 0; padding: .6rem; border-radius: .5rem; background: rgba(0,0,0,.8); color: #eee; font-size: .85rem; word-break: break-all; }
+    #remote-qr { display: block; width: 100%; background: #fff; }
+    #remote-pop p { margin: .4rem 0 0; }
     #hud-cast-tip[hidden] { display: none; }
     #hud-place { margin: 0; padding: .3rem .6rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .85rem; }
     #hud-fps { position: absolute; left: .5rem; bottom: .5rem; margin: 0; padding: .1rem .5rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .75rem; font-variant-numeric: tabular-nums; }
@@ -110,6 +114,11 @@
       <p id="history-link" class="card"><a href="history.html">Walk history</a></p>
     </div>
   </main>
+  <button type="button" id="remote-open" aria-label="Control from your phone" aria-controls="remote-pop" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M17 1H7a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm0 18H7V5h10v14zm-5 3a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg></button>
+  <div id="remote-pop" role="dialog" aria-label="Control from your phone" hidden>
+    <img id="remote-qr" alt="QR code that opens the remote control on your phone" hidden>
+    <p id="remote-text"></p>
+  </div>
   <section id="player" class="glass" aria-label="Walk" hidden>
     <img class="photo" alt="Street view along the walk">
     <img class="photo" alt="" aria-hidden="true">
@@ -219,6 +228,30 @@
         document.dispatchEvent(new Event('pitpat:app-shown'));
         document.getElementById('settings-note').hidden = false;
       });
+
+    // The phone remote: a QR code for the link, made by the server, which says when the machine has no LAN address.
+    const remoteBtn = document.getElementById('remote-open');
+    const remotePop = document.getElementById('remote-pop');
+    const remoteQr = document.getElementById('remote-qr');
+    const remoteText = document.getElementById('remote-text');
+    remoteBtn.addEventListener('click', async () => {
+      remotePop.hidden = !remotePop.hidden;
+      remoteBtn.setAttribute('aria-expanded', String(!remotePop.hidden));
+      if (remotePop.hidden) return;
+      remoteQr.hidden = true;
+      remoteText.textContent = 'Looking for your network address…';
+      try {
+        const res = await fetch('/api/remote');
+        if (res.status === 404) return (remoteText.textContent = 'No local network address found, so a phone can\'t reach pitpat. Connect to Wi-Fi and try again.');
+        if (!res.ok) throw new Error(String(res.status));
+        const { url } = await res.json();
+        remoteQr.src = `/api/remote/qr.svg?${Date.now()}`;
+        remoteQr.hidden = false;
+        remoteText.textContent = url;
+      } catch {
+        remoteText.textContent = 'Could not reach pitpat, is it still running?';
+      }
+    });
 
     const events = new EventSource('/api/events');
 

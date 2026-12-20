@@ -28,7 +28,15 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 
 	events.OnSpeed(k.speed)
 
-	mux.Handle("GET /api/events", events)
+	rm := newRemote(events)
+
+	mux.Handle("GET /api/events", localOnly(events.ServeHTTP))
+	mux.HandleFunc("GET /remote", rm.guard(rm.page))
+	mux.HandleFunc("GET /api/remote/events", rm.guard(events.ServeHTTP))
+	mux.HandleFunc("POST /api/remote/command", rm.guard(rm.command))
+	mux.HandleFunc("GET /api/remote", localOnly(rm.show))
+	mux.HandleFunc("GET /api/remote/qr.svg", localOnly(rm.qr))
+	mux.HandleFunc("PUT /api/ui", localOnly(rm.ui))
 	mux.HandleFunc("POST /api/walk", localOnly(k.begin))
 	mux.HandleFunc("GET /api/walk/path", localOnly(k.path))
 	mux.HandleFunc("GET /api/walk/ways", localOnly(k.ways))
@@ -59,6 +67,13 @@ func staticFiles() http.Handler {
 	files := http.FileServerFS(web.Static)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The LAN gets the remote page only, which has its own route.
+		if !isLoopbackHost(r.Host) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+
+			return
+		}
+
 		if ext := path.Ext(r.URL.Path); ext == ".js" || ext == ".mjs" {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		}
