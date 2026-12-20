@@ -242,7 +242,7 @@
       if (remotePop.hidden) return;
       remoteQr.hidden = true;
       remoteHint.hidden = true;
-      document.getElementById('remote-port').textContent = location.port;
+      document.getElementById('remote-port').textContent = location.port || (location.protocol === 'https:' ? '443' : '80');
       remoteText.textContent = 'Looking for your network address…';
       try {
         const res = await fetch('/api/remote');

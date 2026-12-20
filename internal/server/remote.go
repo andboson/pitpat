@@ -139,17 +139,6 @@ func phoneIP(listen string) (netip.Addr, bool) {
 	return lanIP(addrs)
 }
 
-// loopbackOnly reports whether the server listens on a loopback address, which no phone can reach. The listen
-// address is the http.Server's Addr, which main sets; without one the answer is no.
-func loopbackOnly(req *http.Request) bool {
-	srv, ok := req.Context().Value(http.ServerContextKey).(*http.Server)
-	if !ok {
-		return false
-	}
-
-	return loopbackAddr(srv.Addr)
-}
-
 // loopbackAddr reports whether a host:port listen address is a loopback one.
 func loopbackAddr(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
