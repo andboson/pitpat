@@ -1,7 +1,9 @@
 
-# pitpat
+#  <img width="32" height="32" alt="image" src="https://github.com/user-attachments/assets/809b7440-90b0-4621-815b-8602be8709c6" /> pitpat
 
-Walk real streets and trails on screen while you walk on a PitPat treadmill.
+Your treadmill companion.
+
+Walk real streets and trails on screen while you walk on a PitPat/SuperRun treadmill.
 
 A single Go program connects to the treadmill over Bluetooth LE, opens a page in your browser,
 and paces your walk as the belt moves. Pick a start on a map and one of two kinds of walk:
@@ -117,17 +119,6 @@ if you denied it, or were never asked, enable that app under
 ```
 
 If SmartScreen shows "Windows protected your PC", click **More info**, then **Run anyway**.
-
-## Prototype
-
-`tools/pitpat_log.py` logs live treadmill metrics to CSV (needs Python and `bleak`):
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install bleak
-.venv/bin/python tools/pitpat_log.py run.csv
-```
-
-It connects to a hard-coded treadmill address; edit `ADDR` for yours.
 
 ## License
 
