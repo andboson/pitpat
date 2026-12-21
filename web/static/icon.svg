@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><rect width="512" height="512" rx="112" fill="#f97316"/>
+<title>pitpat</title>
+<circle cx="256" cy="270" r="100" fill="#fde047"/>
+<rect y="270" width="512" height="130" fill="#14532d"/>
+<path d="M0 370H512V400A112 112 0 0 1 400 512H112A112 112 0 0 1 0 400Z" fill="#14532d"/>
+<path d="M238 270h36L390 512H122Z" fill="#fef3c7"/>
+<path d="M95 140L160 330H30ZM180 210L220 320H140ZM420 130L485 330H355Z" fill="#052e16"/></svg>
