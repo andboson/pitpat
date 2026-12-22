@@ -32,6 +32,10 @@ _Avoid_: Mapillary walk, street view mode
 A walk along mapped OpenStreetMap paths, needing no Mapillary token.
 _Avoid_: Map walk, virtual mode, 3D walk
 
+**Trail**:
+A hand-designed 3D walk of a fixed length along a mountain lake, the same on every visit; it is nowhere on Earth, so it has no place name, mini-map or GPX file and is not in the history.
+_Avoid_: Level, scene, fantasy walk
+
 **Generated world**:
 The 3D scenery a Generated walk is shown in, built from open map data around the walker and seen from eye height, facing the way of travel.
 _Avoid_: Virtual world, 3D map

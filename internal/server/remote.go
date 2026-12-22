@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/skip2/go-qrcode"
 
+	"github.com/andboson/pitpat/internal/walk"
 	"github.com/andboson/pitpat/web"
 )
 
@@ -270,12 +272,17 @@ func (r *remote) command(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// validMode reports whether mode is a choice on the start screen: a kind of walk.
+func validMode(mode string) bool {
+	return slices.Contains([]walk.Kind{walk.Photo, walk.Generated, walk.Trail}, walk.Kind(mode))
+}
+
 func validCommand(cmd, value string) bool {
 	switch cmd {
 	case "start", "end", "reverse":
 		return value == ""
 	case "mode":
-		return value == "photo" || value == "generated"
+		return validMode(value)
 	case "continue", "turn":
 		return value != "" // the id is checked against the history, the branch against the junction on the main page
 	case "speed":
@@ -306,7 +313,7 @@ func (r *remote) ui(w http.ResponseWriter, req *http.Request) {
 	}
 
 	err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxBody)).Decode(&s)
-	if err != nil || (s.Mode != "photo" && s.Mode != "generated") || s.SpeedUp < 1 || s.SpeedUp > 4 {
+	if err != nil || !validMode(s.Mode) || s.SpeedUp < 1 || s.SpeedUp > 4 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return

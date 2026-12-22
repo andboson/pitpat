@@ -3,7 +3,7 @@
 Walk real streets and trails on screen while you walk on a PitPat treadmill.
 A local Go program reads the treadmill over Bluetooth LE and drives a browser UI
 that steps through Mapillary photos as the belt moves (a Photo walk), or follows mapped paths on a map with no
-photos and no token (a Generated walk).
+photos and no token (a Generated walk), or shows a hand-designed 3D walk (the Trail).
 
 ## Decisions
 
@@ -14,7 +14,8 @@ photos and no token (a Generated walk).
 | Audience | The author first; built so it can be shared later (no hard-coded keys or devices). |
 | Treadmill | Any device whose name starts with `PitPat-T` (the brand's `PitPat-World` audio device is not a treadmill), found by scan. Read-only, never sends commands. |
 | Reconnect | On disconnect: banner in the UI, retry every few seconds, keep the same walk. |
-| Kinds of walk | Photo (Mapillary) or Generated (OpenStreetMap paths), picked on the start screen. Junction, Dead end, Overlay, Pause and end rules, GPX and History are shared. |
+| Kinds of walk | Photo (Mapillary), Generated (OpenStreetMap paths) or Trail (hand-designed), picked on the start screen. Pause and end rules are shared by all; Junction, Dead end, GPX and History by Photo and Generated. |
+| Trail | A 200 m prototype: a first-person Three.js view of a path along a mountain lake at low sun, with a wood, grass, flowers, rocks, water that mirrors the far shore, and mountains. The path is fixed, with no junctions, and the view stops at its end. It needs no token, map data or internet. No mini-map, place name, Reverse, view switch, GPX or History. All of it ships in the binary (about 5 MB). It draws at most 1920×1080 pixels, and lowers the resolution, grass and detail step by step, for the rest of the walk, when frames take longer than 55 ms on average. |
 | Map path data | Overpass API (overpass-api.de; when its download fails, the same query goes to overpass.private.coffee, then to the ovp.dresel.systems database of that region), fetched by 0.01° cell and cached in the OS cache dir for 30 days (a stale copy beats none, once every server asked has failed). A walk that can't start says whether a map server answered with an error (`map_server_error`) or none answered (`map_unavailable`). Walkable = any `highway` way except motorways and ways closed to foot traffic. |
 | Switch view | A Photo walk has a button that switches between the photos and the Generated world on the same path and back. The photo stays on screen while the world loads. The choice is for that walk only; it is saved in History as a Photo walk. |
 | Move ×N | A button in the overlay cycles the view's speed through 1× to 4× the belt's, in photos and in 3D. Each meter the belt counts moves the path N meters; the server is told (`speedup` on the path request) so it builds the path and takes junctions that far ahead. The overlay's distance, speed and pace and the saved walk stay the belt's own. It resets to 1× on each walk. |

@@ -144,3 +144,29 @@ for (const [detail, onMap] of [[{ lat: 1, lon: 2 }, true], [{ imageId: 'a' }, fa
   worldFailed = true; // no 3D view to wait for
   assert.equal(loader()[0], false);
 }
+
+// The Trail opens in its own 3D view, with nothing that needs a place on the map.
+elements.player.hidden = true;
+listeners['pitpat:walk']({ detail: { trail: true } });
+assert.deepEqual(starts.at(-1), { trail: true });
+answer(true, { images: [{ id: '', cumM: 0, lat: 0, lon: 0 }, { id: '', cumM: 200, lat: 0, lon: 0 }], junction: null, end: true, baseM: 0 });
+await settle();
+assert.equal(lastMode(), 'trail');
+assert.deepEqual(['trail', 'generated'].map((name) => elements.player.classList.toggled[name]), [true, true]);
+assert.deepEqual(['hud-view', 'hud-reverse', 'minimap'].map((id) => elements[id].hidden), [true, true, true]);
+command('reverse');
+assert.equal(elements['hud-reverse'].clicks, 1, 'a Trail has no way back');
+assert.equal(mini, null);
+worldFailed = false;
+world = { ready: () => true, notice: () => '', close() {} };
+hud(0);
+assert.equal(elements['player-status'].textContent, '');
+hud(1);
+assert.equal(elements['player-status'].textContent, 'End of the trail.');
+// The next walk gets them back.
+elements.player.hidden = true;
+listeners['pitpat:walk']({ detail: { imageId: 'a' } });
+answer(true, { images: [{ id: 'a', cumM: 0, lat: 1, lon: 2 }], junction: null, end: false, baseM: 0 });
+await settle();
+assert.equal(elements.player.classList.toggled.trail, false);
+assert.deepEqual(['hud-view', 'hud-reverse', 'minimap'].map((id) => elements[id].hidden), [false, false, false]);

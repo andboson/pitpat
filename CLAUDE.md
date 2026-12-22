@@ -8,7 +8,7 @@ A change is done when `make all` is clean (tidy, fmt, lint, test, build) and `ma
 
 ## Layout
 
-`cmd/pitpat` only wires things together; each feature from PLAN.md gets its own package under `internal` (for example `treadmill`, `mapillary`, `walk`, `gpx`), and the browser UI lives in `web/static`, embedded by `web`. `tools/` holds the Python prototype treadmill logger; the Go app doesn't use it. See [ARCHITECTURE.md](ARCHITECTURE.md) for components; `docs/adr/` holds the architecture decision records.
+`cmd/pitpat` only wires things together; each feature from PLAN.md gets its own package under `internal` (for example `treadmill`, `mapillary`, `walk`, `gpx`), and the browser UI lives in `web/static`, embedded by `web`. `tools/` holds the Python prototype treadmill logger and the script that makes the Trail's pictures; the Go app doesn't use them. See [ARCHITECTURE.md](ARCHITECTURE.md) for components; `docs/adr/` holds the architecture decision records.
 
 ## Gotchas
 

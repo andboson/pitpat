@@ -57,12 +57,15 @@ func (k *walks) Close() {
 	}
 }
 
-// startRequest is where a walk starts: an image (Photo), a point on the map (Generated), or the end of a saved walk.
+// startRequest is where a walk starts: an image (Photo), a point on the map (Generated), the Trail, or the end of a
+// saved walk.
 type startRequest struct {
 	ImageID string   `json:"imageId"`
 	Lat     *float64 `json:"lat"`
 	Lon     *float64 `json:"lon"`
 	Radius  int      `json:"radius"` // meters around the point to look for a way; 0 is the default
+	// Trail starts the hand-designed trail, which needs no place.
+	Trail bool `json:"trail"`
 	// Continue is the id of a saved walk to carry on from; it replaces the fields above.
 	Continue string `json:"continue"`
 
@@ -81,8 +84,15 @@ func (q startRequest) point() (mapillary.Point, bool) {
 	return mapillary.Point{Lat: *q.Lat, Lon: *q.Lon}, true
 }
 
-// begin answers POST /api/walk {"imageId"}, {"lat","lon","radius"} or {"continue"}: start a walk there and return
-// its first path.
+// valid reports whether the request names a start.
+func (q startRequest) valid() bool {
+	_, onMap := q.point()
+
+	return q.Trail || q.ImageID != "" || onMap
+}
+
+// begin answers POST /api/walk {"imageId"}, {"lat","lon","radius"}, {"trail"} or {"continue"}: start a walk there and
+// return its first path.
 func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 	var body startRequest
 
@@ -94,9 +104,7 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	_, onMap := body.point()
-
-	if err != nil || body.ImageID == "" && !onMap {
+	if err != nil || !body.valid() {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return
@@ -104,16 +112,24 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 
 	cfg := walk.Config{Distance: k.events.Distance}
 
-	var ok bool
-	if onMap {
-		ok = k.generated(w, r, body, &cfg)
-	} else {
-		ok = k.photo(w, r, body, &cfg)
-	}
-
-	if ok {
+	if k.route(w, r, body, &cfg) {
 		k.install(w, r, walk.NewSession(r.Context(), cfg))
 	}
+}
+
+// route sets the walk's route and kind for what body starts, or answers why it can't and reports false.
+func (k *walks) route(w http.ResponseWriter, r *http.Request, body startRequest, cfg *walk.Config) bool {
+	if body.Trail {
+		cfg.Route, cfg.Kind = walk.TrailRoute(), walk.Trail
+
+		return true
+	}
+
+	if _, onMap := body.point(); onMap {
+		return k.generated(w, r, body, cfg)
+	}
+
+	return k.photo(w, r, body, cfg)
 }
 
 // resume turns a saved walk's id into the start at its end, heading the way it was going, or answers why it can't
@@ -322,13 +338,13 @@ func (k *walks) finish(life *walk.Lifecycle) {
 	k.closing.Go(func() { k.save(sess) })
 }
 
-// save closes the session, then writes its GPX file and index entry. A walk that never moved is dropped. A
-// failure is logged and told to the browsers; the walk is over either way.
+// save closes the session, then writes its GPX file and index entry. A walk that never moved is dropped, and so is a
+// Trail, which has no real place to save. A failure is logged and told to the browsers; the walk is over either way.
 func (k *walks) save(sess *walk.Session) {
 	sess.Close() // first: Record would wait behind a path load in flight
 
 	rec := sess.Record()
-	if rec.DistanceM <= 0 || len(rec.Points) == 0 {
+	if rec.DistanceM <= 0 || len(rec.Points) == 0 || rec.Kind == walk.Trail {
 		return
 	}
 
