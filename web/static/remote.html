@@ -20,11 +20,22 @@
     th, td { padding: .3rem .25rem; border-bottom: 1px solid #333; }
     body > * { min-width: 0; }
     #scroll { overflow-x: auto; }
+    #links { display: flex; gap: .5rem; }
+    .pill { display: flex; align-items: center; gap: .4rem; padding: .25rem .6rem; border-radius: 1rem; background: #222; font-size: .85rem; }
+    .pill::before { content: ''; width: .6rem; height: .6rem; border-radius: 50%; background: #6b7280; }
+    .pill[data-state=ok]::before { background: #22c55e; }
+    .pill[data-state=wait]::before { background: #f59e0b; animation: pulse 1s ease-in-out infinite; }
+    .pill[data-state=bad]::before { background: #ef4444; }
+    @keyframes pulse { 50% { opacity: .3; } }
     #end { background: #b91c1c; border-color: #b91c1c; }
   </style>
 </head>
 <body>
   <h1>pitpat remote</h1>
+  <div id="links">
+    <span class="pill" id="server-dot" role="status" data-state="wait">pitpat</span>
+    <span class="pill" id="tm-dot" role="status">Treadmill</span>
+  </div>
   <p id="status" role="status">Connecting…</p>
   <dl>
     <div><dt>Speed</dt><dd id="speed">--</dd></div>
@@ -131,7 +142,16 @@
     const events = new EventSource(`/api/remote/events?${new URLSearchParams({ t })}`);
     events.addEventListener('ui', (e) => { ui = JSON.parse(e.data); render(); });
     events.addEventListener('walk', (e) => { phase = JSON.parse(e.data); render(); });
-    events.onerror = () => { $('status').textContent = 'Lost contact with pitpat'; };
+    events.addEventListener('state', (e) => {
+      const s = JSON.parse(e.data);
+      $('tm-dot').dataset.state = { connected: 'ok', scanning: 'wait', disconnected: 'bad' }[s] ?? '';
+    });
+    events.onopen = () => { $('server-dot').dataset.state = 'ok'; };
+    events.onerror = () => {
+      $('status').textContent = 'Lost contact with pitpat';
+      $('server-dot').dataset.state = 'bad';
+      $('tm-dot').dataset.state = '';
+    };
     render();
   </script>
 </body>

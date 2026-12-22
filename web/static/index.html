@@ -12,6 +12,13 @@
     #banner { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); z-index: 20;
               padding: .5rem 1rem; border-radius: .5rem; background: #b45309; color: #fff; text-align: center; }
     #banner[hidden] { display: none; }
+    #tm-status { position: fixed; bottom: 1.9rem; left: 7.5rem; z-index: 10; display: flex; align-items: center; gap: .4rem;
+                 padding: .25rem .6rem; border-radius: 1rem; background: rgba(0,0,0,.55); color: #fff; font-size: .85rem; }
+    #tm-status::before, #hud-tm::before { content: ''; width: .6rem; height: .6rem; border-radius: 50%; background: #6b7280; }
+    #tm-status[data-state=connected]::before, #hud-tm[data-state=connected]::before { background: #22c55e; }
+    #tm-status[data-state=scanning]::before, #hud-tm[data-state=scanning]::before { background: #f59e0b; animation: pulse 1s ease-in-out infinite; }
+    #tm-status[data-state=disconnected]::before, #hud-tm[data-state=disconnected]::before { background: #ef4444; }
+    @keyframes pulse { 50% { opacity: .3; } }
     [hidden] { display: none !important; }
     #setup { max-width: 32rem; padding: 1rem; }
     #setup input { width: 100%; box-sizing: border-box; margin: .5rem 0; }
@@ -58,7 +65,8 @@
     #remote-pop p { margin: .4rem 0 0; }
     #hud-cast-tip[hidden] { display: none; }
     #hud-place { margin: 0; padding: .3rem .6rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .85rem; }
-    #hud-fps { position: absolute; left: .5rem; bottom: .5rem; margin: 0; padding: .1rem .5rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .75rem; font-variant-numeric: tabular-nums; }
+    #hud-tm { position: absolute; left: .5rem; bottom: .5rem; display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: rgba(0,0,0,.65); }
+    #hud-fps { position: absolute; left: 2.2rem; bottom: .5rem; margin: 0; padding: .1rem .5rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .75rem; font-variant-numeric: tabular-nums; }
     #hud-place:empty, #hud-fps:empty { display: none; }
     #minimap { width: 15rem; height: 11rem; border-radius: .5rem; overflow: hidden; }
     #player-credit, #world-credit { position: absolute; right: .5rem; bottom: .5rem; padding: .2rem .5rem; border-radius: .25rem; background: rgba(0,0,0,.6); font-size: .8rem; }
@@ -79,6 +87,7 @@
 </head>
 <body>
   <div id="banner" role="status" hidden></div>
+  <div id="tm-status" role="status" data-state="lost" hidden>No pitpat</div>
   <section id="setup" hidden>
     <h1>pitpat</h1>
     <p id="setup-intro">pitpat needs a Mapillary token to show street photos. A Generated walk, along mapped paths, needs none.</p>
@@ -146,6 +155,7 @@
       <p id="hud-place" role="status"></p>
       <div id="minimap"></div>
     </div>
+    <span id="hud-tm" role="status" data-state="lost" aria-label="Treadmill: no pitpat" title="Treadmill: no pitpat"></span>
     <p id="hud-fps"></p>
     <p id="player-credit">Street imagery ©
       <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors,
@@ -163,6 +173,15 @@
       disconnected: "Treadmill unreachable, check Bluetooth and that it's on",
     };
     const banner = document.getElementById('banner');
+    const tmStatus = document.getElementById('tm-status');
+    const hudTm = document.getElementById('hud-tm');
+    const setTm = (state, label) => {
+      tmStatus.dataset.state = hudTm.dataset.state = state;
+      tmStatus.textContent = label;
+      tmStatus.hidden = false;
+      hudTm.title = hudTm.ariaLabel = `Treadmill: ${label}`;
+    };
+    const tmLabels = { connected: 'Treadmill', scanning: 'Searching…', disconnected: 'Offline' };
     const setup = document.getElementById('setup');
     const app = document.getElementById('app');
     const settingsOpen = document.getElementById('settings-open');
@@ -277,12 +296,14 @@
       const state = JSON.parse(e.data);
       banner.textContent = banners[state] ?? '';
       banner.hidden = !(state in banners);
+      setTm(state, tmLabels[state] ?? state);
     });
 
     // EventSource retries by itself; the first state event of the new stream clears this.
     events.onerror = () => {
       banner.textContent = 'Lost contact with pitpat';
       banner.hidden = false;
+      setTm('lost', 'No pitpat');
     };
   </script>
 </body>
