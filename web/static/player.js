@@ -118,6 +118,7 @@ let reported = '';
 function reportUI() {
   const body = JSON.stringify({
     mode: player.hidden ? modeNow() : (want3d ? 'generated' : 'photo'), speedUp, canStart: Boolean(lastStart[modeNow()]),
+    turns: choosingTurns() ? junction.branches.map((b) => ({ branch: b.sequence, label: label(b), picked: b.sequence === picked })) : [],
     speed: mm('m-speed').textContent, pace: mm('m-pace').textContent, distance: mm('m-dist').textContent, time: mm('m-time').textContent,
   });
   if (body === reported) return;
@@ -331,6 +332,7 @@ events.addEventListener('command', (e) => {
   else if (cmd === 'start' && !live && lastStart[modeNow()]) start(lastStart[modeNow()]);
   else if (cmd === 'end' && live) document.getElementById('hud-end').click();
   else if (cmd === 'reverse' && live) reverseBtn.click();
+  else if (cmd === 'turn' && live && choosingTurns()) { const b = junction.branches.find((x) => x.sequence === value); if (b) choose(b); }
   else if (cmd === 'continue' && !live) resumeWalk(value, kind || 'photo');
 });
 
@@ -544,8 +546,9 @@ function hud(i) {
   if (status.textContent !== text) status.textContent = text; // a rewrite would be announced again
   status.hidden = !status.textContent;
 
-  const choosing = junction && !end;
+  const choosing = choosingTurns();
   turns.hidden = !choosing;
+  reportUI();
   if (!choosing) return turns.replaceChildren();
   if (turns.dataset.index === String(junction.index) && turns.dataset.picked === String(picked)) return;
   turns.dataset.index = junction.index;
@@ -560,6 +563,8 @@ function hud(i) {
     return btn;
   }));
 }
+
+function choosingTurns() { return Boolean(junction) && !end; }
 
 function label(b) {
   const deg = Math.round(Math.abs(b.turnDeg));

@@ -351,6 +351,7 @@ func Test_validCommand(t *testing.T) {
 		{"speed", "3"},
 		{"speed", "4"},
 		{"continue", "2026-12-01T09-00-00"},
+		{"turn", "seqB"},
 	} {
 		require.True(t, validCommand(c[0], c[1]), c[0]+" "+c[1])
 	}
@@ -366,6 +367,7 @@ func Test_validCommand(t *testing.T) {
 		{"speed", "0"},
 		{"speed", "5"},
 		{"continue", ""},
+		{"turn", ""},
 	} {
 		require.False(t, validCommand(c[0], c[1]), c[0]+" "+c[1])
 	}
