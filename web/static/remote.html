@@ -40,6 +40,7 @@
     <button type="button" id="start">Start walk</button>
     <button type="button" id="end">End walk</button>
   </div>
+  <div class="row" id="turns" role="group" aria-label="Which way at the junction" hidden></div>
   <button type="button" id="reverse">↺ Reverse</button>
   <div class="row" role="group" aria-label="How much faster than the belt the view moves">
     <button type="button" data-speed="1">×1</button>
@@ -81,6 +82,16 @@
       $('start').disabled = !ui || walking() || !ui.canStart;
       $('end').disabled = !walking();
       $('reverse').disabled = !walking();
+      const turns = (walking() && ui?.turns) || [];
+      $('turns').hidden = turns.length === 0;
+      $('turns').replaceChildren(...turns.map((x) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = x.label;
+        b.setAttribute('aria-pressed', String(x.picked));
+        b.addEventListener('click', () => send('turn', x.branch));
+        return b;
+      }));
     }
 
     const KM_PER_MILE = 1.609344;

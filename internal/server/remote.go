@@ -239,7 +239,7 @@ func svg(modules [][]bool) string {
 	return b.String()
 }
 
-// command answers POST /api/remote/command: it passes mode, start, end, reverse, speed and continue on to the main page.
+// command answers POST /api/remote/command: it passes mode, start, end, reverse, speed, turn and continue on to the main page.
 func (r *remote) command(w http.ResponseWriter, req *http.Request) {
 	var c struct {
 		Cmd   string `json:"cmd"`
@@ -276,13 +276,20 @@ func validCommand(cmd, value string) bool {
 		return value == ""
 	case "mode":
 		return value == "photo" || value == "generated"
-	case "continue":
-		return value != "" // the id is checked against the history
+	case "continue", "turn":
+		return value != "" // the id is checked against the history, the branch against the junction on the main page
 	case "speed":
 		return value == "1" || value == "2" || value == "3" || value == "4"
 	}
 
 	return false
+}
+
+// turn is one way on at a junction, as the phone lists it.
+type turn struct {
+	Branch string `json:"branch"`
+	Label  string `json:"label"`
+	Picked bool   `json:"picked"`
 }
 
 // ui answers PUT /api/ui: the main page tells what it shows, for the phone to show too.
@@ -295,6 +302,7 @@ func (r *remote) ui(w http.ResponseWriter, req *http.Request) {
 		Pace     string `json:"pace"`
 		Distance string `json:"distance"`
 		Time     string `json:"time"`
+		Turns    []turn `json:"turns"`
 	}
 
 	err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxBody)).Decode(&s)
