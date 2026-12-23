@@ -1,7 +1,7 @@
 // The materials of the Trail: photographed ground and rock, leaves that glow against the sun, water that mirrors the
 // far shore, and one sunlit haze over all of it.
 import * as THREE from './vendor/three/three.module.min.js';
-import { PATH_M } from './trail-land.js';
+import { angle, BRIDGE_AT_M, PATH_M, shoreM, STREAM_FROM } from './trail-land.js';
 
 // Where the light comes from: the bearing (clockwise from straight ahead at the start, -z) and height of the sun in the pictures of
 // tools/trail/art.py. It shines from a little higher than it is seen, so the shadows leave some light on the path.
@@ -74,7 +74,7 @@ const facing = 'normal = normalize(vNormal);';
 
 const groundDeclares = `
   uniform sampler2D pathMap, pathBumps, grassMap, grassBumps, forestMap, forestBumps, shoreMap, shoreBumps;
-  varying float vOff, vBirch, vMeadow;
+  varying float vOff, vBirch, vMeadow, vStream;
   vec4 share;
   vec2 alongX, alongY; // how fast the place changes from pixel to pixel
   // Smooth noise, 0 to 1, with bumps a meter apart.
@@ -95,7 +95,9 @@ const groundColour = `
   float blot = texture2D(forestMap, at / 11.0).g + texture2D(forestMap, at.yx / 3.7).g; // uneven edges and tints
   blot = clamp((blot - 0.3) * 1.6, 0.0, 1.0);
   float beaten = 1.0 - smoothstep(${(PATH_M - 0.45).toFixed(2)}, ${(PATH_M + 0.75).toFixed(2)}, abs(vOff) + 0.9 * (blot - 0.5));
-  float wet = smoothstep(0.62, 0.2, vWorld.y + 0.35 * (blot - 0.5)) * step(0.0, vOff);
+  beaten *= 1.0 - vStream;
+  // pebbles by the lake and all down the stream's bed
+  float wet = max(smoothstep(0.62, 0.2, vWorld.y + 0.35 * (blot - 0.5)) * step(0.0, vOff), smoothstep(0.2, 0.8, vStream + 0.6 * (blot - 0.5)));
   // the forest floor starts beside the path, but behind the meadow where that is, and is all over the birch wood
   float wood = smoothstep(3.5, 9.0, -vOff + 6.0 * (blot - 0.5) - 40.0 * vMeadow);
   float litter = vBirch * (0.55 + 0.45 * blot);
@@ -110,6 +112,7 @@ const groundColour = `
     + kind(grassMap, at, 2.4, share.w) * mix(vec3(0.95, 1.0, 0.7), vec3(0.95, 1.08, 0.5), vMeadow);
   ground *= 0.78 + 0.44 * blot;
   ground *= mix(1.0, 0.45, smoothstep(0.16, 0.02, vWorld.y) * step(0.0, vOff)); // damp beside the water
+  ground *= 1.0 - 0.25 * vStream; // and beside the stream
   // the meadow's flowers, in drifts, where they are too far off to be drawn one by one
   float off = distance(vWorld, cameraPosition);
   // past the drawn blades the meadow keeps their dark tufts, fading before they would shimmer
@@ -147,6 +150,13 @@ const rockNormal = `
     + 0.9 * (sides.x * vec3(0.0, bx.y, bx.x) + sides.y * vec3(by.x, 0.0, by.y) + sides.z * vec3(bz.x, bz.y, 0.0));
   normal = normalize((viewMatrix * vec4(lie, 0.0)).xyz);`;
 
+// A number from 0 to 1 for each corner of the noise's lattice, good far from 0 too.
+const HASH = `float hash(vec2 p) {
+        vec3 q = fract(p.xyx * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }`;
+
 // looks gives the Trail's materials. manager follows the loading of their pictures.
 export function looks(manager, anisotropy, time) {
   const loader = new THREE.TextureLoader(manager);
@@ -168,7 +178,8 @@ export function looks(manager, anisotropy, time) {
     pathMap: load('path'), pathBumps: bumps('path'), grassMap: load('grass'), grassBumps: bumps('grass'),
     forestMap: load('forest'), forestBumps: bumps('forest'), shoreMap: load('shore'), shoreBumps: bumps('shore'),
   }, 'ground', {
-    vertex: 'attribute float off, birch, meadow;\nvarying float vOff, vBirch, vMeadow;', place: 'vOff = off; vBirch = birch; vMeadow = meadow;', still: true,
+    vertex: 'attribute float off, birch, meadow, stream;\nvarying float vOff, vBirch, vMeadow, vStream;',
+    place: 'vOff = off; vBirch = birch; vMeadow = meadow; vStream = stream;', still: true,
     declare: groundDeclares, colour: groundColour, normal: groundNormal,
   });
   materials.rock = drawn(new THREE.MeshLambertMaterial(), { ...all, rockMap: load('rock'), rockBumps: bumps('rock') }, 'rock',
@@ -179,6 +190,10 @@ export function looks(manager, anisotropy, time) {
   const birch = birchBark();
   textures.push(birch);
   materials.birchBark = drawn(new THREE.MeshLambertMaterial({ map: birch, color: 0xd8d4cc }), all, 'birch bark', { still: true });
+
+  const wood = woodGrain();
+  textures.push(wood);
+  materials.wood = drawn(new THREE.MeshLambertMaterial({ map: wood }), all, 'wood', { still: true });
 
   const leafy = (map, name, much) => {
     const m = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true });
@@ -270,11 +285,7 @@ export function looks(manager, anisotropy, time) {
       varying float vDepth;
       varying vec4 vMirror;
       ${air}
-      float hash(vec2 p) {
-        vec3 q = fract(p.xyx * 0.1031);
-        q += dot(q, q.yzx + 33.33);
-        return fract((q.x + q.y) * q.z);
-      }
+      ${HASH}
       // The slope of smooth noise at p.
       vec2 slope(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -311,6 +322,45 @@ export function looks(manager, anisotropy, time) {
       }`,
   });
 
+  // The stream's water, its ripples and streaks of foam running down it to the lake.
+  materials.stream = new THREE.ShaderMaterial({
+    uniforms: all, transparent: true, side: THREE.DoubleSide,
+    vertexShader: `attribute vec2 flow;
+      varying vec2 vFlow;
+      varying vec3 vWorld;
+      void main() {
+        vFlow = flow;
+        vWorld = position;
+        gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `uniform float time;
+      varying vec2 vFlow;
+      ${air}
+      ${HASH}
+      float spots(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        vec4 q = vec4(hash(i), hash(i + vec2(1.0, 0.0)), hash(i + vec2(0.0, 1.0)), hash(i + 1.0));
+        return mix(mix(q.x, q.y, f.x), mix(q.z, q.w, f.x), f.y);
+      }
+      void main() {
+        vec3 ray = normalize(vWorld - cameraPosition);
+        // vFlow.y grows towards the lake, so what is taken time behind it moves that way
+        float run = vFlow.y - time * 1.2;
+        float ripple = spots(vec2(vFlow.x * 3.2, run * 1.4)) + spots(vec2(vFlow.x * 6.0 + 9.0, (vFlow.y - time * 1.7) * 2.8)) - 1.0;
+        float shine = 0.04 + 0.7 * pow(1.0 - clamp(-ray.y + 0.12 * ripple, 0.0, 1.0), 4.0);
+        vec3 colour = mix(vec3(0.012, 0.04, 0.03), vec3(0.22, 0.34, 0.45), shine);
+        colour *= 1.0 + 0.6 * ripple; // the ripples' own light and shade
+        float foam = 0.7 * smoothstep(0.25, 0.65, ripple) * smoothstep(0.35, 0.65, spots(vec2(vFlow.x * 2.6, run * 0.5)));
+        colour = mix(colour, vec3(0.65, 0.7, 0.72), foam);
+        float ends = smoothstep(${STREAM_FROM.toFixed(1)}, ${(STREAM_FROM + 12).toFixed(1)}, vFlow.y) * (1.0 - smoothstep(${(shoreM(angle(BRIDGE_AT_M)) - 2).toFixed(2)}, ${shoreM(angle(BRIDGE_AT_M)).toFixed(2)}, vFlow.y));
+        ends *= 1.0 - smoothstep(2.0, 3.0, abs(vFlow.x)); // and soft at the sides, where no bank hides them
+        gl_FragColor = vec4(hazy(colour), ends * clamp(0.6 + 0.35 * shine + foam, 0.0, 0.95));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+
   function dispose() {
     for (const m of Object.values(materials)) {
       m.shadow?.dispose();
@@ -319,6 +369,25 @@ export function looks(manager, anisotropy, time) {
     textures.forEach((t) => t.dispose());
   }
   return { ...materials, mirror, mirrorAt, dispose };
+}
+
+// Weathered planks' grain, running along the picture, drawn here.
+function woodGrain() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#86694a';
+  g.fillRect(0, 0, 256, 64);
+  let k = 7;
+  const next = () => (k = (k * 16807 + 11) % 2147483647) / 2147483647;
+  for (let i = 0; i < 220; i++) {
+    g.fillStyle = next() < 0.6 ? `rgba(48,32,20,${0.15 + 0.4 * next()})` : `rgba(178,160,134,${0.15 + 0.3 * next()})`;
+    g.fillRect(next() * 300 - 44, next() * 64, 20 + next() * 130, 0.5 + next() * 1.6);
+  }
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 // White bark with dark scars, drawn here.

@@ -27,6 +27,26 @@ export function parts(s) {
   return { birch: share(m, PARTS_M.birch), meadow: share(m, PARTS_M.meadow) };
 }
 
+// A stream comes down from the wood and runs into the lake, and the path crosses it BRIDGE_AT_M into the lap on a
+// wooden bridge.
+export const BRIDGE_AT_M = 500;
+export const BRIDGE_M = 10; // long
+const DECK_M = 2.8; // wide
+export const STREAM_FROM = -115; // meters off the path: inland, the stream starts hidden among the trees
+const BED_M = 1.2; // from the stream's middle the bed is flat this far,
+const BANK_M = 4.4; // and the banks are as high as the land this far from it
+
+// Growing steps from a to b: fine meters near 0, wider by grow for each meter more than still away from it.
+export function steps(a, b, fine, grow, still = 0) {
+  const out = [];
+  const step = (x) => fine + grow * Math.max(0, Math.abs(x) - still);
+  for (let x = 0; x < b; x += step(x)) out.push(x);
+  out.push(b);
+  for (let x = -fine; x > a; x -= step(x)) out.unshift(x);
+  out.unshift(a);
+  return out;
+}
+
 // The path's distance from the middle, before it is sized to LENGTH_M: an oval, longer the way the walk sets out, with
 // bends. Each wave is [how high, how many a lap, where it starts].
 const WAVES = [[0.25, 2, -Math.PI / 2], [0.03, 5, 0.4], [0.016, 11, 1.3]];
@@ -75,12 +95,15 @@ export const along = (s) => at(angle(s), 0);
 export const middleM = (a) => (size * shape(a)) / skew(a);
 // In the birch wood it is at least WOOD_SHORE_M, for the birches that hide the lake.
 const WOOD_SHORE_M = 8.5;
-export const shoreM = (a) => {
-  const wide = 6.6 + 2.6 * Math.sin(8 * a + 0.6) + 1.1 * Math.sin(21 * a);
+// How many meters of the lap are walked at the angle a.
+const walked = (a) => {
   const k = (((a / ROUND) * SUMS) % SUMS + SUMS) % SUMS;
   const i = Math.floor(k);
-  const m = (sums[i] + (sums[i + 1] - sums[i]) * (k - i)) * size; // walked at the angle a
-  return wide + Math.max(0, WOOD_SHORE_M - wide) * share(m, PARTS_M.birch);
+  return (sums[i] + (sums[i + 1] - sums[i]) * (k - i)) * size;
+};
+export const shoreM = (a) => {
+  const wide = 6.6 + 2.6 * Math.sin(8 * a + 0.6) + 1.1 * Math.sin(21 * a);
+  return wide + Math.max(0, WOOD_SHORE_M - wide) * share(walked(a), PARTS_M.birch);
 };
 
 // turn goes the share t of the way from the heading yaw to another, the short way round; there may be no yaw yet.
@@ -115,10 +138,15 @@ export function noise(x, y) {
   return top * (1 - v) + (lattice(i, j + 1) * (1 - u) + lattice(i + 1, j + 1) * u) * v;
 }
 
-// height is the ground's at x, z; below 0 it is the bed of the lake.
-export function height(x, z) {
-  const [a, off] = lie(x, z);
-  const path = 1.35 + 0.35 * Math.sin(4 * a) + 0.2 * Math.sin(10 * a);
+// The path's height at the angle a, m meters into the lap. It is level over the bridge and a little way off it.
+const rise = (a) => 1.35 + 0.35 * Math.sin(4 * a) + 0.2 * Math.sin(10 * a);
+const LEVEL = rise(angle(BRIDGE_AT_M));
+const pathY = (a, m) => LEVEL + (rise(a) - LEVEL) * smooth(8, 14, Math.abs(m - BRIDGE_AT_M));
+export const DECK_Y = LEVEL - 0.05; // as high as the ground in the middle of the path
+
+// The land as it would be without the stream.
+function land(x, z, a, off) {
+  const path = pathY(a, walked(a));
   const rough = smooth(PATH_M, PATH_M + 2, Math.abs(off));
   const bumps = rough * (0.5 * noise(x / 3.1, z / 3.1) + 0.16 * noise(x / 0.9, z / 0.9) - 0.3);
   if (off <= 0) {
@@ -133,6 +161,144 @@ export function height(x, z) {
   const t = (off - 1.7) / (shore - 1.7);
   if (t < 1) return path * (1 - smooth(0, 1, t) * 0.55 - 0.45 * Math.max(0, t) ** 2) + bumps * Math.max(0, 1 - t) - 0.05 * (1 - rough);
   return Math.max(-4, -0.28 * (off - shore) + 0.25 * bumps);
+}
+
+// The stream winds as it comes down, but runs straight where the path crosses it.
+const wander = (off) => 5 * smooth(3, 25, Math.abs(off)) * Math.sin(off / 11);
+const centreM = (off) => BRIDGE_AT_M + wander(off);
+// streamPlace is the place d meters along the path from the stream's middle, off meters right of the path.
+export function streamPlace(off, d) {
+  const middle = middleM(angle(centreM(off)));
+  return at(angle(centreM(off) + (d * middle) / (middle - off)), off);
+}
+// The way the path heads s meters into the walk, a meter long.
+const tangent = (s) => {
+  const [[x, z], [bx, bz]] = [along(s - 0.5), along(s + 0.5)];
+  const long = Math.hypot(bx - x, bz - z);
+  return [(bx - x) / long, (bz - z) / long];
+};
+// square is the place off meters right of the path, square to it, s meters into the walk.
+export function square(s, off) {
+  const [[x, z], [tx, tz]] = [along(s), tangent(s)];
+  return [x - tz * off, z + tx * off];
+}
+// onDeck says whether x, z is within reach meters of the deck, which lies square to the path.
+function onDeck(x, z, reach) {
+  const [a, off] = lie(x, z);
+  let m = walked(a);
+  if (Math.abs(m - BRIDGE_AT_M) > 20) return false;
+  const [[px, pz], [tx, tz]] = [along(m), tangent(m)];
+  const side = (z - pz) * tx - (x - px) * tz;
+  m += (x - px) * tx + (z - pz) * tz;
+  return Math.abs(side) <= DECK_M / 2 + reach && Math.abs(m - BRIDGE_AT_M) <= BRIDGE_M / 2 + reach;
+}
+// How far the place at the angle a, off meters off the path, is from the stream's middle.
+function fromStream(a, off) {
+  const m = walked(a) - centreM(off);
+  if (Math.abs(m) > 40 || off < STREAM_FROM) return Infinity;
+  const middle = middleM(a);
+  return Math.abs(m) * ((middle - off) / middle);
+}
+export const streamD = (x, z) => fromStream(...lie(x, z));
+
+// The water's height every WATER_STEP meters from the spring to the lake: under the land all the way, and never level.
+const MOUTH_M = shoreM(angle(BRIDGE_AT_M));
+const WATER_STEP = 0.5;
+const levels = [];
+for (let off = STREAM_FROM, y = Infinity; off < MOUTH_M + WATER_STEP; off += WATER_STEP) {
+  const [x, z] = streamPlace(off, 0);
+  // at most this high: gently up into the wood, and down to the lake's own level at the shore
+  const most = off < -2 ? 0.55 + 0.07 * (-2 - off) : (0.55 * (MOUTH_M - off)) / (MOUTH_M + 2);
+  y = Math.max(0, Math.min(y - 0.002, most, off < -4 ? land(x, z, ...lie(x, z)) - 0.6 : most));
+  levels.push(y);
+}
+// waterY is the height of the stream's water off meters right of the path.
+export function waterY(off) {
+  const k = Math.min(levels.length - 1.001, Math.max(0, (off - STREAM_FROM) / WATER_STEP));
+  const i = Math.floor(k);
+  return levels[i] + (levels[i + 1] - levels[i]) * (k - i);
+}
+
+// ground is the land's height at x, z, with the stream's bed cut into it; below 0 it is under the lake.
+export function ground(x, z) {
+  const [a, off] = lie(x, z);
+  const y = land(x, z, a, off);
+  const d = fromStream(a, off);
+  if (d > BANK_M + 3 || off >= MOUTH_M + 1) return y;
+  const water = waterY(off);
+  // the bed is deeper up in the wood, where the land is drawn with fewer corners
+  const bed = water - 0.22 - 0.3 * smooth(8, 30, -off);
+  // low ground is raised to hold the water, but not out in the lake
+  const bank = y + Math.max(0, water + 0.25 - y) * smooth(MOUTH_M, MOUTH_M - 3, off) * (1 - smooth(BANK_M, BANK_M + 3, d));
+  const cut = bed + (bank - bed) * smooth(BED_M, BANK_M, d);
+  // the bed starts gently up in the wood, and runs out into the lake's
+  return y + (cut - y) * smooth(STREAM_FROM, STREAM_FROM + 12, off) * smooth(MOUTH_M + 1, MOUTH_M - 1, off);
+}
+
+// The land is drawn as a mesh: a column of points for each of COLUMNS meters right of the path, out into the lake as far
+// as the water lets the bed be seen, and a row for each of ROWS meters into the lap, closer together by the stream.
+export const COLUMNS = steps(-190, 40, 0.36, 0.07, 1.5);
+const ROW_M = 1.1;
+export const ROWS = [];
+for (let s = 0; s < LENGTH_M - ROW_M / 2; s += Math.abs(s - BRIDGE_AT_M) < 16 ? 0.4 : ROW_M) ROWS.push(s);
+// The columns are meters apart up in the wood, so near the stream the rows bend with it: each then meets the stream's
+// middle at the same place across, and no flat stretch of the mesh spans from bed to bank over the water.
+export const landPoint = (s, off) => at(angle(s + wander(off) * (1 - smooth(10, 40, Math.abs(s - BRIDGE_AT_M)))), off);
+// triangles joins rows of width points each into a mesh, the last row to the first.
+export function triangles(rows, width) {
+  const index = [];
+  for (let j = 0; j < rows; j++) {
+    const ahead = ((j + 1) % rows) * width;
+    for (let i = 1; i < width; i++) {
+      const [a, b, c, d] = [ahead + i - 1, ahead + i, j * width + i, j * width + i - 1];
+      index.push(a, d, c, a, c, b);
+    }
+  }
+  return index;
+}
+// The meters off the path of the stream's water's rows: the land's columns, down to where it meets the lake.
+export const STREAM_ROWS = [...COLUMNS.filter((off) => off > STREAM_FROM && off < MOUTH_M), MOUTH_M];
+
+// height is what the walker stands on at x, z: the bridge's deck or the ground.
+export function height(x, z) {
+  return onDeck(x, z, 0) ? DECK_Y : ground(x, z);
+}
+
+// clear says whether a thing at x, z is out of the stream, whose middle it keeps wet meters from, and off the bridge,
+// which it keeps reach meters from.
+function clear(x, z, wet, reach) {
+  return streamD(x, z) > wet && !onDeck(x, z, reach);
+}
+
+// bridge gives the wooden beams of the bridge: each len meters along the path, wide across it and high, with its middle
+// at x, y, z, s meters into the lap and off meters right of the path, and turned by yaw. Those that run along the path
+// reach from one place beside it to the next, so that they meet on its bends.
+export function bridge() {
+  const beams = [];
+  const beam = (kind, m, off, y, len, wide, high) => {
+    const s = BRIDGE_AT_M + m;
+    const lengthwise = len > 1;
+    const [x, z] = square(s, off);
+    const [[ax, az], [bx, bz]] = lengthwise ? [square(s - 1, off), square(s + 1, off)] : [square(s - 0.5, 0), square(s + 0.5, 0)];
+    const yaw = Math.atan2(ax - bx, az - bz);
+    beams.push({ kind, s, off, y, wide, high, yaw, ...(lengthwise
+      ? { x: (ax + bx) / 2, z: (az + bz) / 2, len: Math.hypot(bx - ax, bz - az) + 0.02 }
+      : { x, z, len }) });
+  };
+  for (let k = 0; k < 40; k++) beam('plank', -BRIDGE_M / 2 + (k + 0.5) / 4, 0, DECK_Y - 0.03, 0.235, DECK_M, 0.08);
+  for (const off of [-1.33, 1.33]) {
+    for (let k = 0; k <= 5; k++) beam('post', -BRIDGE_M / 2 + 2 * k, off, DECK_Y + 0.46, 0.12, 0.12, 1.16);
+    for (let k = 0; k < 5; k++) {
+      const m = -BRIDGE_M / 2 + 2 * k + 1;
+      beam('rail', m, off, DECK_Y + 1.06, 2.02, 0.14, 0.09);
+      beam('rail', m, off, DECK_Y + 0.6, 2.02, 0.06, 0.1);
+      beam('stringer', m, off * 0.82, DECK_Y - 0.18, 2.02, 0.18, 0.22);
+    }
+    // the trestles stand in the banks, either side of the water
+    for (const m of [-2.7, 2.7]) beam('trestle', m, off * 0.82, DECK_Y - 1, 0.22, 0.22, 1.5);
+  }
+  for (const m of [-2.7, 2.7]) beam('trestle', m, 0, DECK_Y - 0.36, 0.24, DECK_M - 0.2, 0.16);
+  return beams;
 }
 
 // Grass, flowers and pebbles are far too many to make for a whole lap: they are made by stretches of the trail, only
@@ -160,7 +326,7 @@ export function smalls(piece) {
         const side = next() < 0.5 ? -1 : 1;
         const off = side * (0.75 + 1.3 * next() ** 1.6);
         return item(at(angle(anywhere()), off), 0.02 + 0.07 * next() ** 3, 0.1);
-      }),
+      }).filter((p) => clear(p.x, p.z, 2.2, 0.2)),
     };
   }
   const grass = [];
@@ -180,6 +346,7 @@ export function smalls(piece) {
     // bare spots grow with the meters up the slope; the meadow has fewer, the wood more
     const bare = (left ? 0.017 * Math.max(0, -off - 6) * (1 - meadow) : 0) + 0.27 * birch - 0.08 * meadow;
     if (patch < 0.38 + bare - 0.1 * next()) continue;
+    if (!clear(x, z, 2.3, 0.3)) continue;
     const y = height(x, z);
     if (y < 0.13) continue;
     const near = Math.min(1, 0.42 + (Math.abs(off) - 1.25) * 0.4); // trodden short beside the path
@@ -290,7 +457,20 @@ export function plant() {
     if (thin() < 0.85 * parts(s).meadow) continue;
     if (-off - size * 0.7 > 1.8) stone(s, off, size, 0.16);
   }
-  return { trees, rocks };
+  // Stones line the stream's banks.
+  const bank = random(500);
+  for (let off = -45; off < MOUTH_M; off += 1.3) {
+    for (const side of [-1, 1]) {
+      const size = 0.18 + 0.65 * bank() ** 2.5;
+      const [x, z] = streamPlace(off + bank(), side * (2.2 + size + 0.7 * bank()));
+      rocks.push({ kind: `rock${Math.floor(bank() * 4)}`, s: walked(lie(x, z)[0]), x, z, size, turn: bank() * 6.283, tint: bank(), sink: 0.25 });
+    }
+  }
+  // Taken out only now, so that the rest stand where they would without the stream.
+  return {
+    trees: trees.filter((t) => clear(t.x, t.z, 3, 3.8 * t.size)),
+    rocks: rocks.filter((r) => clear(r.x, r.z, 2.1 + 0.85 * r.size, 1.05 * r.size)),
+  };
 }
 
 // tend keeps live, a map from a piece to what make(piece) made of it, to the pieces of the stretches whose middle is less
