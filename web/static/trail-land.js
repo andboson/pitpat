@@ -422,6 +422,8 @@ export function smalls(piece) {
       grow(wild, wildLeast + 0.7 * next());
     }
   }
+  // Far off and on a slow chip only the first of each list are drawn: the verge's extra ones must be among them.
+  if (verge) for (const list of [grass, ...Object.values(found)]) list.sort((a, b) => a.turn - b.turn);
   return { [`grass${part}`]: grass, ...found };
 }
 
