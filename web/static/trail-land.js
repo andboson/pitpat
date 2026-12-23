@@ -111,3 +111,56 @@ export function height(x, z) {
   if (t < 1) return path * (1 - smooth(0, 1, t) * 0.55 - 0.45 * Math.max(0, t) ** 2) + bumps * Math.max(0, 1 - t) - 0.05 * (1 - rough);
   return Math.max(-4, -0.28 * (off - shore) + 0.25 * bumps);
 }
+
+// Grass, flowers and pebbles are far too many to make for a whole lap: they are made by stretches of the trail, each
+// from its own random numbers, and only those near the walker.
+export const STRETCH_M = 8;
+const STRETCHES = LENGTH_M / STRETCH_M;
+const GRASS_TRIES = 343000 / STRETCHES; // most come to nothing: the ground there is bare or under water
+const PEBBLES = 10000 / STRETCHES;
+
+// smalls are the small items of the stretch n of a lap, counted from 0, by kind: the same on every lap and every walk.
+export function smalls(n) {
+  const next = random(n + 1);
+  const out = { grass0: [], grass1: [], grass2: [], lupin: [], daisy: [], pebble: [] };
+  const anywhere = () => angle((n + next()) * STRETCH_M);
+  const item = ([x, z], size, sink) => ({ x, z, size, turn: next() * 6.283, tint: next(), sink });
+  for (let k = 0; k < PEBBLES; k++) {
+    const side = next() < 0.5 ? -1 : 1;
+    const off = side * (0.75 + 1.3 * next() ** 1.6);
+    out.pebble.push(item(at(anywhere(), off), 0.02 + 0.07 * next() ** 3, 0.1));
+  }
+  for (let k = 0; k < GRASS_TRIES; k++) {
+    const left = next() < 0.62;
+    const a = anywhere();
+    const off = left ? -(1.25 + 17 * next() ** 1.7) : 1.25 + next() ** 1.15 * (shoreM(a) - 1.5);
+    const [x, z] = at(a, off);
+    const patch = noise(x / 2.6 + 11, z / 2.6) * 0.65 + noise(x / 9 + 5, z / 9) * 0.5;
+    if (patch < 0.38 + (left ? 0.017 * Math.max(0, -off - 6) : 0) - 0.1 * next()) continue;
+    if (height(x, z) < 0.13) continue;
+    const near = Math.min(1, 0.42 + (Math.abs(off) - 1.25) * 0.4); // trodden short beside the path
+    out[`grass${k % 3}`].push(item([x, z], near * (0.6 + 0.75 * patch * (0.6 + 0.6 * next())), 0));
+    if (Math.abs(off) < 1.7 || Math.abs(off) > 11) continue;
+    const bloom = noise(x / 4.2 + 60, z / 4.2);
+    const beside = [x + 0.1, z];
+    if (bloom > 0.72 && next() < 0.16) out.lupin.push(item(beside, 0.75 + 0.6 * next(), 0));
+    else if (bloom < 0.27 && next() < 0.2) out.daisy.push(item(beside, 0.7 + 0.6 * next(), 0));
+  }
+  return out;
+}
+
+// tend keeps live, a map from a stretch of the lap to what make(stretch) made of it, to the stretches whose middle is
+// less than behind meters behind the walker, s meters into the walk, or less than ahead meters ahead. It makes those
+// that are missing and gives the others to free.
+export function tend(live, s, behind, ahead, make, free) {
+  const wanted = new Set();
+  for (let k = Math.floor((s - behind) / STRETCH_M - 0.5) + 1; (k + 0.5) * STRETCH_M < s + ahead; k++) {
+    wanted.add(((k % STRETCHES) + STRETCHES) % STRETCHES);
+  }
+  for (const [n, made] of live) {
+    if (wanted.has(n)) continue;
+    free(made);
+    live.delete(n);
+  }
+  for (const n of wanted) if (!live.has(n)) live.set(n, make(n));
+}

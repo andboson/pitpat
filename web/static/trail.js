@@ -4,7 +4,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { keepUp, watch } from './pace.js';
 import { rendererFor } from './renderer.js';
-import { along, angle, at, height, LENGTH_M, middleM, noise, random, shoreM, turn } from './trail-land.js';
+import { along, angle, at, height, LENGTH_M, middleM, noise, random, shoreM, smalls, STRETCH_M, tend, turn } from './trail-land.js';
 import { LIGHT, looks } from './trail-looks.js';
 import { birchCrown, daisy, firCrown, grassClump, lupin, rock, spire, trunk } from './trail-plants.js';
 
@@ -16,9 +16,11 @@ const SHADOW_M = 42; // half the side of the square around the walker that has s
 const SHADOW_PX = 2048;
 const MIRROR_SHARE = 0.4; // of the view's width and height, for the picture the water mirrors
 const ROW_M = 1.1; // between the rows of points across the land
-const CHUNK_M = 16; // plants are drawn and left out by stretches of the trail this long
+const CHUNK_M = 16; // trees are drawn by stretches of the trail this long, and small plants this far behind the walker
 const FINE_M = 38; // nearer trees have all their boughs
+const DISTANT_M = 90; // trees beside the path farther from the eye than this, across the lake, get the far shapes
 const GRASS_M = 46;
+const PEBBLES_M = 26;
 const BED_M = 40; // how far right of the path the lake's bed is drawn: farther out the water hides it
 // What a graphics chip too slow for it all gets instead, step by step: the share of the pixels' width and height, of the
 // grass, how near trees have all their boughs, and every how many frames the mirror and the shadows are drawn.
@@ -68,7 +70,7 @@ function sheet(offs, y, extras) {
   return g;
 }
 
-// Where everything stands: lists of {s, x, z, size, turn, tint, ...}, s meters into the lap, the same on every walk.
+// Where the trees and rocks stand: lists of {s, x, z, size, turn, tint, ...}, s meters into the lap, the same on every walk.
 function plant() {
   const next = random(20261222);
   const trees = [];
@@ -134,32 +136,7 @@ function plant() {
     const size = 0.4 + 3.4 * next() ** 3;
     if (-off - size * 0.7 > 1.8) stone(next() * LENGTH_M, off, size, 0.16);
   }
-  const pebbles = [];
-  for (let k = 0; k < 10000; k++) {
-    const side = next() < 0.5 ? -1 : 1;
-    const off = side * (0.75 + 1.3 * next() ** 1.6);
-    pebbles.push({ kind: 'pebble', ...spot(next() * LENGTH_M, off), size: 0.02 + 0.07 * next() ** 3, turn: next() * 6.283, tint: next(), sink: 0.1 });
-  }
-
-  const grass = [];
-  const flowers = [];
-  for (let k = 0; k < 343000; k++) {
-    const s = next() * LENGTH_M;
-    const left = next() < 0.62;
-    const off = left ? -(1.25 + 17 * next() ** 1.7) : 1.25 + next() ** 1.15 * (shoreM(angle(s)) - 1.5);
-    const place = spot(s, off);
-    const { x, z } = place;
-    const patch = noise(x / 2.6 + 11, z / 2.6) * 0.65 + noise(x / 9 + 5, z / 9) * 0.5;
-    if (patch < 0.38 + (left ? 0.017 * Math.max(0, -off - 6) : 0) - 0.1 * next()) continue;
-    if (height(x, z) < 0.13) continue;
-    const near = Math.min(1, 0.42 + (Math.abs(off) - 1.25) * 0.4); // trodden short beside the path
-    grass.push({ kind: `grass${k % 3}`, ...place, size: near * (0.6 + 0.75 * patch * (0.6 + 0.6 * next())), turn: next() * 6.283, tint: next(), sink: 0 });
-    if (Math.abs(off) < 1.7 || Math.abs(off) > 11) continue;
-    const bloom = noise(x / 4.2 + 60, z / 4.2);
-    if (bloom > 0.72 && next() < 0.16) flowers.push({ kind: 'lupin', ...place, x: x + 0.1, size: 0.75 + 0.6 * next(), turn: next() * 6.283, tint: next(), sink: 0 });
-    else if (bloom < 0.27 && next() < 0.2) flowers.push({ kind: 'daisy', ...place, x: x + 0.1, size: 0.7 + 0.6 * next(), turn: next() * 6.283, tint: next(), sink: 0 });
-  }
-  return { trees, stones: [...rocks, ...pebbles], grass, flowers };
+  return { trees, rocks };
 }
 
 // createTrail draws a walk along the trail on canvas. It throws when the browser has no WebGL.
@@ -228,7 +205,6 @@ export function createTrail(canvas) {
   const turned = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const colour = new THREE.Color();
-  const instanced = [];
   // One mesh for each part of a shape, with all of list, which stand in one stretch of the trail.
   function put(kind, lod, list, { shadow = false, mirrored = false, tint = 0.3 } = {}) {
     return (shapes[kind][lod] ?? shapes[kind].near).map(([geometry, material]) => {
@@ -245,7 +221,6 @@ export function createTrail(canvas) {
       if (material.shadow) m.customDepthMaterial = material.shadow;
       if (mirrored) m.layers.enable(MIRRORED);
       scene.add(m);
-      instanced.push(m);
       return m;
     });
   }
@@ -263,10 +238,10 @@ export function createTrail(canvas) {
     }
   }
 
-  const { trees, stones, grass, flowers } = plant();
-  const switched = []; // [meters into the lap of the stretch, meshes shown near by, meshes shown far off]
+  const { trees, rocks } = plant();
+  const switched = []; // [meters into the lap of the stretch, meshes shown near by, meshes shown farther off, kind]
   chunks(trees.filter((t) => !t.far), CHUNK_M, (kind, mid, list) => {
-    switched.push([mid, put(kind, 'near', list, { shadow: true, mirrored: false }), put(kind, 'mid', list, { mirrored: true })]);
+    switched.push([mid, put(kind, 'near', list, { shadow: true, mirrored: false }), put(kind, 'mid', list, { mirrored: true }), kind]);
   });
   chunks(trees.filter((t) => t.far), 90, (kind, mid, list) => {
     for (const lod of ['far', 'tiny']) {
@@ -274,34 +249,45 @@ export function createTrail(canvas) {
       if (some.length) put(kind, lod, some, { mirrored: true, tint: 0.45 });
     }
   });
-  chunks(stones.filter((s) => s.kind !== 'pebble'), CHUNK_M * 2, (kind, mid, list) => {
+  chunks(rocks, CHUNK_M * 2, (kind, mid, list) => {
     for (const [lod, some] of [['near', list.filter((s) => s.size > 1)], ['mid', list.filter((s) => s.size <= 1)]]) {
       if (some.length) put(kind, lod, some, { shadow: true, mirrored: true });
     }
   });
-  const small = []; // [meters into the lap of the stretch, meshes, how far off they are drawn]
-  chunks(stones.filter((s) => s.kind === 'pebble'), CHUNK_M, (kind, mid, list) => small.push([mid, put(kind, 'near', list), 26]));
-  chunks(flowers, CHUNK_M, (kind, mid, list) => small.push([mid, put(kind, 'near', list), GRASS_M]));
-  chunks(grass, CHUNK_M / 2, (kind, mid, list) => small.push([mid, put(kind, 'near', list, { tint: 0.5 }), GRASS_M]));
+  const live = new Map(); // the meshes of the small plants and pebbles, by stretch of the lap
+  const grow = (n) => Object.entries(smalls(n)).filter(([, list]) => list.length).flatMap(([kind, list]) => {
+    const meshes = put(kind, 'near', list, { tint: kind.startsWith('grass') ? 0.5 : 0.3 });
+    for (const m of meshes) m.userData.pebble = kind === 'pebble';
+    return meshes;
+  });
+  const drop = (meshes) => meshes.forEach((m) => {
+    scene.remove(m);
+    m.dispose(); // its instances; the shape stays
+  });
 
   // Leaves out what is behind the walker, s meters into the walk, or too far off to tell.
   function pick(s, thin, fine) {
     // how far ahead a stretch is, or behind when that is shorter
     const aheadM = (mid) => mid - s - Math.round((mid - s) / LENGTH_M) * LENGTH_M;
-    for (const [mid, near, far] of switched) {
+    for (const [mid, near, far, kind] of switched) {
       const close = Math.abs(aheadM(mid)) < fine;
       near.forEach((m) => { m.visible = close; });
+      // across the lake is far off however near it is along the path
+      const distant = far[0].boundingSphere.center.distanceTo(camera.position) - far[0].boundingSphere.radius > DISTANT_M;
       // the mirrored picture is small: it always gets the simpler trees, which only it sees when close by
-      far.forEach((m) => { m.layers.mask = close ? 1 << MIRRORED : 1 | (1 << MIRRORED); });
+      far.forEach((m, k) => {
+        m.geometry = shapes[kind][distant ? 'far' : 'mid'][k][0];
+        m.layers.mask = close ? 1 << MIRRORED : 1 | (1 << MIRRORED);
+      });
     }
-    for (const [mid, meshes, reach] of small) {
-      const ahead = aheadM(mid);
-      const shown = ahead > -CHUNK_M && ahead < reach + CHUNK_M / 2;
+    tend(live, s, CHUNK_M, GRASS_M + STRETCH_M / 2, grow, drop);
+    for (const [n, meshes] of live) {
+      const ahead = aheadM((n + 0.5) * STRETCH_M);
       // farther grass is thinner, which the haze and the distance hide
-      const share = THREE.MathUtils.clamp(1.45 - ahead / reach, 0.3, 1);
+      const share = THREE.MathUtils.clamp(1.45 - ahead / GRASS_M, 0.3, 1);
       for (const m of meshes) {
-        m.visible = shown;
-        m.count = reach === GRASS_M ? Math.ceil(m.instanceMatrix.count * share * thin) : m.instanceMatrix.count;
+        if (m.userData.pebble) m.visible = ahead < PEBBLES_M + STRETCH_M / 2;
+        else m.count = Math.ceil(m.instanceMatrix.count * share * thin);
       }
     }
   }
@@ -396,7 +382,7 @@ export function createTrail(canvas) {
     look.dispose();
     mirror.dispose();
     sunlight.dispose(); // its shadow map
-    instanced.forEach((m) => m.dispose());
+    scene.children.forEach((m) => { if (m.isInstancedMesh) m.dispose(); });
     geometries.forEach((g) => g.dispose());
   }
 
