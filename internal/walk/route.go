@@ -18,8 +18,34 @@ const (
 	Trail     Kind = "trail"     // round the hand-designed trail, which is nowhere on Earth
 )
 
-// TrailM is the length of a lap of the hand-designed trail in meters; web/static/trail-land.js is as long.
-const TrailM = 1000.0
+// TrailName names a hand-designed trail.
+type TrailName string
+
+// The trails there are.
+const (
+	Lake   TrailName = "lake"
+	Canyon TrailName = "canyon"
+)
+
+// TrailM is the length of a lap of the named trail in meters; each trail's land module in web/static is as long.
+func TrailM(t TrailName) float64 {
+	switch t {
+	case Lake, Canyon:
+		return 1000.0
+	}
+
+	return 0
+}
+
+// TrailOf is the trail of that name, if there is one.
+func TrailOf(name string) (TrailName, bool) {
+	switch t := TrailName(name); t {
+	case Lake, Canyon:
+		return t, true
+	default:
+		return "", false
+	}
+}
 
 //go:generate mockgen -source=$GOFILE -destination=mock_route_test.go -package=walk
 
@@ -90,10 +116,13 @@ func (r *mapRoute) Steps() []Step {
 	return r.steps
 }
 
-type trailRoute struct{ steps []Step }
+type trailRoute struct {
+	trail TrailName
+	steps []Step
+}
 
-// TrailRoute is the route of a walk along the hand-designed trail: a step for each lap, as the page knows its bends.
-func TrailRoute() Route { return &trailRoute{steps: []Step{{}}} }
+// TrailRoute is the route of a walk along the named hand-designed trail: a step for each lap, as the page knows its bends.
+func TrailRoute(t TrailName) Route { return &trailRoute{trail: t, steps: []Step{{}}} }
 
 func (r *trailRoute) Steps() []Step { return r.steps }
 
@@ -101,7 +130,7 @@ func (*trailRoute) Branches(context.Context) ([]mapillary.Branch, error) { retur
 
 // Next adds a lap: the trail is a loop, so there is always one more.
 func (r *trailRoute) Next(context.Context, string) error {
-	r.steps = append(r.steps, Step{CumM: float64(len(r.steps)) * TrailM})
+	r.steps = append(r.steps, Step{CumM: float64(len(r.steps)) * TrailM(r.trail)})
 
 	return nil
 }

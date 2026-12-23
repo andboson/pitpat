@@ -147,8 +147,8 @@ for (const [detail, onMap] of [[{ lat: 1, lon: 2 }, true], [{ imageId: 'a' }, fa
 
 // The Trail opens in its own 3D view, with nothing that needs a place on the map.
 elements.player.hidden = true;
-listeners['pitpat:walk']({ detail: { trail: true } });
-assert.deepEqual(starts.at(-1), { trail: true });
+listeners['pitpat:walk']({ detail: { trail: 'lake' } });
+assert.deepEqual(starts.at(-1), { trail: 'lake' });
 answer(true, { images: [{ id: '', cumM: 0, lat: 0, lon: 0 }, { id: '', cumM: 1000, lat: 0, lon: 0 }], junction: null, end: false, baseM: 0 });
 await settle();
 assert.equal(lastMode(), 'trail');

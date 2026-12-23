@@ -48,6 +48,7 @@
     <button type="button" data-mode="generated">Generated</button>
     <button type="button" data-mode="trail">Trail</button>
   </div>
+  <div class="row" id="trails" role="group" aria-label="Which trail" hidden></div>
   <div class="row">
     <button type="button" id="start">Start walk</button>
     <button type="button" id="end">End walk</button>
@@ -66,7 +67,8 @@
     <thead><tr><th>Date</th><th>Place</th><th>Distance</th><th>Time</th><th>Pace</th><th></th></tr></thead>
     <tbody></tbody>
   </table></div>
-  <script>
+  <script type="module">
+    import { TRAILS } from './trails.js';
     const t = new URLSearchParams(location.search).get('t') ?? '';
     const $ = (id) => document.getElementById(id);
     let ui = null;
@@ -80,6 +82,14 @@
       .catch(() => { $('status').textContent = 'Could not reach pitpat.'; });
 
     document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => send('mode', b.dataset.mode)));
+    $('trails').replaceChildren(...TRAILS.map((tr) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.trail = tr.name;
+      b.textContent = `${tr.label} · ${tr.lengthM / 1000} km`;
+      b.addEventListener('click', () => send('trail', tr.name));
+      return b;
+    }));
     document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => send('speed', b.dataset.speed)));
     for (const cmd of ['start', 'end', 'reverse']) $(cmd).addEventListener('click', () => send(cmd));
 
@@ -90,6 +100,8 @@
         : walking() ? `Walk ${phase}` : 'No walk running';
       for (const k of ['speed', 'pace', 'distance', 'time']) $(k).textContent = (walking() && ui?.[k]) || '--';
       document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.mode === b.dataset.mode)));
+      $('trails').hidden = ui?.mode !== 'trail';
+      for (const b of $('trails').children) b.setAttribute('aria-pressed', String(ui?.trail === b.dataset.trail));
       document.querySelectorAll('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.speedUp === Number(b.dataset.speed))));
       $('start').disabled = !ui || walking() || !ui.canStart;
       $('end').disabled = !walking();

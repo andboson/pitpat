@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Makes the art of the Trail (web/static/trail) from free sources, once; the app only ships the result.
 
-    python3 tools/trail/art.py CACHE_DIR [sky|ground|boughs|leaves|mountains ...]
+    python3 tools/trail/art.py CACHE_DIR [sky|ground|boughs|leaves|mountains|sand|wall|mesas ...]
 
 Needs numpy, Pillow and curl. Photographs are CC0 from polyhaven.com. The mountains are rendered here from Terrain Tiles
-of Glacier National Park, which are U.S. Geological Survey data in the public domain.
+of Glacier National Park, which are U.S. Geological Survey data in the public domain. The canyon's sand, rock and mesas
+are drawn here from noise, and are pitpat's own work, in the public domain.
 
 Pictures that go round the walker are laid out by bearing: the left edge is straight ahead at the start (-z), and it
 grows clockwise. SUN is where the light comes from in all of them; web/static/trail-looks.js knows where the sun is.
@@ -160,6 +161,70 @@ def noise(shape, cell, octaves=5):
     return out
 
 
+def pnoise(shape, cells, octaves=4):
+    """Smooth noise around 0, -1 to 1, that repeats exactly across the picture: whole waves per side."""
+    h, w = shape
+    xs = np.arange(w)[None, :] / w
+    ys = np.arange(h)[:, None] / h
+    out, amp, reach = np.zeros(shape, np.float32), 1.0, 1.0
+    for _ in range(octaves):
+        for _ in range(3):
+            fx, fy = rng.integers(1, max(2, int(cells * reach)) + 1, 2)
+            out += amp * np.sin(2 * np.pi * (fx * xs + fy * ys) + rng.uniform(0, 6.283))
+        amp, reach = amp / 2, reach * 2
+    return out / max(1e-6, np.abs(out).max())
+
+
+def sand():
+    """Pale sand for the canyon's floor: fine grain, wind ripples, and cracks of dry earth."""
+    n = pnoise((512, 512), 8, 4)
+    fine = pnoise((512, 512), 64, 2)
+    ripple = np.sin((np.arange(512)[:, None] + n * 26) * 0.32)
+    im = np.stack([np.full((512, 512), c) for c in (0.8, 0.66, 0.49)], -1)
+    im *= (1 + 0.17 * n + 0.08 * fine)[..., None] * (0.9 + 0.1 * ripple)[..., None]
+    crack = np.clip((-0.5 - n) * 1.6, 0, 1) ** 1.5
+    im = im * (1 - crack[..., None]) + crack[..., None] * np.array([0.28, 0.18, 0.12])
+    save(Image.fromarray((np.clip(im, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)), "sand.webp", 86)
+
+
+def wall():
+    """Layered red rock for the canyon's walls: bands of strata bent by noise, worn by vertical streaks."""
+    n = pnoise((512, 512), 4, 4)
+    grain = pnoise((512, 512), 48, 3)
+    band = np.sin(np.arange(512)[:, None] * 0.21 + n * 3.2) * 0.5 + 0.5
+    dark, mid, light = np.array([0.3, 0.13, 0.09]), np.array([0.58, 0.28, 0.17]), np.array([0.78, 0.52, 0.35])
+    im = np.where((band < 0.5)[..., None], dark + (mid - dark) * (band / 0.5)[..., None],
+                  mid + (light - mid) * ((band - 0.5) / 0.5)[..., None])
+    im *= (1 + 0.13 * grain)[..., None]
+    streak = pnoise((512, 512), 96, 2)
+    im *= (1 - 0.12 * np.clip(streak, 0, 1))[..., None]
+    save(Image.fromarray((np.clip(im, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)), "wall.webp", 84)
+
+
+def mesas():
+    """Flat-topped mesas on the horizon, seen from the canyon's opening: two ranges, warm rock, haze behind."""
+    cols, rows = 2048, 256
+    image = np.zeros((rows, cols, 4), np.float32)
+    for top, tint, haze in [(0.6, np.array([0.62, 0.48, 0.42]), 0.7), (0.95, np.array([0.52, 0.34, 0.28]), 0.25)]:
+        skyline = np.zeros(cols)
+        x = 0
+        while x < cols:
+            span = int(rng.integers(70, 340))
+            skyline[x:x + span] = rows * top * rng.uniform(0.62, 1.0)
+            x += span
+        skyline = np.asarray(Image.fromarray(skyline[None].astype(np.uint8)).filter(ImageFilter.GaussianBlur(2)))[0].astype(np.float32)
+        yy = np.arange(rows)[:, None]
+        solid = yy >= rows - skyline[None, :]
+        rock = tint[None, None] * (1 + 0.3 * pnoise((rows, cols), 32, 3))[..., None]
+        across = (np.arange(cols) - 260 / 360 * cols + cols / 2) % cols - cols / 2
+        lit = rock * (1 + 0.4 * np.exp(-(across / 260) ** 2))[None, :, None]
+        image[solid, :3] = lit[solid] * (1 - haze) + haze * np.array([0.8, 0.62, 0.48])
+        image[solid, 3] = 1
+    im = Image.fromarray((np.clip(image, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8), "RGBA")
+    r, g, b, a = im.split()
+    save(Image.merge("RGBA", (r, g, b, a.filter(ImageFilter.GaussianBlur(1)))), "mesas.webp", 86)
+
+
 def mountains():
     zoom, lat, lon, reach = 12, 48.691, -113.525, 5  # over Saint Mary Lake
     n = 2 ** zoom
@@ -232,5 +297,5 @@ def mountains():
     save(bleed(im).resize((cols, rows)), "mountains.webp", 82)
 
 
-for job in sys.argv[2:] or ["sky", "ground", "boughs", "leaves", "mountains"]:
+for job in sys.argv[2:] or ["sky", "ground", "boughs", "leaves", "mountains", "sand", "wall", "mesas"]:
     globals()[job]()
