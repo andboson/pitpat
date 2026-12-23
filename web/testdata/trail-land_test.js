@@ -170,3 +170,55 @@ assert.equal(made.size, stretches * PIECES);
 assert.ok([...made.values()].every((times) => times >= 3 && times <= 4), 'once a lap');
 check(3 * LENGTH_M + 437); // the page was in the background
 assert.equal([...made.values()].reduce((a, b) => a + b) - freed, live.size, 'all others freed');
+
+// The stream crosses the path 500 m into every lap, on the deck of a bridge.
+for (const lap of [0, 1, 2]) assert.ok(streamD(...along(lap * LENGTH_M + BRIDGE_AT_M)) < 0.1, `the stream crosses on lap ${lap}`);
+assert.equal(BRIDGE_AT_M, 500);
+// Its water falls all the way from the wood to the lake, over its own bed and between its banks.
+const mouth = shoreM(angle(BRIDGE_AT_M));
+let above = Infinity;
+for (let off = -100; off <= mouth; off += 0.5) {
+  const y = waterY(off);
+  assert.ok(y >= 0 && (y < above || y === 0), `downhill at ${off}: ${above} to ${y}`);
+  above = y;
+  assert.ok(ground(...streamPlace(off, 0)) < y - 0.1 || off > mouth - 0.5, `water over the bed at ${off}`);
+  if (off < mouth - 3) for (const d of [-3.5, 3.5]) assert.ok(ground(...streamPlace(off, d)) > y, `a bank at ${off}`);
+}
+assert.ok(waterY(-100) > 3 && waterY(mouth) < 0.02, 'from up in the wood into the lake');
+// The path is the ground or the level deck, with no step onto it or off it.
+let before = height(...along(480));
+for (let s = 480; s <= 520; s += 0.05) {
+  const y = height(...along(s));
+  near(y, before, 0.02, `no step at ${s}`);
+  before = y;
+  if (s > 495.01 && s < 504.99) assert.equal(y, DECK_Y, `on the deck at ${s}`);
+}
+assert.ok(ground(...along(500)) < DECK_Y - 0.6, 'the bed runs under the deck');
+// The deck has railings on both sides, from end to end.
+for (const side of [-1, 1]) {
+  const rails = bridge().filter((b) => b.kind === 'rail' && b.off * side > PATH_M && b.y > DECK_Y + 0.8).sort((a, b) => a.s - b.s);
+  assert.ok(rails[0].s - rails[0].len / 2 <= 495.01 && rails.at(-1).s + rails.at(-1).len / 2 >= 504.99, `rails on side ${side}`);
+  for (let k = 1; k < rails.length; k++) assert.ok(rails[k].s - rails[k].len / 2 <= rails[k - 1].s + rails[k - 1].len / 2 + 0.01, 'unbroken');
+}
+
+// No tree, rock or small plant stands in the stream or comes through the bridge. r is how far a thing reaches.
+const through = (p, r) => {
+  const [a, off] = lie(p.x, p.z);
+  const [x, z] = along(BRIDGE_AT_M);
+  return Math.abs(off) < 1.4 + r && Math.hypot(p.x - x, p.z - z) < 5 + r && a > 0;
+};
+const { rocks } = plant();
+for (const t of trees) assert.ok(streamD(t.x, t.z) > 2.6 && !through(t, 3.6 * t.size), `tree at ${t.s}`);
+for (const r of rocks) assert.ok(streamD(r.x, r.z) > 2 + 0.8 * r.size && !through(r, r.size), `rock at ${r.s}`);
+assert.ok(rocks.filter((r) => streamD(r.x, r.z) < 4).length > 20, 'stones line the banks');
+let beside = 0;
+for (let piece = 0; piece < stretches * PIECES; piece++) {
+  for (const list of Object.values(smalls(piece))) {
+    for (const p of list) {
+      const d = streamD(p.x, p.z);
+      assert.ok(d > 2 && !through(p, 0.1), `small plant at ${p.x}, ${p.z}`);
+      if (d < 4) beside++;
+    }
+  }
+}
+assert.ok(beside > 100, 'plants grow up to the banks');

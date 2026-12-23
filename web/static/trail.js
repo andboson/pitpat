@@ -4,7 +4,10 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { keepUp, watch } from './pace.js';
 import { rendererFor } from './renderer.js';
-import { along, angle, at, height, LENGTH_M, middleM, parts, PIECES, plant, shoreM, smalls, STRETCH_M, tend, turn } from './trail-land.js';
+import {
+  along, angle, at, bridge, BRIDGE_AT_M, ground, height, LENGTH_M, middleM, parts, PIECES, plant, shoreM, smalls, STREAM_FROM, streamD,
+  streamPlace, STRETCH_M, tend, turn, waterY,
+} from './trail-land.js';
 import { LIGHT, looks } from './trail-looks.js';
 import { birchCrown, daisy, firCrown, grassClump, lupin, rock, spire, trunk } from './trail-plants.js';
 
@@ -40,13 +43,21 @@ function steps(a, b, fine, grow, still = 0) {
   return out;
 }
 
+// The meters into the lap of the rows across the land: closer together where the stream's bed needs it.
+function rowsAt() {
+  const rows = [];
+  for (let s = 0; s < LENGTH_M - ROW_M / 2; s += Math.abs(s - BRIDGE_AT_M) < 16 ? 0.4 : ROW_M) rows.push(s);
+  return rows;
+}
+
 // A sheet all round the lake, one column for each of offs meters right of the path. The last row joins the first.
 function sheet(offs, y, extras) {
   const position = [];
   const extra = Object.fromEntries(Object.keys(extras).map((name) => [name, []]));
-  const rows = Math.round(LENGTH_M / ROW_M);
+  const along = rowsAt();
+  const rows = along.length;
   for (let j = 0; j < rows; j++) {
-    const s = (j / rows) * LENGTH_M;
+    const s = along[j];
     const a = angle(s);
     for (const o of offs) {
       const off = typeof o === 'function' ? o(a) : o;
@@ -68,6 +79,29 @@ function sheet(offs, y, extras) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   for (const [name, array] of Object.entries(extra)) g.setAttribute(name, new THREE.Float32BufferAttribute(array, 1));
   g.computeVertexNormals();
+  return g;
+}
+
+// The stream's water, a ribbon down its bed with a row at each of offs meters right of the path. flow is where a corner
+// is in the stream: meters across it and off the path.
+function ribbon(offs) {
+  const across = [-3, -2, -1, 0, 1, 2, 3];
+  const position = [];
+  const flow = [];
+  const index = [];
+  offs.forEach((off, j) => {
+    across.forEach((d, i) => {
+      const [x, z] = streamPlace(off, d);
+      position.push(x, waterY(off) + 0.005, z);
+      flow.push(d, off);
+      if (!i || !j) return;
+      const [a, b] = [j * across.length + i, (j - 1) * across.length + i];
+      index.push(a - 1, b - 1, b, a - 1, b, a);
+    });
+  });
+  const g = new THREE.BufferGeometry().setIndex(index);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('flow', new THREE.Float32BufferAttribute(flow, 2));
   return g;
 }
 
@@ -97,14 +131,20 @@ export function createTrail(canvas) {
   sky.renderOrder = -1;
   sky.frustumCulled = false;
 
-  const land = mesh(sheet(steps(-190, BED_M, 0.36, 0.07, 1.5), height, {
+  const offs = steps(-190, BED_M, 0.36, 0.07, 1.5);
+  const land = mesh(sheet(offs, ground, {
     off: (x, z, off) => off, birch: (x, z, off, s) => parts(s).birch, meadow: (x, z, off, s) => parts(s).meadow, shade: () => 1, sway: () => 0,
+    stream: (x, z) => 1 - THREE.MathUtils.smoothstep(streamD(x, z), 2, 3.6),
   }), look.ground, true);
   land.receiveShadow = true;
   land.renderOrder = 1; // after the plants, which hide much of it
   const across = steps(0, 1, 0.035, 0.25).slice(1).map((t) => (a) => THREE.MathUtils.lerp(shoreM(a) - 2, middleM(a), t));
-  const water = mesh(sheet(across, () => 0, { depth: (x, z) => -height(x, z) }), look.water, false);
+  const water = mesh(sheet(across, () => 0, { depth: (x, z) => -ground(x, z) }), look.water, false);
   water.renderOrder = 2;
+  const mouth = shoreM(angle(BRIDGE_AT_M));
+  const stream = mesh(ribbon([...offs.filter((off) => off > STREAM_FROM && off < mouth), mouth]), look.stream, true);
+  stream.renderOrder = 3;
+  stream.frustumCulled = false; // so that its shader is made at the start, not on the way, holding a frame up
 
   const sunlight = new THREE.DirectionalLight(0xffc98a, 5.2);
   sunlight.castShadow = true;
@@ -152,7 +192,7 @@ export function createTrail(canvas) {
         Object.assign(m, { instanceMatrix: first.instanceMatrix, instanceColor: first.instanceColor, count: list.length });
       } else {
         list.forEach((p, k) => {
-          spot.set(p.x, (p.y ?? height(p.x, p.z)) - (p.sink ?? 0) * p.size, p.z);
+          spot.set(p.x, (p.y ?? ground(p.x, p.z)) - (p.sink ?? 0) * p.size, p.z);
           matrix.compose(spot, turned.setFromAxisAngle(UP, p.turn), scale.setScalar(p.size));
           m.setMatrixAt(k, matrix);
           m.setColorAt(k, colour.setRGB(1 - tint / 2 + tint * p.tint, 1 - tint / 2 + tint * p.tint * 0.8, 1 - tint / 2 + tint * (1 - p.tint) * 0.6));
@@ -181,6 +221,35 @@ export function createTrail(canvas) {
       each(kind, (Number(n) + 0.5) * long, group);
     }
   }
+
+  // The bridge: one box, stretched into each of its beams, the grain of the wood along the longest side.
+  const box = new THREE.BoxGeometry();
+  for (const [name, value] of [['shade', 1], ['sway', 0]]) box.setAttribute(name, new THREE.Float32BufferAttribute(Array(box.attributes.position.count).fill(value), 1));
+  geometries.push(box);
+  const beams = bridge();
+  const wooden = new THREE.InstancedMesh(box, look.wood, beams.length);
+  const tip = new THREE.Quaternion();
+  beams.forEach(({ s, off, y, len, wide, high }, k) => {
+    const [[x, z], [bx, bz], [ax, az]] = [at(angle(s), off), along(s - 0.5), along(s + 0.5)];
+    turned.setFromAxisAngle(UP, Math.atan2(bx - ax, bz - az));
+    const long = Math.max(len, wide, high);
+    if (long === wide) scale.set(wide, high, len);
+    else if (long === len) {
+      turned.multiply(tip.setFromAxisAngle(UP, Math.PI / 2));
+      scale.set(len, high, wide);
+    } else {
+      turned.multiply(tip.setFromAxisAngle(spot.set(0, 0, 1), Math.PI / 2));
+      scale.set(high, wide, len);
+    }
+    wooden.setMatrixAt(k, matrix.compose(spot.set(x, y, z), turned, scale));
+    const tint = 0.8 + 0.4 * ((k * 0.618) % 1); // no two planks alike
+    wooden.setColorAt(k, colour.setRGB(tint, tint, tint));
+  });
+  wooden.castShadow = true;
+  wooden.receiveShadow = true;
+  wooden.frustumCulled = false;
+  wooden.layers.enable(MIRRORED);
+  scene.add(wooden);
 
   const { trees, rocks } = plant();
   const switched = []; // [meters into the lap of the stretch, meshes shown near by, meshes shown farther off, kind]
