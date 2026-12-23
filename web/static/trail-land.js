@@ -17,6 +17,14 @@ const smooth = (a, b, x) => {
 const PARTS_M = { birch: [200, 400], meadow: [600, 800] };
 export const BLEND_M = 36;
 
+// Between the parts' meadow and the lap's end the path climbs to a viewpoint above the lake and comes back down.
+const CLIMB_M = [808, 890, 910, 992]; // where it starts up, is at the top, starts down and is down
+export const VIEW_M = (CLIMB_M[1] + CLIMB_M[2]) / 2;
+export const TOP_Y = 15; // the path's height at the top
+export const climbed = (m) => smooth(CLIMB_M[0], CLIMB_M[1], m) * (1 - smooth(CLIMB_M[2], CLIMB_M[3], m));
+// The viewpoint's level clearing, a few meters toward the water at the top.
+const clearingAt = (m) => smooth(876, 890, m) * (1 - smooth(910, 924, m));
+
 // share is how much of the part from the first meter of the lap to the second there is m meters into a lap.
 const share = (m, [from, to]) => smooth(from - BLEND_M / 2, from + BLEND_M / 2, m) * (1 - smooth(to - BLEND_M / 2, to + BLEND_M / 2, m));
 
@@ -95,16 +103,19 @@ export const along = (s) => at(angle(s), 0);
 export const middleM = (a) => (size * shape(a)) / skew(a);
 // In the birch wood it is at least WOOD_SHORE_M, for the birches that hide the lake.
 const WOOD_SHORE_M = 8.5;
+// Up the climb it is this much farther off, for a slope down to the water rather than a cliff.
+const SLOPE_M = 22;
 // How many meters of the lap are walked at the angle a.
 const walked = (a) => {
   const k = (((a / ROUND) * SUMS) % SUMS + SUMS) % SUMS;
   const i = Math.floor(k);
   return (sums[i] + (sums[i + 1] - sums[i]) * (k - i)) * size;
 };
-export const shoreM = (a) => {
+const flatShoreM = (a) => {
   const wide = 6.6 + 2.6 * Math.sin(8 * a + 0.6) + 1.1 * Math.sin(21 * a);
   return wide + Math.max(0, WOOD_SHORE_M - wide) * share(walked(a), PARTS_M.birch);
 };
+export const shoreM = (a) => flatShoreM(a) + SLOPE_M * climbed(walked(a));
 
 // turn goes the share t of the way from the heading yaw to another, the short way round; there may be no yaw yet.
 export function turn(yaw, heading, t) {
@@ -141,12 +152,16 @@ export function noise(x, y) {
 // The path's height at the angle a, m meters into the lap. It is level over the bridge and a little way off it.
 const rise = (a) => 1.35 + 0.35 * Math.sin(4 * a) + 0.2 * Math.sin(10 * a);
 const LEVEL = rise(angle(BRIDGE_AT_M));
-const pathY = (a, m) => LEVEL + (rise(a) - LEVEL) * smooth(8, 14, Math.abs(m - BRIDGE_AT_M));
+const pathY = (a, m) => {
+  const y = LEVEL + (rise(a) - LEVEL) * smooth(8, 14, Math.abs(m - BRIDGE_AT_M));
+  return y + (TOP_Y - y) * climbed(m);
+};
 export const DECK_Y = LEVEL - 0.05; // as high as the ground in the middle of the path
 
 // The land as it would be without the stream.
 function land(x, z, a, off) {
-  const path = pathY(a, walked(a));
+  const m = walked(a);
+  const path = pathY(a, m);
   const rough = smooth(PATH_M, PATH_M + 2, Math.abs(off));
   const bumps = rough * (0.5 * noise(x / 3.1, z / 3.1) + 0.16 * noise(x / 0.9, z / 0.9) - 0.3);
   if (off <= 0) {
@@ -158,8 +173,15 @@ function land(x, z, a, off) {
     return path + hill + bumps * (1 + up / 20) - 0.05 * (1 - rough);
   }
   const shore = shoreM(a);
-  const t = (off - 1.7) / (shore - 1.7);
-  if (t < 1) return path * (1 - smooth(0, 1, t) * 0.55 - 0.45 * Math.max(0, t) ** 2) + bumps * Math.max(0, 1 - t) - 0.05 * (1 - rough);
+  const clearing = clearingAt(m);
+  const edge = 1.7 + 2.8 * clearing; // where the ground starts down to the water
+  const t = (off - edge) / (shore - edge);
+  // the clearing is flat
+  const flat = clearing * (1 - smooth(edge, edge + 3, off));
+  // down the climb the slope is steepest at its top, so that it never comes between the viewpoint and the lake
+  const down = Math.max(0, t);
+  const fall = smooth(0, 1, t) * 0.55 + 0.45 * down ** 2;
+  if (t < 1) return path * (1 - fall - (1 - (1 - down) ** 1.4 - fall) * climbed(m)) + bumps * Math.min(1.1, 1 - t) * (1 - flat) - 0.05 * (1 - rough);
   return Math.max(-4, -0.28 * (off - shore) + 0.25 * bumps);
 }
 
@@ -237,7 +259,7 @@ export function ground(x, z) {
 
 // The land is drawn as a mesh: a column of points for each of COLUMNS meters right of the path, out into the lake as far
 // as the water lets the bed be seen, and a row for each of ROWS meters into the lap, closer together by the stream.
-export const COLUMNS = steps(-190, 40, 0.36, 0.07, 1.5);
+export const COLUMNS = steps(-190, 56, 0.36, 0.07, 1.5);
 const ROW_M = 1.1;
 export const ROWS = [];
 for (let s = 0; s < LENGTH_M - ROW_M / 2; s += Math.abs(s - BRIDGE_AT_M) < 16 ? 0.4 : ROW_M) ROWS.push(s);
@@ -270,13 +292,12 @@ function clear(x, z, wet, reach) {
   return streamD(x, z) > wet && !onDeck(x, z, reach);
 }
 
-// bridge gives the wooden beams of the bridge: each len meters along the path, wide across it and high, with its middle
-// at x, y, z, s meters into the lap and off meters right of the path, and turned by yaw. Those that run along the path
-// reach from one place beside it to the next, so that they meet on its bends.
-export function bridge() {
-  const beams = [];
-  const beam = (kind, m, off, y, len, wide, high) => {
-    const s = BRIDGE_AT_M + m;
+// Wooden beams: each len meters along the path, wide across it and high, with its middle at x, y, z, s meters into the
+// lap and off meters right of the path, and turned by yaw. Those that run along the path reach from one place beside it
+// to the next, so that they meet on its bends.
+function beamsAt(beams, at) {
+  return (kind, m, off, y, len, wide, high) => {
+    const s = at + m;
     const lengthwise = len > 1;
     const [x, z] = square(s, off);
     const [[ax, az], [bx, bz]] = lengthwise ? [square(s - 1, off), square(s + 1, off)] : [square(s - 0.5, 0), square(s + 0.5, 0)];
@@ -285,6 +306,12 @@ export function bridge() {
       ? { x: (ax + bx) / 2, z: (az + bz) / 2, len: Math.hypot(bx - ax, bz - az) + 0.02 }
       : { x, z, len }) });
   };
+}
+
+// bridge gives the wooden beams of the bridge.
+export function bridge() {
+  const beams = [];
+  const beam = beamsAt(beams, BRIDGE_AT_M);
   for (let k = 0; k < 40; k++) beam('plank', -BRIDGE_M / 2 + (k + 0.5) / 4, 0, DECK_Y - 0.03, 0.235, DECK_M, 0.08);
   for (const off of [-1.33, 1.33]) {
     for (let k = 0; k <= 5; k++) beam('post', -BRIDGE_M / 2 + 2 * k, off, DECK_Y + 0.46, 0.12, 0.12, 1.16);
@@ -299,6 +326,33 @@ export function bridge() {
   }
   for (const m of [-2.7, 2.7]) beam('trestle', m, 0, DECK_Y - 0.36, 0.24, DECK_M - 0.2, 0.16);
   return beams;
+}
+
+// railing gives the beams of the rail at the edge of the viewpoint's clearing.
+const RAIL_OFF = 4.2; // meters right of the path
+export function railing() {
+  const beams = [];
+  const beam = beamsAt(beams, VIEW_M);
+  for (let m = -10; m <= 10; m += 2) beam('post', m, RAIL_OFF, TOP_Y + 0.41, 0.12, 0.12, 0.98);
+  for (let m = -9; m <= 9; m += 2) {
+    beam('rail', m, RAIL_OFF, TOP_Y + 0.93, 2.02, 0.12, 0.08);
+    beam('rail', m, RAIL_OFF, TOP_Y + 0.5, 2.02, 0.05, 0.08);
+  }
+  return beams;
+}
+
+// view gives how the walker's eyes look s meters into the walk, on any lap: pitch is how far up, following the slope,
+// and turn how far round to the right of the way ahead, negative, toward the lake at the top. Both are radians.
+const TILT = 0.6; // of the path's own slope
+const TURN = -1.2;
+export function view(s) {
+  const m = ((s % LENGTH_M) + LENGTH_M) % LENGTH_M;
+  const y = (at) => pathY(angle(at), ((at % LENGTH_M) + LENGTH_M) % LENGTH_M);
+  const slope = (y(m + 4) - y(m - 4)) / 8;
+  return {
+    pitch: -0.035 + TILT * Math.atan(slope),
+    turn: TURN * smooth(VIEW_M - 22, VIEW_M - 6, m) * (1 - smooth(VIEW_M + 6, VIEW_M + 22, m)) || 0, // 0, not -0
+  };
 }
 
 // Grass, flowers and pebbles are far too many to make for a whole lap: they are made by stretches of the trail, only
@@ -333,14 +387,19 @@ export function smalls(piece) {
   const found = {};
   const [flower, inPatch, often, least, not] = BLOOMS[part] ?? [];
   const [wild, inWild, wildOften, wildLeast] = MEADOW[part] ?? [];
-  for (let k = 0; k < GRASS_TRIES; k++) {
-    const left = next() < 0.62;
+  // Up the climb the shore is wide: as many tries again as fall on the water's side go to the usual width of it, or the
+  // verge there would be thin.
+  const verge = Math.round(GRASS_TRIES * 0.38 * climbed((n + 0.5) * STRETCH_M));
+  for (let k = 0; k < GRASS_TRIES + verge; k++) {
+    const extra = k >= GRASS_TRIES;
+    const left = !extra && next() < 0.62;
     const s = anywhere();
     const a = angle(s);
+    if (extra && clearingAt(walked(a)) > 0) continue; // not where the viewpoint looks over it
     const share = parts(s);
     const { birch, meadow } = share;
     // the meadow's grass reaches farther up its slope
-    const off = left ? -(1.25 + (17 + 17 * meadow) * next() ** (1.7 - 0.5 * meadow)) : 1.25 + next() ** 1.15 * (shoreM(a) - 1.5);
+    const off = left ? -(1.25 + (17 + 17 * meadow) * next() ** (1.7 - 0.5 * meadow)) : 1.25 + next() ** 1.15 * ((extra ? flatShoreM(a) : shoreM(a)) - 1.5);
     const [x, z] = at(a, off);
     const patch = noise(x / 2.6 + 11, z / 2.6) * 0.65 + noise(x / 9 + 5, z / 9) * 0.5;
     // bare spots grow with the meters up the slope; the meadow has fewer, the wood more
@@ -350,11 +409,12 @@ export function smalls(piece) {
     const y = height(x, z);
     if (y < 0.13) continue;
     const near = Math.min(1, 0.42 + (Math.abs(off) - 1.25) * 0.4); // trodden short beside the path
-    const tall = near * (0.6 + 0.75 * patch * (0.6 + 0.6 * next())) * (1 - 0.25 * meadow); // flowers show over it
+    const clearing = left ? 0 : clearingAt(walked(a)); // trodden short where the viewpoint looks over it
+    const tall = near * (0.6 + 0.75 * patch * (0.6 + 0.6 * next())) * (1 - 0.25 * meadow) * (1 - 0.6 * clearing); // flowers show over it
     grass.push({ ...item([x, z], tall, 0), y });
     const grow = (kind, size) => (found[kind] ??= []).push({ ...item([x + 0.1, z], size, 0), y }); // on the clump's ground
     const bloom = noise(x / 4.2 + 60, z / 4.2);
-    if (flower && Math.abs(off) >= 1.7 && Math.abs(off) <= 11 && inPatch(bloom) && next() < often * not.reduce((r, p) => r * (1 - share[p]), 1)) {
+    if (flower && clearing < 0.5 && Math.abs(off) >= 1.7 && Math.abs(off) <= 11 && inPatch(bloom) && next() < often * not.reduce((r, p) => r * (1 - share[p]), 1)) {
       grow(flower, least + 0.6 * next());
     }
     // more of them up the slope than by the water, where the grass stands closer together
@@ -362,8 +422,15 @@ export function smalls(piece) {
       grow(wild, wildLeast + 0.7 * next());
     }
   }
+  // Far off and on a slow chip only the first of each list are drawn: the verge's extra ones must be among them.
+  if (verge) for (const list of [grass, ...Object.values(found)]) list.sort((a, b) => a.turn - b.turn);
   return { [`grass${part}`]: grass, ...found };
 }
+
+const TREE_M = 19; // the tallest a tree of size 1 grows
+// Above the lake: of the trees planted with the rest, those on the slope below the viewpoint that top this are taken out.
+// The scrub added there may reach higher, and keeps under the sight lines instead.
+const LOW_M = 8;
 
 // Where the trees and rocks stand: lists of {s, x, z, size, turn, tint, ...}, s meters into the lap, the same on every
 // walk. They are few enough to place for the whole lap at once.
@@ -427,7 +494,7 @@ export function plant() {
   }
   for (let k = 0; k < 1270; k++) { // the few between the path and the water
     const s = next() * LENGTH_M;
-    const wide = shoreM(angle(s));
+    const wide = flatShoreM(angle(s)); // not the climb's: it would reshuffle all that is placed after it
     const off = 2.6 + next() * (wide - 3.2);
     const place = spot(s, off);
     const { x, z } = place;
@@ -443,12 +510,13 @@ export function plant() {
   const stone = (s, off, size, sink) => rocks.push({ kind: `rock${Math.floor(next() * 4)}`, ...spot(s, off), size, turn: next() * 6.283, tint: next(), sink });
   for (let k = 0; k < 1000; k++) { // along the water's edge
     const s = next() * LENGTH_M;
-    const shore = shoreM(angle(s));
+    const a = angle(s);
+    const shore = flatShoreM(a);
     const { x, z } = spot(s, shore);
     if (noise(x / 9, z / 9) < 0.36) continue;
     const size = 0.35 + 2.4 * next() ** 2.6;
     const off = shore + (next() - 0.55) * 2.4 + size * 0.3;
-    if (off - size > 1.7) stone(s, off, size, 0.12);
+    if (off - size > 1.7) stone(s, off + shoreM(a) - shore, size, 0.12);
   }
   for (let k = 0; k < 790; k++) { // on the slope
     const off = -(2.4 + next() ** 1.3 * 38);
@@ -466,9 +534,38 @@ export function plant() {
       rocks.push({ kind: `rock${Math.floor(bank() * 4)}`, s: walked(lie(x, z)[0]), x, z, size, turn: bank() * 6.283, tint: bank(), sink: 0.25 });
     }
   }
-  // Taken out only now, so that the rest stand where they would without the stream.
+  // The slope below the viewpoint is opened: beside the climb only trees that stay low down it are left on the water's
+  // side, and none close by the clearing on the other.
+  const inView = (t) => {
+    const [a, off] = lie(t.x, t.z);
+    const m = walked(a);
+    if (off <= 0) return off > -7 && clearingAt(m) > 0.5;
+    return climbed(m) > 0 && ground(t.x, t.z) + TREE_M * t.size > LOW_M;
+  };
+  // Bushy young birches, firs and rocks cover the opened slope, each low enough to stay under the sight lines from the top.
+  const low = random(900);
+  const scrub = [];
+  const taken = []; // by the scrub and its rocks
+  for (let k = 0; k < 3000; k++) {
+    const s = CLIMB_M[0] + low() * (CLIMB_M[3] - CLIMB_M[0]);
+    const wide = shoreM(angle(s));
+    const off = 7 + low() * (wide - 9);
+    if (wide < 10) continue; // at the climb's ends there is no slope to cover
+    const place = spot(s, off);
+    // a sight line comes down from the eye to the water, sooner for one that looks ahead than straight across
+    const room = (TOP_Y + 1.68) * (1 - off / 33) - ground(place.x, place.z);
+    const pick = low();
+    const kind = pick < 0.75 ? 'sapling' : 'broad';
+    const size = Math.min(kind === 'sapling' ? 0.2 + 0.35 * low() : 0.12 + 0.2 * low(), room / (kind === 'sapling' ? 10 : TREE_M));
+    if (size < 0.08 || taken.some((t) => Math.hypot(t.x - place.x, t.z - place.z) < 1.8)) continue;
+    const look = { ...place, turn: low() * 6.283, tint: low() };
+    taken.push(place);
+    if (pick > 0.9) rocks.push({ kind: `rock${Math.floor(low() * 4)}`, ...look, size: size * 5, sink: 0.3 });
+    else scrub.push({ kind, ...look, size, far: false });
+  }
+  // Taken out only now, so that the rest stand where they would without the stream and the viewpoint.
   return {
-    trees: trees.filter((t) => clear(t.x, t.z, 3, 3.8 * t.size)),
+    trees: [...trees.filter((t) => clear(t.x, t.z, 3, 3.8 * t.size) && !inView(t)), ...scrub],
     rocks: rocks.filter((r) => clear(r.x, r.z, 2.1 + 0.85 * r.size, 1.05 * r.size)),
   };
 }

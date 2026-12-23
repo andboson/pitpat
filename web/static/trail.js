@@ -5,8 +5,8 @@ import * as THREE from './vendor/three/three.module.min.js';
 import { keepUp, watch } from './pace.js';
 import { rendererFor } from './renderer.js';
 import {
-  along, angle, at, bridge, BRIDGE_AT_M, COLUMNS, ground, height, landPoint, LENGTH_M, middleM, parts, PIECES, plant, ROWS, shoreM, smalls,
-  steps, STREAM_ROWS, streamD, streamPlace, STRETCH_M, tend, triangles, turn, waterY,
+  along, angle, at, bridge, BRIDGE_AT_M, climbed, COLUMNS, ground, height, landPoint, LENGTH_M, middleM, parts, PIECES, plant, railing, ROWS, shoreM,
+  smalls, steps, STREAM_ROWS, streamD, streamPlace, STRETCH_M, tend, triangles, turn, view, waterY,
 } from './trail-land.js';
 import { LIGHT, looks } from './trail-looks.js';
 import { birchCrown, daisy, firCrown, grassClump, lupin, rock, spire, trunk } from './trail-plants.js';
@@ -103,6 +103,7 @@ export function createTrail(canvas) {
   const mouth = shoreM(angle(BRIDGE_AT_M));
   const land = mesh(sheet(COLUMNS, landPoint, ground, {
     off: (x, z, off) => off, birch: (x, z, off, s) => parts(s).birch, meadow: (x, z, off, s) => parts(s).meadow, shade: () => 1, sway: () => 0,
+    climb: (x, z, off, s) => (off > 0 ? climbed(s) : 0),
     stream: (x, z, off) => (1 - THREE.MathUtils.smoothstep(streamD(x, z), 2, 3.6)) * (1 - THREE.MathUtils.smoothstep(off, mouth, mouth + 1.5)),
   }), look.ground, true);
   land.receiveShadow = true;
@@ -190,11 +191,11 @@ export function createTrail(canvas) {
     }
   }
 
-  // The bridge: one box, stretched into each of its beams, the grain of the wood along the longest side.
+  // The bridge and the viewpoint's rail: one box, stretched into each of their beams, the grain of the wood along the longest side.
   const box = new THREE.BoxGeometry();
   for (const [name, value] of [['shade', 1], ['sway', 0]]) box.setAttribute(name, new THREE.Float32BufferAttribute(Array(box.attributes.position.count).fill(value), 1));
   geometries.push(box);
-  const beams = bridge();
+  const beams = [...bridge(), ...railing()];
   const wooden = new THREE.InstancedMesh(box, look.wood, beams.length);
   const tip = new THREE.Quaternion();
   beams.forEach(({ x, y, z, yaw, len, wide, high }, k) => {
@@ -276,10 +277,10 @@ export function createTrail(canvas) {
   // The shadows' square goes with the walker, a whole texel at a time, so their edges don't crawl.
   const lightRight = new THREE.Vector3().crossVectors(UP, LIGHT).normalize();
   const lightUp = LIGHT.clone().cross(lightRight);
-  function light(x, z, yaw) {
+  function light(x, y, z, yaw) {
     const { target } = sunlight;
     const texel = (2 * SHADOW_M) / SHADOW_PX;
-    target.position.set(x - Math.sin(yaw) * SHADOW_M * 0.6, 1, z - Math.cos(yaw) * SHADOW_M * 0.6); // most of it ahead
+    target.position.set(x - Math.sin(yaw) * SHADOW_M * 0.6, y, z - Math.cos(yaw) * SHADOW_M * 0.6); // most of it ahead
     for (const axis of [lightRight, lightUp]) {
       const d = target.position.dot(axis);
       target.position.addScaledVector(axis, Math.round(d / texel) * texel - d);
@@ -346,16 +347,20 @@ export function createTrail(canvas) {
     // the mean height of a pace or so, so that bumps don't shake the view
     const ground = [-0.8, -0.4, 0, 0.4, 0.8].reduce((sum, d) => sum + height(...along(viewM + d)), 0) / 5;
     camera.position.set(x, ground + EYE_M, z);
-    camera.rotation.set(-0.035, yaw, 0);
+    // turned off the way the path goes, not smoothed with it, so that it swings the same at any speed
+    const eyes = view(viewM);
+    camera.rotation.set(eyes.pitch, yaw + eyes.turn, 0);
     camera.updateMatrixWorld();
     sky.position.set(x, 0, z);
-    light(x, z, yaw);
+    light(x, ground - 0.35, z, camera.rotation.y); // the shadows' square is at the walker's feet and where the eyes go
     pick(viewM, thin, fine);
     fit(shrink);
     // The mirror and the shadows take turns, every other frame or less: nobody walks fast enough to see it.
+    // While the view turns, a slow chip draws them more often than usual, or the reflection smears at the view's edge.
+    const often = eyes.turn ? Math.min(every, 4) : every;
     frame++;
-    if (frame % every === 1) reflect();
-    if (frame % every === every / 2 || frame === 1) sunlight.shadow.needsUpdate = true;
+    if (frame % often === 1) reflect();
+    if (frame % often === often / 2 || frame === 1) sunlight.shadow.needsUpdate = true;
     renderer.render(scene, camera);
   }
 
