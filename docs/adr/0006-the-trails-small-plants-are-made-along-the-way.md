@@ -15,6 +15,6 @@ making and disposing of them is cheap enough.
 The price is that a jump of the view, as when the page comes back from the background, makes all the near stretches in
 one frame.
 
-Trees beside the path get their far shapes from 90 m off, across the lake, which looks as complete as before:
+Trees beside the path get their far shapes from 130 m off, across the lake, which looks as complete as before:
 
 ![The view across the lake at eight places round the loop](../media/trail-across.jpg)

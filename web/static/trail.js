@@ -18,7 +18,7 @@ const MIRROR_SHARE = 0.4; // of the view's width and height, for the picture the
 const ROW_M = 1.1; // between the rows of points across the land
 const CHUNK_M = 16; // trees are drawn by stretches of the trail this long, and small plants this far behind the walker
 const FINE_M = 38; // nearer trees have all their boughs
-const DISTANT_M = 90; // trees beside the path farther from the eye than this, across the lake, get the far shapes
+const DISTANT_M = 130; // trees beside the path farther from the eye than this, across the lake, get the far shapes
 const GRASS_M = 46;
 const PEBBLES_M = 26;
 const BED_M = 40; // how far right of the path the lake's bed is drawn: farther out the water hides it
@@ -205,16 +205,23 @@ export function createTrail(canvas) {
   const turned = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const colour = new THREE.Color();
-  // One mesh for each part of a shape, with all of list, which stand in one stretch of the trail.
-  function put(kind, lod, list, { shadow = false, mirrored = false, tint = 0.3 } = {}) {
+  // One mesh for each part of a shape, with all of list, which stand in one stretch of the trail. The meshes share
+  // where and what colour their instances are, also with like, an earlier mesh of the same list.
+  function put(kind, lod, list, { shadow = false, mirrored = false, tint = 0.3, like } = {}) {
+    let first = like;
     return (shapes[kind][lod] ?? shapes[kind].near).map(([geometry, material]) => {
-      const m = new THREE.InstancedMesh(geometry, material, list.length);
-      list.forEach((p, k) => {
-        spot.set(p.x, height(p.x, p.z) - (p.sink ?? 0) * p.size, p.z);
-        matrix.compose(spot, turned.setFromAxisAngle(UP, p.turn), scale.setScalar(p.size));
-        m.setMatrixAt(k, matrix);
-        m.setColorAt(k, colour.setRGB(1 - tint / 2 + tint * p.tint, 1 - tint / 2 + tint * p.tint * 0.8, 1 - tint / 2 + tint * (1 - p.tint) * 0.6));
-      });
+      const m = new THREE.InstancedMesh(geometry, material, first ? 0 : list.length);
+      if (first) {
+        Object.assign(m, { instanceMatrix: first.instanceMatrix, instanceColor: first.instanceColor, count: list.length });
+      } else {
+        list.forEach((p, k) => {
+          spot.set(p.x, (p.y ?? height(p.x, p.z)) - (p.sink ?? 0) * p.size, p.z);
+          matrix.compose(spot, turned.setFromAxisAngle(UP, p.turn), scale.setScalar(p.size));
+          m.setMatrixAt(k, matrix);
+          m.setColorAt(k, colour.setRGB(1 - tint / 2 + tint * p.tint, 1 - tint / 2 + tint * p.tint * 0.8, 1 - tint / 2 + tint * (1 - p.tint) * 0.6));
+        });
+        first = m;
+      }
       m.computeBoundingSphere();
       m.castShadow = shadow;
       m.receiveShadow = true;
@@ -241,7 +248,8 @@ export function createTrail(canvas) {
   const { trees, rocks } = plant();
   const switched = []; // [meters into the lap of the stretch, meshes shown near by, meshes shown farther off, kind]
   chunks(trees.filter((t) => !t.far), CHUNK_M, (kind, mid, list) => {
-    switched.push([mid, put(kind, 'near', list, { shadow: true, mirrored: false }), put(kind, 'mid', list, { mirrored: true }), kind]);
+    const near = put(kind, 'near', list, { shadow: true, mirrored: false });
+    switched.push([mid, near, put(kind, 'mid', list, { mirrored: true, like: near[0] }), kind]);
   });
   chunks(trees.filter((t) => t.far), 90, (kind, mid, list) => {
     for (const lod of ['far', 'tiny']) {

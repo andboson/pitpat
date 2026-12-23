@@ -148,11 +148,12 @@ export function smalls(piece) {
     const [x, z] = at(a, off);
     const patch = noise(x / 2.6 + 11, z / 2.6) * 0.65 + noise(x / 9 + 5, z / 9) * 0.5;
     if (patch < 0.38 + (left ? 0.017 * Math.max(0, -off - 6) : 0) - 0.1 * next()) continue;
-    if (height(x, z) < 0.13) continue;
+    const y = height(x, z);
+    if (y < 0.13) continue;
     const near = Math.min(1, 0.42 + (Math.abs(off) - 1.25) * 0.4); // trodden short beside the path
-    grass.push(item([x, z], near * (0.6 + 0.75 * patch * (0.6 + 0.6 * next())), 0));
+    grass.push({ ...item([x, z], near * (0.6 + 0.75 * patch * (0.6 + 0.6 * next())), 0), y });
     if (!flower || Math.abs(off) < 1.7 || Math.abs(off) > 11) continue;
-    if (inPatch(noise(x / 4.2 + 60, z / 4.2)) && next() < often) flowers.push(item([x + 0.1, z], least + 0.6 * next(), 0));
+    if (inPatch(noise(x / 4.2 + 60, z / 4.2)) && next() < often) flowers.push({ ...item([x + 0.1, z], least + 0.6 * next(), 0), y }); // on the clump's ground
   }
   return { [`grass${part}`]: grass, ...(flower && { [flower]: flowers }) };
 }
