@@ -15,11 +15,11 @@ type Kind string
 const (
 	Photo     Kind = "photo"     // through Mapillary images
 	Generated Kind = "generated" // along mapped OpenStreetMap ways
-	Trail     Kind = "trail"     // along the hand-designed trail, which is nowhere on Earth
+	Trail     Kind = "trail"     // round the hand-designed trail, which is nowhere on Earth
 )
 
-// TrailM is the length of the hand-designed trail in meters; web/static/trail-land.js is as long.
-const TrailM = 200.0
+// TrailM is the length of a lap of the hand-designed trail in meters; web/static/trail-land.js is as long.
+const TrailM = 1000.0
 
 //go:generate mockgen -source=$GOFILE -destination=mock_route_test.go -package=walk
 
@@ -90,13 +90,18 @@ func (r *mapRoute) Steps() []Step {
 	return r.steps
 }
 
-type trailRoute struct{}
+type trailRoute struct{ steps []Step }
 
-// TrailRoute is the route of a walk along the hand-designed trail: one straight step, as the page knows its bends.
-func TrailRoute() Route { return trailRoute{} }
+// TrailRoute is the route of a walk along the hand-designed trail: a step for each lap, as the page knows its bends.
+func TrailRoute() Route { return &trailRoute{steps: []Step{{}}} }
 
-func (trailRoute) Steps() []Step { return []Step{{}, {CumM: TrailM}} }
+func (r *trailRoute) Steps() []Step { return r.steps }
 
-func (trailRoute) Branches(context.Context) ([]mapillary.Branch, error) { return nil, nil }
+func (*trailRoute) Branches(context.Context) ([]mapillary.Branch, error) { return nil, nil }
 
-func (trailRoute) Next(context.Context, string) error { return mapillary.ErrEndOfPath }
+// Next adds a lap: the trail is a loop, so there is always one more.
+func (r *trailRoute) Next(context.Context, string) error {
+	r.steps = append(r.steps, Step{CumM: float64(len(r.steps)) * TrailM})
+
+	return nil
+}

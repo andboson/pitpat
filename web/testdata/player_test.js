@@ -149,7 +149,7 @@ for (const [detail, onMap] of [[{ lat: 1, lon: 2 }, true], [{ imageId: 'a' }, fa
 elements.player.hidden = true;
 listeners['pitpat:walk']({ detail: { trail: true } });
 assert.deepEqual(starts.at(-1), { trail: true });
-answer(true, { images: [{ id: '', cumM: 0, lat: 0, lon: 0 }, { id: '', cumM: 200, lat: 0, lon: 0 }], junction: null, end: true, baseM: 0 });
+answer(true, { images: [{ id: '', cumM: 0, lat: 0, lon: 0 }, { id: '', cumM: 1000, lat: 0, lon: 0 }], junction: null, end: false, baseM: 0 });
 await settle();
 assert.equal(lastMode(), 'trail');
 assert.deepEqual(['trail', 'generated'].map((name) => elements.player.classList.toggled[name]), [true, true]);
@@ -162,7 +162,7 @@ world = { ready: () => true, notice: () => '', close() {} };
 hud(0);
 assert.equal(elements['player-status'].textContent, '');
 hud(1);
-assert.equal(elements['player-status'].textContent, 'End of the trail.');
+assert.equal(elements['player-status'].textContent, '', 'a lap is no end');
 // The next walk gets them back.
 elements.player.hidden = true;
 listeners['pitpat:walk']({ detail: { imageId: 'a' } });

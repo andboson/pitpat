@@ -415,7 +415,8 @@ func Test_Walk_saving(t *testing.T) {
 	})
 }
 
-// A Trail needs no token or map data, ends after its 200 m and, being nowhere on Earth, leaves nothing in the History.
+// A Trail needs no token or map data, goes round lap after lap without an end or a junction at any speed-up and, being
+// nowhere on Earth, leaves nothing in the History.
 func Test_Walk_trail(t *testing.T) {
 	t.Cleanup(func() { clock = time.Now })
 
@@ -426,9 +427,13 @@ func Test_Walk_trail(t *testing.T) {
 	rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":true}`})
 	require.Equal(t, http.StatusOK, rec.Code)
 
-	e.walked(150, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))
+	path := call{method: http.MethodGet, target: "/api/walk/path?from=0&speedup=4"}
+	require.Equal(t, http.StatusOK, e.do(t, path).Code)
 
-	rec = e.do(t, call{method: http.MethodGet, target: "/api/walk/path?from=0&speedup=1"})
+	// 3900 m along: so near the end of the fourth lap, a junction there would be reported.
+	e.walked(975, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))
+
+	rec = e.do(t, path)
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	var view struct {
@@ -437,10 +442,10 @@ func Test_Walk_trail(t *testing.T) {
 		End      bool             `json:"end"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &view))
-	require.Len(t, view.Images, 2)
-	require.InDelta(t, walk.TrailM, view.Images[1].CumM, 0)
+	require.Greater(t, view.Images[len(view.Images)-1].CumM, 4000.0, "the path goes on past the walker")
+	require.InDelta(t, walk.TrailM, view.Images[1].CumM, 0, "a step is a lap")
 	require.Nil(t, view.Junction)
-	require.True(t, view.End)
+	require.False(t, view.End)
 
 	require.Equal(t, http.StatusNoContent, e.do(t, call{method: http.MethodPost, target: "/api/walk/end"}).Code)
 	require.Empty(t, e.saved(t))

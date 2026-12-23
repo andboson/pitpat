@@ -3,7 +3,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { PATH_M } from './trail-land.js';
 
-// Where the light comes from: the bearing (clockwise from straight ahead) and height of the sun in the pictures of
+// Where the light comes from: the bearing (clockwise from straight ahead at the start, -z) and height of the sun in the pictures of
 // tools/trail/art.py. It shines from a little higher than it is seen, so the shadows leave some light on the path.
 const SUN_BEARING = 75;
 const SUN_HEIGHT = 9.4;
@@ -100,7 +100,6 @@ const groundColour = `
     + kind(grassMap, at, 2.4, share.w) * vec3(0.95, 1.0, 0.7);
   ground *= 0.78 + 0.44 * blot;
   ground *= mix(1.0, 0.45, smoothstep(0.16, 0.02, vWorld.y) * step(0.0, vOff)); // damp beside the water
-  ground *= mix(1.0, 0.3, smoothstep(200.0, 330.0, vOff)); // the shade of the far woods
   diffuseColor.rgb = ground;`;
 const groundNormal = `
   float near = 1.0 - smoothstep(12.0, 60.0, distance(vWorld, cameraPosition));

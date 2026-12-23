@@ -1,10 +1,10 @@
-// The Trail: a hand-designed walk along a mountain lake, the same on every visit and needing no map data. The player
+// The Trail: a hand-designed walk round a mountain lake, the same on every visit and needing no map data. The player
 // loads this module only for a Trail walk. Its land is in trail-land.js, its plants in trail-plants.js and its materials
 // in trail-looks.js.
 import * as THREE from './vendor/three/three.module.min.js';
 import { keepUp, watch } from './pace.js';
 import { rendererFor } from './renderer.js';
-import { along, farM, height, noise, pathX, random, shoreM } from './trail-land.js';
+import { along, angle, at, height, LENGTH_M, middleM, noise, random, shoreM, turn } from './trail-land.js';
 import { LIGHT, looks } from './trail-looks.js';
 import { birchCrown, daisy, firCrown, grassClump, lupin, rock, spire, trunk } from './trail-plants.js';
 
@@ -15,9 +15,11 @@ const MAX_PIXELS = 1920 * 1080; // a bigger screen gets this many, stretched
 const SHADOW_M = 42; // half the side of the square around the walker that has shadows
 const SHADOW_PX = 2048;
 const MIRROR_SHARE = 0.4; // of the view's width and height, for the picture the water mirrors
+const ROW_M = 1.1; // between the rows of points across the land
 const CHUNK_M = 16; // plants are drawn and left out by stretches of the trail this long
 const FINE_M = 38; // nearer trees have all their boughs
 const GRASS_M = 46;
+const BED_M = 40; // how far right of the path the lake's bed is drawn: farther out the water hides it
 // What a graphics chip too slow for it all gets instead, step by step: the share of the pixels' width and height, of the
 // grass, how near trees have all their boughs, and every how many frames the mirror and the shadows are drawn.
 const QUALITY = [[1, 1, FINE_M, 2], [0.75, 0.7, 26, 4], [0.55, 0.4, 14, 8], [0.4, 0.2, 0, 32]];
@@ -25,7 +27,7 @@ const MIRRORED = 1; // the layer of what the water mirrors
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-// Growing steps from a to b: fine meters near 0, wider by grow for each meter away from it.
+// Growing steps from a to b: fine meters near 0, wider by grow for each meter more than still away from it.
 function steps(a, b, fine, grow, still = 0) {
   const out = [];
   const step = (x) => fine + grow * Math.max(0, Math.abs(x) - still);
@@ -36,23 +38,26 @@ function steps(a, b, fine, grow, still = 0) {
   return out;
 }
 
-// A sheet over the land, one column for each of offs meters right of the path and one row for each of zs.
-function sheet(offs, zs, y, extras) {
+// A sheet all round the lake, one column for each of offs meters right of the path. The last row joins the first.
+function sheet(offs, y, extras) {
   const position = [];
   const extra = Object.fromEntries(Object.keys(extras).map((name) => [name, []]));
-  for (const z of zs) {
+  const rows = Math.round(LENGTH_M / ROW_M);
+  for (let j = 0; j < rows; j++) {
+    const a = angle((j / rows) * LENGTH_M);
     for (const o of offs) {
-      const off = typeof o === 'function' ? o(z) : o;
-      const x = pathX(z) + off;
+      const off = typeof o === 'function' ? o(a) : o;
+      const [x, z] = at(a, off);
       position.push(x, y(x, z), z);
       for (const [name, f] of Object.entries(extras)) extra[name].push(f(x, z, off));
     }
   }
   const index = [];
   const w = offs.length;
-  for (let j = 1; j < zs.length; j++) {
+  for (let j = 0; j < rows; j++) {
+    const ahead = ((j + 1) % rows) * w;
     for (let i = 1; i < w; i++) {
-      const [a, b, c, d] = [(j - 1) * w + i - 1, (j - 1) * w + i, j * w + i, j * w + i - 1]; // zs grow towards the walker's back
+      const [a, b, c, d] = [ahead + i - 1, ahead + i, j * w + i, j * w + i - 1];
       index.push(a, d, c, a, c, b);
     }
   }
@@ -63,7 +68,7 @@ function sheet(offs, zs, y, extras) {
   return g;
 }
 
-// Where everything stands: lists of {x, z, size, turn, tint, ...}, the same on every walk.
+// Where everything stands: lists of {s, x, z, size, turn, tint, ...}, s meters into the lap, the same on every walk.
 function plant() {
   const next = random(20261222);
   const trees = [];
@@ -83,82 +88,76 @@ function plant() {
     cells.get(key).push(tree);
     trees.push(tree);
   };
-  const any = (kind, x, z, size, far) => ({ kind, x, z, size, turn: next() * 6.283, tint: next(), far });
+  const spot = (s, off) => {
+    const [x, z] = at(angle(s), off);
+    return { s, x, z };
+  };
+  const any = (kind, place, size, far) => ({ kind, ...place, size, turn: next() * 6.283, tint: next(), far });
   const fir = () => ['tall', 'broad', 'slim'][Math.floor(next() * 3)];
-  for (let k = 0; k < 9000; k++) { // the wood on the left
-    const z = 45 - next() * 520;
-    const deep = next() ** 1.5;
-    const off = -(3.3 + deep * 105);
-    const x = pathX(z) + off;
+  for (let k = 0; k < 20000; k++) { // the wood on the left
+    const off = -(3.3 + next() ** 1.5 * 105);
+    const place = spot(next() * LENGTH_M, off);
+    const { x, z } = place;
     const glade = noise(x / 13 + 40, z / 13);
     if (off > -14 && glade < 0.52) continue; // open stretches beside the path
     const young = next() < (off > -12 ? 0.42 : 0.18);
     const kind = !young && off > -26 && next() < 0.3 ? 'birch' : fir();
     if (!room(x, z, young ? 1.7 : off > -40 ? 3.3 : 4.4)) continue;
     if (!young && off > -4.4) continue;
-    add(any(kind, x, z, young ? 0.18 + 0.3 * next() : 0.75 + 0.5 * next(), (off < -34 || z < -285) && (off < -60 || z < -330 ? 'tiny' : 'far')));
+    add(any(kind, place, young ? 0.18 + 0.3 * next() : 0.75 + 0.5 * next(), off < -34 && (off < -60 ? 'tiny' : 'far')));
   }
-  for (let k = 0; k < 420; k++) { // the few between the path and the water
-    const z = 20 - next() * 330;
-    const wide = shoreM(z);
+  for (let k = 0; k < 1270; k++) { // the few between the path and the water
+    const s = next() * LENGTH_M;
+    const wide = shoreM(angle(s));
     const off = 2.6 + next() * (wide - 3.2);
-    const x = pathX(z) + off;
-    if (wide < 6 || noise(z / 17 + 3, 5) < 0.55 || !room(x, z, 4.5)) continue;
+    const place = spot(s, off);
+    const { x, z } = place;
+    if (wide < 6 || noise(x / 17 + 3, z / 17) < 0.55 || !room(x, z, 4.5)) continue;
     const young = next() < 0.45;
     if (!young && off < 3.6) continue;
-    add(any(!young && next() < 0.7 ? 'birch' : fir(), x, z, young ? 0.16 + 0.22 * next() : 0.55 + 0.4 * next(), z < -285 && 'far'));
-  }
-  for (let k = 0; k < 5200; k++) { // the far shore
-    const z = 160 - next() * 1050;
-    const off = farM(z) + 3 + next() ** 1.4 * 150;
-    const x = pathX(z) + off;
-    if (room(x, z, 5)) add(any(fir(), x, z, 0.8 + 0.6 * next(), 'tiny'));
-  }
-  for (let k = 0; k < 2600; k++) { // and the wood behind the end of the trail
-    const z = -430 - next() * 420;
-    const x = pathX(z) + shoreM(z) - 1 - next() * 170;
-    if (room(x, z, 5)) add(any(fir(), x, z, 0.8 + 0.6 * next(), 'tiny'));
+    add(any(!young && next() < 0.7 ? 'birch' : fir(), place, young ? 0.16 + 0.22 * next() : 0.55 + 0.4 * next(), false));
   }
 
   const rocks = [];
-  const stone = (x, z, size, sink) => rocks.push({ kind: `rock${Math.floor(next() * 4)}`, x, z, size, turn: next() * 6.283, tint: next(), sink });
-  for (let k = 0; k < 330; k++) { // along the water's edge
-    const z = 25 - next() * 330;
-    if (noise(z / 9, 77) < 0.36) continue;
+  const stone = (s, off, size, sink) => rocks.push({ kind: `rock${Math.floor(next() * 4)}`, ...spot(s, off), size, turn: next() * 6.283, tint: next(), sink });
+  for (let k = 0; k < 1000; k++) { // along the water's edge
+    const s = next() * LENGTH_M;
+    const shore = shoreM(angle(s));
+    const { x, z } = spot(s, shore);
+    if (noise(x / 9, z / 9) < 0.36) continue;
     const size = 0.35 + 2.4 * next() ** 2.6;
-    const off = shoreM(z) + (next() - 0.55) * 2.4 + size * 0.3;
-    if (off - size > 1.7) stone(pathX(z) + off, z, size, 0.12);
+    const off = shore + (next() - 0.55) * 2.4 + size * 0.3;
+    if (off - size > 1.7) stone(s, off, size, 0.12);
   }
-  for (let k = 0; k < 260; k++) { // on the slope
-    const z = 25 - next() * 330;
+  for (let k = 0; k < 790; k++) { // on the slope
     const off = -(2.4 + next() ** 1.3 * 38);
     const size = 0.4 + 3.4 * next() ** 3;
-    if (-off - size * 0.7 > 1.8) stone(pathX(z) + off, z, size, 0.16);
+    if (-off - size * 0.7 > 1.8) stone(next() * LENGTH_M, off, size, 0.16);
   }
   const pebbles = [];
-  for (let k = 0; k < 2600; k++) {
-    const z = 10 - next() * 260;
+  for (let k = 0; k < 10000; k++) {
     const side = next() < 0.5 ? -1 : 1;
     const off = side * (0.75 + 1.3 * next() ** 1.6);
-    pebbles.push({ kind: 'pebble', x: pathX(z) + off, z, size: 0.02 + 0.07 * next() ** 3, turn: next() * 6.283, tint: next(), sink: 0.1 });
+    pebbles.push({ kind: 'pebble', ...spot(next() * LENGTH_M, off), size: 0.02 + 0.07 * next() ** 3, turn: next() * 6.283, tint: next(), sink: 0.1 });
   }
 
   const grass = [];
   const flowers = [];
-  for (let k = 0; k < 90000; k++) {
-    const z = 6 - next() * 262;
+  for (let k = 0; k < 343000; k++) {
+    const s = next() * LENGTH_M;
     const left = next() < 0.62;
-    const off = left ? -(1.25 + 17 * next() ** 1.7) : 1.25 + next() ** 1.15 * (shoreM(z) - 1.5);
-    const x = pathX(z) + off;
+    const off = left ? -(1.25 + 17 * next() ** 1.7) : 1.25 + next() ** 1.15 * (shoreM(angle(s)) - 1.5);
+    const place = spot(s, off);
+    const { x, z } = place;
     const patch = noise(x / 2.6 + 11, z / 2.6) * 0.65 + noise(x / 9 + 5, z / 9) * 0.5;
     if (patch < 0.38 + (left ? 0.017 * Math.max(0, -off - 6) : 0) - 0.1 * next()) continue;
     if (height(x, z) < 0.13) continue;
     const near = Math.min(1, 0.42 + (Math.abs(off) - 1.25) * 0.4); // trodden short beside the path
-    grass.push({ kind: `grass${k % 3}`, x, z, size: near * (0.6 + 0.75 * patch * (0.6 + 0.6 * next())), turn: next() * 6.283, tint: next(), sink: 0 });
+    grass.push({ kind: `grass${k % 3}`, ...place, size: near * (0.6 + 0.75 * patch * (0.6 + 0.6 * next())), turn: next() * 6.283, tint: next(), sink: 0 });
     if (Math.abs(off) < 1.7 || Math.abs(off) > 11) continue;
     const bloom = noise(x / 4.2 + 60, z / 4.2);
-    if (bloom > 0.72 && next() < 0.16) flowers.push({ kind: 'lupin', x: x + 0.1, z, size: 0.75 + 0.6 * next(), turn: next() * 6.283, tint: next(), sink: 0 });
-    else if (bloom < 0.27 && next() < 0.2) flowers.push({ kind: 'daisy', x: x + 0.1, z, size: 0.7 + 0.6 * next(), turn: next() * 6.283, tint: next(), sink: 0 });
+    if (bloom > 0.72 && next() < 0.16) flowers.push({ kind: 'lupin', ...place, x: x + 0.1, size: 0.75 + 0.6 * next(), turn: next() * 6.283, tint: next(), sink: 0 });
+    else if (bloom < 0.27 && next() < 0.2) flowers.push({ kind: 'daisy', ...place, x: x + 0.1, size: 0.7 + 0.6 * next(), turn: next() * 6.283, tint: next(), sink: 0 });
   }
   return { trees, stones: [...rocks, ...pebbles], grass, flowers };
 }
@@ -189,12 +188,11 @@ export function createTrail(canvas) {
   sky.renderOrder = -1;
   sky.frustumCulled = false;
 
-  const zs = steps(-900, 170, 1.1, 0.06, 240);
-  const land = mesh(sheet(steps(-190, 560, 0.36, 0.07, 1.5), zs, height, { off: (x, z, off) => off, shade: () => 1, sway: () => 0 }), look.ground, true);
+  const land = mesh(sheet(steps(-190, BED_M, 0.36, 0.07, 1.5), height, { off: (x, z, off) => off, shade: () => 1, sway: () => 0 }), look.ground, true);
   land.receiveShadow = true;
   land.renderOrder = 1; // after the plants, which hide much of it
-  const across = steps(0, 1, 0.035, 0.25).slice(1).map((t) => (z) => shoreM(z) - 2 + t * (farM(z) + 14 - shoreM(z)));
-  const water = mesh(sheet(across, zs, () => 0, { depth: (x, z) => -height(x, z) }), look.water, false);
+  const across = steps(0, 1, 0.035, 0.25).slice(1).map((t) => (a) => THREE.MathUtils.lerp(shoreM(a) - 2, middleM(a), t));
+  const water = mesh(sheet(across, () => 0, { depth: (x, z) => -height(x, z) }), look.water, false);
   water.renderOrder = 2;
 
   const sunlight = new THREE.DirectionalLight(0xffc98a, 5.2);
@@ -226,8 +224,8 @@ export function createTrail(canvas) {
   for (const shape of Object.values(shapes)) for (const [g] of Object.values(shape).flat()) geometries.push(g);
 
   const matrix = new THREE.Matrix4();
-  const at = new THREE.Vector3();
-  const turn = new THREE.Quaternion();
+  const spot = new THREE.Vector3();
+  const turned = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const colour = new THREE.Color();
   const instanced = [];
@@ -236,8 +234,8 @@ export function createTrail(canvas) {
     return (shapes[kind][lod] ?? shapes[kind].near).map(([geometry, material]) => {
       const m = new THREE.InstancedMesh(geometry, material, list.length);
       list.forEach((p, k) => {
-        at.set(p.x, height(p.x, p.z) - (p.sink ?? 0) * p.size, p.z);
-        matrix.compose(at, turn.setFromAxisAngle(UP, p.turn), scale.setScalar(p.size));
+        spot.set(p.x, height(p.x, p.z) - (p.sink ?? 0) * p.size, p.z);
+        matrix.compose(spot, turned.setFromAxisAngle(UP, p.turn), scale.setScalar(p.size));
         m.setMatrixAt(k, matrix);
         m.setColorAt(k, colour.setRGB(1 - tint / 2 + tint * p.tint, 1 - tint / 2 + tint * p.tint * 0.8, 1 - tint / 2 + tint * (1 - p.tint) * 0.6));
       });
@@ -255,7 +253,7 @@ export function createTrail(canvas) {
   function chunks(list, long, each) {
     const groups = new Map();
     for (const p of list) {
-      const key = `${p.kind} ${Math.floor(p.z / long)}`;
+      const key = `${p.kind} ${Math.floor(p.s / long)}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(p);
     }
@@ -266,36 +264,38 @@ export function createTrail(canvas) {
   }
 
   const { trees, stones, grass, flowers } = plant();
-  const switched = []; // [z of the stretch, meshes shown near by, meshes shown far off]
-  chunks(trees.filter((t) => !t.far), CHUNK_M, (kind, z, list) => {
-    switched.push([z, put(kind, 'near', list, { shadow: true, mirrored: false }), put(kind, 'mid', list, { mirrored: true })]);
+  const switched = []; // [meters into the lap of the stretch, meshes shown near by, meshes shown far off]
+  chunks(trees.filter((t) => !t.far), CHUNK_M, (kind, mid, list) => {
+    switched.push([mid, put(kind, 'near', list, { shadow: true, mirrored: false }), put(kind, 'mid', list, { mirrored: true })]);
   });
-  chunks(trees.filter((t) => t.far), 90, (kind, z, list) => {
+  chunks(trees.filter((t) => t.far), 90, (kind, mid, list) => {
     for (const lod of ['far', 'tiny']) {
       const some = list.filter((t) => t.far === lod);
       if (some.length) put(kind, lod, some, { mirrored: true, tint: 0.45 });
     }
   });
-  chunks(stones.filter((s) => s.kind !== 'pebble'), CHUNK_M * 2, (kind, z, list) => {
+  chunks(stones.filter((s) => s.kind !== 'pebble'), CHUNK_M * 2, (kind, mid, list) => {
     for (const [lod, some] of [['near', list.filter((s) => s.size > 1)], ['mid', list.filter((s) => s.size <= 1)]]) {
       if (some.length) put(kind, lod, some, { shadow: true, mirrored: true });
     }
   });
-  const small = []; // [z of the stretch, meshes, how far off they are drawn]
-  chunks(stones.filter((s) => s.kind === 'pebble'), CHUNK_M, (kind, z, list) => small.push([z, put(kind, 'near', list), 26]));
-  chunks(flowers, CHUNK_M, (kind, z, list) => small.push([z, put(kind, 'near', list), GRASS_M]));
-  chunks(grass, CHUNK_M / 2, (kind, z, list) => small.push([z, put(kind, 'near', list, { tint: 0.5 }), GRASS_M]));
+  const small = []; // [meters into the lap of the stretch, meshes, how far off they are drawn]
+  chunks(stones.filter((s) => s.kind === 'pebble'), CHUNK_M, (kind, mid, list) => small.push([mid, put(kind, 'near', list), 26]));
+  chunks(flowers, CHUNK_M, (kind, mid, list) => small.push([mid, put(kind, 'near', list), GRASS_M]));
+  chunks(grass, CHUNK_M / 2, (kind, mid, list) => small.push([mid, put(kind, 'near', list, { tint: 0.5 }), GRASS_M]));
 
-  // Leaves out what is behind the walker at z or too far off to tell.
-  function pick(z, thin, fine) {
+  // Leaves out what is behind the walker, s meters into the walk, or too far off to tell.
+  function pick(s, thin, fine) {
+    // how far ahead a stretch is, or behind when that is shorter
+    const aheadM = (mid) => mid - s - Math.round((mid - s) / LENGTH_M) * LENGTH_M;
     for (const [mid, near, far] of switched) {
-      const close = Math.abs(mid - z) < fine;
+      const close = Math.abs(aheadM(mid)) < fine;
       near.forEach((m) => { m.visible = close; });
       // the mirrored picture is small: it always gets the simpler trees, which only it sees when close by
       far.forEach((m) => { m.layers.mask = close ? 1 << MIRRORED : 1 | (1 << MIRRORED); });
     }
     for (const [mid, meshes, reach] of small) {
-      const ahead = z - mid;
+      const ahead = aheadM(mid);
       const shown = ahead > -CHUNK_M && ahead < reach + CHUNK_M / 2;
       // farther grass is thinner, which the haze and the distance hide
       const share = THREE.MathUtils.clamp(1.45 - ahead / reach, 0.3, 1);
@@ -309,10 +309,10 @@ export function createTrail(canvas) {
   // The shadows' square goes with the walker, a whole texel at a time, so their edges don't crawl.
   const lightRight = new THREE.Vector3().crossVectors(UP, LIGHT).normalize();
   const lightUp = LIGHT.clone().cross(lightRight);
-  function light(x, z) {
+  function light(x, z, yaw) {
     const { target } = sunlight;
     const texel = (2 * SHADOW_M) / SHADOW_PX;
-    target.position.set(x, 1, z - SHADOW_M * 0.6);
+    target.position.set(x - Math.sin(yaw) * SHADOW_M * 0.6, 1, z - Math.cos(yaw) * SHADOW_M * 0.6); // most of it ahead
     for (const axis of [lightRight, lightUp]) {
       const d = target.position.dot(axis);
       target.position.addScaledVector(axis, Math.round(d / texel) * texel - d);
@@ -367,21 +367,23 @@ export function createTrail(canvas) {
     const dt = Math.min(0.1, (now - last) / 1000);
     const [shrink, thin, fine, every] = QUALITY[loaded ? slow(now - last) : 0];
     last = now;
+    const before = viewM;
     viewM = Math.min(keepUp(viewM, walked, speedKmh, speedUp, dt), path[path.length - 1].cumM);
     time.value = now / 1000 % 3600;
 
     const [x, z] = along(viewM);
     const [ax, az] = along(viewM + LOOK_M);
     const heading = Math.atan2(x - ax, z - az);
-    yaw = yaw === null ? heading : yaw + (heading - yaw) * (1 - Math.exp(-dt / TURN_S));
+    if (viewM - before > 10 * speedUp) yaw = null; // keepUp caught up at once: look the new way at once too
+    yaw = turn(yaw, heading, 1 - Math.exp(-dt / TURN_S));
     // the mean height of a pace or so, so that bumps don't shake the view
     const ground = [-0.8, -0.4, 0, 0.4, 0.8].reduce((sum, d) => sum + height(...along(viewM + d)), 0) / 5;
     camera.position.set(x, ground + EYE_M, z);
     camera.rotation.set(-0.035, yaw, 0);
     camera.updateMatrixWorld();
     sky.position.set(x, 0, z);
-    light(x, z);
-    pick(z, thin, fine);
+    light(x, z, yaw);
+    pick(viewM, thin, fine);
     fit(shrink);
     // The mirror and the shadows take turns, every other frame or less: nobody walks fast enough to see it.
     frame++;

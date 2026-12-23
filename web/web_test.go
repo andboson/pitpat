@@ -121,7 +121,7 @@ func Test_pace_keepsUp(t *testing.T) {
 	runNodeCases(t, "pace.js", "testdata/pace_test.js")
 }
 
-// The Trail is walkable from end to end, and as long as the server's route.
+// The Trail is a walkable loop, and a lap is as long as the server's.
 func Test_trailLand_walkable(t *testing.T) {
 	src, err := fs.ReadFile(web.Static, "trail-land.js")
 	require.NoError(t, err)
