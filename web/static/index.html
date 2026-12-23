@@ -69,11 +69,12 @@
     #hud-fps { position: absolute; left: 2.2rem; bottom: .5rem; margin: 0; padding: .1rem .5rem; border-radius: .5rem; background: rgba(0,0,0,.65); font-size: .75rem; font-variant-numeric: tabular-nums; }
     #hud-place:empty, #hud-fps:empty { display: none; }
     #minimap { width: 15rem; height: 11rem; border-radius: .5rem; overflow: hidden; }
-    #player-credit, #world-credit { position: absolute; right: .5rem; bottom: .5rem; padding: .2rem .5rem; border-radius: .25rem; background: rgba(0,0,0,.6); font-size: .8rem; }
+    #player-credit, #world-credit, #trail-credit { position: absolute; right: .5rem; bottom: .5rem; padding: .2rem .5rem; border-radius: .25rem; background: rgba(0,0,0,.6); font-size: .8rem; }
     /* A Generated walk has no photos: its 3D view takes their place, under the rest of the overlay. */
     #world { position: absolute; inset: 0; width: 100%; height: 100%; }
     #player.generated .photo, #player.generated #player-credit { display: none; }
     #player:not(.generated) #world-credit, #player:not(.generated):not(.opening) #world { display: none; }
+    #player.trail #world-credit, #player:not(.trail) #trail-credit { display: none; }
     /* a Photo walk loads the 3D view behind its photo, and shows it once it is ready */
     #player.opening:not(.generated) #world { visibility: hidden; }
     /* hidden, not undisplayed: the 3D view keeps its size and goes on loading */
@@ -90,7 +91,7 @@
   <div id="tm-status" role="status" data-state="lost" hidden>No pitpat</div>
   <section id="setup" hidden>
     <h1>pitpat</h1>
-    <p id="setup-intro">pitpat needs a Mapillary token to show street photos. A Generated walk, along mapped paths, needs none.</p>
+    <p id="setup-intro">pitpat needs a Mapillary token to show street photos. A Generated walk, along mapped paths, and the Trail need none.</p>
     <p id="setup-saved" hidden>A token is saved. Paste a new one to replace it.</p>
     <p>
       <a href="https://www.mapillary.com/dashboard/developers" target="_blank" rel="noopener">Create a Mapillary token</a>
@@ -118,7 +119,9 @@
       <fieldset id="mode" class="card">
         <label><input type="radio" name="mode" value="photo" checked> Photo</label>
         <label><input type="radio" name="mode" value="generated"> Generated</label>
+        <label><input type="radio" name="mode" value="trail"> Trail</label>
         <p id="mode-hint"></p>
+        <button type="button" id="trail-start" hidden>Start walking</button>
       </fieldset>
       <p id="notice" class="card" role="status"></p>
       <p id="history-link" class="card"><a href="history.html">Walk history</a></p>
@@ -164,6 +167,8 @@
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors ·
       Elevation: Mapzen Terrain Tiles · Textures: pitpat, ambientCG ·
       <a href="credits.html" target="_blank" rel="noopener">Credits</a></p>
+    <p id="trail-credit">Pictures: Poly Haven, ambientCG · Mountains: USGS ·
+      <a href="credits.html#trail" target="_blank" rel="noopener">Credits</a></p>
   </section>
   <script type="module" src="start.js"></script>
   <script type="module" src="player.js"></script>

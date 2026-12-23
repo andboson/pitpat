@@ -415,6 +415,38 @@ func Test_Walk_saving(t *testing.T) {
 	})
 }
 
+// A Trail needs no token or map data, ends after its 200 m and, being nowhere on Earth, leaves nothing in the History.
+func Test_Walk_trail(t *testing.T) {
+	t.Cleanup(func() { clock = time.Now })
+
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "down", http.StatusBadGateway) })
+	e := newEnv(t, false, "", down)
+	e.geoDown.Store(true)
+
+	rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":true}`})
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	e.walked(150, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))
+
+	rec = e.do(t, call{method: http.MethodGet, target: "/api/walk/path?from=0&speedup=1"})
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var view struct {
+		Images   []walk.Step      `json:"images"`
+		Junction *json.RawMessage `json:"junction"`
+		End      bool             `json:"end"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &view))
+	require.Len(t, view.Images, 2)
+	require.InDelta(t, walk.TrailM, view.Images[1].CumM, 0)
+	require.Nil(t, view.Junction)
+	require.True(t, view.End)
+
+	require.Equal(t, http.StatusNoContent, e.do(t, call{method: http.MethodPost, target: "/api/walk/end"}).Code)
+	require.Empty(t, e.saved(t))
+	require.NoDirExists(t, e.dir)
+}
+
 // eastOfPark is a start request 10 m east of the footway, with extra fields.
 func eastOfPark(extra string) string {
 	p := osmtest.At(20, 10)

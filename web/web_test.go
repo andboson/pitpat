@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/andboson/pitpat/internal/walk"
 	"github.com/andboson/pitpat/web"
 )
 
@@ -100,7 +101,7 @@ func Test_index_loaderHidesWorld(t *testing.T) {
 	require.Contains(t, string(html), "#player.generated.loading #world { visibility: hidden; }")
 }
 
-// Both kinds of walk offer the switch between the photos and the 3D view; a Generated walk looks its photos up as it goes.
+// Photo and Generated walks offer the switch between the photos and the 3D view; a Generated walk looks its photos up as it goes.
 func Test_index_photoWalkSwitchesView(t *testing.T) {
 	html, err := fs.ReadFile(web.Static, "index.html")
 	require.NoError(t, err)
@@ -111,8 +112,22 @@ func Test_index_photoWalkSwitchesView(t *testing.T) {
 	js, err := fs.ReadFile(web.Static, "player.js")
 	require.NoError(t, err)
 
-	require.Contains(t, string(js), "viewBtn.hidden = false")
+	require.Contains(t, string(js), "viewBtn.hidden = trail")
 	require.Contains(t, string(js), "/api/images/nearest")
+}
+
+// The 3D views keep up with the belt and lower their quality on a slow graphics chip.
+func Test_pace_keepsUp(t *testing.T) {
+	runNodeCases(t, "pace.js", "testdata/pace_test.js")
+}
+
+// The Trail is walkable from end to end, and as long as the server's route.
+func Test_trailLand_walkable(t *testing.T) {
+	src, err := fs.ReadFile(web.Static, "trail-land.js")
+	require.NoError(t, err)
+	require.Contains(t, string(src), fmt.Sprintf("export const LENGTH_M = %.0f;", walk.TrailM))
+
+	runNodeCases(t, "trail-land.js", "testdata/trail-land_test.js")
 }
 
 // Every module of the page parses; nothing else here loads player.js or start.js, whose slip would stop every walk.

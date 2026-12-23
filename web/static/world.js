@@ -6,6 +6,8 @@ import { deckMesh, decks, feet, grounded } from './bridge.js';
 import { boxed, plantTile } from './plants.js';
 import { roofHeight, sampleSpan } from './roof.js';
 import { grain, groundPatterns, wallTexture } from './textures.js';
+import { keepUp } from './pace.js';
+import { rendererFor } from './renderer.js';
 import { createVegetation } from './vegetation.js';
 import { addWater, BANK_M, PAD, paintWater, skyColour } from './water.js';
 
@@ -41,7 +43,6 @@ const PAINT_MS = 6; // ground is painted for at most about this long in one fram
 const STOREY_M = 3; // one repeat of the wall texture up
 const BAY_M = 3; // and about one along
 
-let renderer; // one for the page: a canvas keeps one WebGL context
 let patterns;
 let fine; // the grain texture, repeating
 let windows; // the wall texture, repeating
@@ -126,11 +127,8 @@ function groundMaterial(texture, water) {
 
 // createWorld draws a walk starting at origin on canvas. It throws when the browser has no WebGL.
 export function createWorld(canvas, origin) {
-  renderer ??= new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = rendererFor(canvas);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1)); // a HiDPI screen's own pixels cost up to 4 times as much
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; // of the lit scenery; the sky keeps the colours of the haze
   renderer.toneMappingExposure = 1.15;
   patterns ??= groundPatterns();
   if (!fine) {
@@ -645,22 +643,12 @@ export function createWorld(canvas, origin) {
   let yaw = null;
   let last = performance.now();
 
-  // The treadmill counts whole meters, a few seconds apart at walking speed, so the belt's speed carries the view
-  // between counts, never more than a meter ahead of them; a stopped belt holds it still.
-  // With the view sped up each counted meter is worth that many, so a count moves the view that far at once.
-  function advance(walked, speedKmh, dt) {
-    if (walked - viewM > 10 * boost) viewM = walked; // the page was in the background: catch up at once
-    if (speedKmh <= 0) return;
-    const speed = speedKmh / 3.6 + (walked + 0.5 * boost - viewM) / 4; // drift towards the count, too gently to be seen
-    viewM = Math.min(walked + boost, viewM + Math.max(0, speed) * dt);
-  }
-
   function render(steps, walked, speedKmh, speedUp) {
     boost = speedUp;
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    advance(walked, speedKmh, dt);
+    viewM = keepUp(viewM, walked, speedKmh, speedUp, dt);
     viewM = Math.min(viewM, steps[steps.length - 1].cumM); // waiting at a junction, the path ends there
 
     let i = Math.max(0, steps.length - 2); // the segment the view is on

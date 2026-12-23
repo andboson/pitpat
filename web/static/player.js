@@ -1,7 +1,8 @@
 // The walk player, paced by the treadmill's distance. The server owns the path (/api/walk). A Photo walk shows the
 // Mapillary photo whose distance the walker has reached, zooming slowly into it until the next one is due and
 // cross-fading to that; a Generated walk shows the world around the walker in 3D (world.js). A Photo walk can switch
-// to that view and back. Either lets the walker pick a branch at junctions.
+// to that view and back. Either lets the walker pick a branch at junctions. A Trail walk shows the hand-designed trail
+// (trail.js), which has no junctions, photos or place on the map.
 import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 
 const player = document.getElementById('player');
@@ -38,6 +39,7 @@ let front = 0; // which layer is in front
 let picked = null; // branch sequence chosen at the current junction
 let session = 0; // bumps on each start so a replaced walk's loops stop
 let generated = false; // a walk along mapped paths, shown in 3D
+let trail = false; // a walk along the hand-designed trail, in 3D only
 let want3d = false; // the walker asked for the 3D view; a Photo walk keeps its photo until the view is ready
 let in3d = false; // the 3D view is on screen
 let world = null; // the 3D view, of a Generated walk or one a Photo walk switched to
@@ -111,13 +113,13 @@ function renderMetrics() {
 }
 
 // The phone's remote shows what this page shows, and its commands act through the same handlers as the buttons here.
-const lastStart = {}; // the body of the last walk started in each mode, to start again from the remote
+const lastStart = { trail: { trail: true } }; // the body of the last walk started in each mode, to start again from the remote
 const modeNow = () => document.querySelector('input[name=mode]:checked').value;
 let reported = '';
 
 function reportUI() {
   const body = JSON.stringify({
-    mode: player.hidden ? modeNow() : (want3d ? 'generated' : 'photo'), speedUp, canStart: Boolean(lastStart[modeNow()]),
+    mode: player.hidden ? modeNow() : trail ? 'trail' : (want3d ? 'generated' : 'photo'), speedUp, canStart: Boolean(lastStart[modeNow()]),
     turns: choosingTurns() ? junction.branches.map((b) => ({ branch: b.sequence, label: label(b), picked: b.sequence === picked })) : [],
     speed: mm('m-speed').textContent, pace: mm('m-pace').textContent, distance: mm('m-dist').textContent, time: mm('m-time').textContent,
   });
@@ -159,8 +161,10 @@ const TRAIL = 'trail';
 
 function startMini(first) {
   mini?.remove();
+  mini = null;
   trailLen = -1;
   lastPos = null;
+  if (trail) return;
   mini = new maplibregl.Map({
     container: 'minimap',
     attributionControl: { compact: false },
@@ -253,8 +257,8 @@ async function start(body, replacing = false) {
   starting = abort;
   // A continued walk names its kind; a new one is Generated when it starts at a point on the map.
   const onMap = body.lat !== undefined || body.kind === 'generated';
-  startingOnMap = onMap;
-  notice.textContent = startingOnMap ? 'Looking for a path…' : 'Loading the walk…';
+  startingOnMap = onMap || Boolean(body.trail);
+  notice.textContent = onMap ? 'Looking for a path…' : 'Loading the walk…';
   notice.classList.add('loading');
   try {
     const res = await fetch('/api/walk', {
@@ -271,7 +275,8 @@ async function start(body, replacing = false) {
     }
     notice.textContent = '';
     generated = onMap;
-    if (!body.continue) lastStart[onMap ? 'generated' : 'photo'] = { ...body, heading: undefined };
+    trail = Boolean(body.trail);
+    if (!body.continue && !trail) lastStart[onMap ? 'generated' : 'photo'] = { ...body, heading: undefined };
     begin(answer);
     return true;
   } catch {
@@ -331,7 +336,7 @@ events.addEventListener('command', (e) => {
   else if (cmd === 'speed') setSpeedUp(Number(value));
   else if (cmd === 'start' && !live && lastStart[modeNow()]) start(lastStart[modeNow()]);
   else if (cmd === 'end' && live) document.getElementById('hud-end').click();
-  else if (cmd === 'reverse' && live) reverseBtn.click();
+  else if (cmd === 'reverse' && live && !reverseBtn.hidden) reverseBtn.click();
   else if (cmd === 'turn' && live && choosingTurns()) { const b = junction.branches.find((x) => x.sequence === value); if (b) choose(b); }
   else if (cmd === 'continue' && !live) resumeWalk(value, kind || 'photo');
 });
@@ -358,9 +363,10 @@ function begin(view) {
   lastElapsed = null;
   placeAt = null;
   mm('hud-place').textContent = '';
-  want3d = generated;
-  in3d = generated;
-  viewBtn.hidden = false;
+  want3d = in3d = generated || trail;
+  viewBtn.hidden = trail;
+  reverseBtn.hidden = trail;
+  mm('minimap').hidden = trail;
   nearbyId = null;
   nearbyAtM = null;
   nearbyNone = false;
@@ -377,13 +383,14 @@ function begin(view) {
 // Three.js is loaded only for a walk that draws with it.
 async function openWorld(id) {
   try {
-    const { createWorld } = await import('./world.js');
-    if (id === session && want3d && !world) world = createWorld(document.getElementById('world'), steps[0]);
+    const canvas = document.getElementById('world');
+    const { createWorld, createTrail } = await (trail ? import('./trail.js') : import('./world.js'));
+    if (id === session && want3d && !world) world = trail ? createTrail(canvas) : createWorld(canvas, steps[0]);
   } catch (err) {
     console.error(err);
     if (id === session && want3d) {
       worldFailed = true;
-      if (!generated) want3d = false; // a Photo walk stays on its photos
+      if (!generated && !trail) want3d = false; // a Photo walk stays on its photos
       syncView();
     }
   }
@@ -392,6 +399,7 @@ async function openWorld(id) {
 // The class `generated` is on while the 3D view is on screen, `opening` while a Photo walk loads it behind the photo.
 function syncView() {
   player.classList.toggle('generated', in3d);
+  player.classList.toggle('trail', trail);
   player.classList.toggle('opening', want3d && !in3d);
   viewBtn.textContent = want3d ? 'Photos' : '3D view';
   reportUI();
@@ -533,13 +541,13 @@ function zoom(i) {
 }
 
 function hud(i) {
-  let text = end && i === steps.length - 1 ? 'End of the road. No unvisited way on.' : '';
+  let text = end && i === steps.length - 1 ? (trail ? 'End of the trail.' : 'End of the road. No unvisited way on.') : '';
   if (stalled) text = "Couldn't load more of the path, retrying…";
-  if (!text && worldFailed) text = `This browser can't draw the 3D view. The walk goes on${generated ? ', follow it on the mini-map' : ' with photos'}.`;
+  if (!text && worldFailed) text = `This browser can't draw the 3D view. The walk goes on${trail ? '' : generated ? ', follow it on the mini-map' : ' with photos'}.`;
   // no photo on screen yet, or no map ways in the 3D world, without which a walker on a bridge is shown below it
   const loading = in3d ? !worldFailed && !world?.ready() : (generated ? nearbyId === null && !nearbyNone : shown === -1) && !want3d;
   player.classList.toggle('loading', loading);
-  if (!text && loading) text = in3d ? 'Loading the map…' : 'Loading the first photo…';
+  if (!text && loading) text = trail ? 'Loading the trail…' : in3d ? 'Loading the map…' : 'Loading the first photo…';
   if (!text && want3d && !in3d) text = 'Loading the map…'; // the photo stays meanwhile
   if (!text && generated && !in3d && nearbyNone) text = 'No street photo near here. Switch back to the 3D view.';
   if (!text) text = world?.notice() ?? '';

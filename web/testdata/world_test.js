@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 const load = (name) => import(`data:text/javascript,${encodeURIComponent(readFileSync(`static/${name}`, 'utf8'))}`);
 const { deckMesh, decks, feet, grounded } = await load('bridge.js');
 const { boxed } = await load('plants.js');
+const { keepUp } = await load('pace.js');
 
 // Anything at all: any property, call or construction of it is another, and as a number it is 0.
 const any = () => new Proxy(function stub() {}, {
@@ -63,6 +64,7 @@ const [grain, wallTexture, plantTile, addWater] = [any(), any(), () => [], () =>
 const createVegetation = () => ({ fill() {}, sway() {}, dispose() {} });
 const paintWater = () => false;
 const [BANK_M, PAD, skyColour] = [1, 0.1, ''];
+const rendererFor = () => any();
 const [roofHeight, sampleSpan] = [any(), any()];
 
 const asked = new Map(); // the answer awaited, by the kind of data

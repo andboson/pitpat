@@ -46,6 +46,7 @@
   <div class="row" role="group" aria-label="Mode">
     <button type="button" data-mode="photo">Photo</button>
     <button type="button" data-mode="generated">Generated</button>
+    <button type="button" data-mode="trail">Trail</button>
   </div>
   <div class="row">
     <button type="button" id="start">Start walk</button>
@@ -92,7 +93,7 @@
       document.querySelectorAll('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.speedUp === Number(b.dataset.speed))));
       $('start').disabled = !ui || walking() || !ui.canStart;
       $('end').disabled = !walking();
-      $('reverse').disabled = !walking();
+      $('reverse').disabled = !walking() || ui?.mode === 'trail';
       const turns = (walking() && ui?.turns) || [];
       $('turns').hidden = turns.length === 0;
       $('turns').replaceChildren(...turns.map((x) => {

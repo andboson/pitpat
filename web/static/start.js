@@ -26,8 +26,11 @@ const modes = Object.fromEntries([...document.querySelectorAll('input[name=mode]
 const hints = {
   photo: 'Click a green line to pick a start.',
   generated: 'Click near a path or street to start walking.',
+  trail: 'A path along a mountain lake. No map or internet needed.',
 };
-const mode = () => (modes.generated.checked ? 'generated' : 'photo');
+const mode = () => Object.keys(modes).find((m) => modes[m].checked);
+const trailStart = document.getElementById('trail-start');
+trailStart.addEventListener('click', () => document.dispatchEvent(new CustomEvent('pitpat:walk', { detail: { trail: true } })));
 
 function applyMode() {
   pickToken++; // a lookup still on its way belongs to the other mode
@@ -38,6 +41,7 @@ function applyMode() {
 
 function showMode() {
   document.getElementById('mode-hint').textContent = hints[mode()];
+  trailStart.hidden = mode() !== 'trail';
   // A hidden layer requests no tiles, so no token is needed.
   if (map?.getLayer('coverage')) map.setLayoutProperty('coverage', 'visibility', mode() === 'photo' ? 'visible' : 'none');
 }
@@ -122,6 +126,7 @@ function clickRadius(lat) {
 }
 
 async function onMapClick(e) {
+  if (mode() === 'trail') return;
   if (mode() === 'generated') {
     const { lat, lng: lon } = e.lngLat.wrap();
     document.dispatchEvent(new CustomEvent('pitpat:walk', { detail: { lat, lon, radius: clickRadius(lat) } }));

@@ -6,13 +6,14 @@ Your treadmill companion.
 Walk real streets and trails on screen while you walk on a PitPat/SuperRun treadmill.
 
 A single Go program connects to the treadmill over Bluetooth LE, opens a page in your browser,
-and paces your walk as the belt moves. Pick a start on a map and one of two kinds of walk:
+and paces your walk as the belt moves. Pick one of three kinds of walk:
 
 - **Photo**: steps through [Mapillary](https://www.mapillary.com/) street photos.
+- **Trail**: a hand-designed 3D walk of 200 m along a mountain lake, with no map, token or internet needed.
 - **Generated**: follows mapped OpenStreetMap paths and streets, seen from eye level in a 3D view with real terrain,
   ground textured by land cover, simple buildings, trees, bushes and grass, and a summer sky.
 
-Each walk is saved as a GPX file.
+Each Photo or Generated walk is saved as a GPX file.
 
 https://github.com/user-attachments/assets/e6605ec3-d60d-49aa-8928-0a3887e72e1a
 
@@ -33,7 +34,9 @@ Built with [flow](https://github.com/andboson/my-claude/tree/main/plugins/flow).
   the land cover (grass, woods, water, sand, paving), buildings with windows, a skyline of far buildings fading into
   the haze, trees, bushes and grass, street trees and lamps, bridges with railings, water with ripples, a summer sky
   with clouds and a sun that casts shadows.
-- **Switch views.** In any walk a button switches between the 3D view and the street photos on the same path and
+- **The Trail** is a first-person walk through a lakeside wood at low sun. It wants a dedicated graphics chip: on a
+  slower one it lowers its own resolution and detail.
+- **Switch views.** In a Photo or Generated walk a button switches between the 3D view and the street photos on the same path and
   back, without losing your place.
 - **Junctions.** At a fork the buttons show each way and its turn; the way closest to straight ahead is taken unless
   you pick another with a click or the arrow keys (left, right, up for straight on). At a dead end the walk turns
@@ -43,18 +46,19 @@ Built with [flow](https://github.com/andboson/my-claude/tree/main/plugins/flow).
 - **Reverse.** Turn around where you stand and walk back the way you came.
 - **Overlay.** Speed, pace, distance and moving time (switch between km and miles), a mini-map with your trail,
   the name of the place, and, in 3D, the frame rate.
-- **Walk history.** Every walk is saved as a GPX file and listed with its date, kind, start, distance, time and
+- **Walk history.** Every Photo or Generated walk is saved as a GPX file and listed with its date, kind, start, distance, time and
   average speed. Download the GPX or **Continue** a walk from where it ended.
 
 ## Using it
 
 1. Run pitpat (see below) and switch the treadmill on: it is found by its Bluetooth name. If the connection drops,
    a banner shows and pitpat keeps trying, with the same walk.
-2. Pick **Photo** or **Generated**, search for a place or pan the map, and click where to start.
+2. Pick **Photo** or **Generated**, search for a place or pan the map, and click where to start; or pick
+   **Trail** and press **Start walking**.
 3. Walk. Use the buttons at the top left to change units, switch views, speed the view up, reverse or end the walk.
 
 Photo walks need a free [Mapillary](https://www.mapillary.com/) access token, which pitpat asks for on first run;
-Generated walks need none. The token is kept in the config file (`config.json` in your user config folder, under
+Generated walks and the Trail need none. The token is kept in the config file (`config.json` in your user config folder, under
 `pitpat`), readable by you only. Saved walks are in the same folder; map data, elevation and photos are cached in
 your OS cache folder (the photos up to about 2 GB, oldest used first).
 
@@ -70,7 +74,7 @@ contributors under CC BY-SA 4.0, shown with their attribution. Plant art and the
 
 - A PitPat treadmill (found by Bluetooth name `PitPat*`)
 - A computer with Bluetooth LE: Windows, macOS or Linux
-- For Photo walks, a free Mapillary access token (the app asks for it on first run; skip it for Generated walks)
+- For Photo walks, a free Mapillary access token (the app asks for it on first run; skip it for the others)
 
 ## Download and run
 
