@@ -367,12 +367,14 @@ export function createTrail(canvas) {
     const dt = Math.min(0.1, (now - last) / 1000);
     const [shrink, thin, fine, every] = QUALITY[loaded ? slow(now - last) : 0];
     last = now;
+    const before = viewM;
     viewM = Math.min(keepUp(viewM, walked, speedKmh, speedUp, dt), path[path.length - 1].cumM);
     time.value = now / 1000 % 3600;
 
     const [x, z] = along(viewM);
     const [ax, az] = along(viewM + LOOK_M);
     const heading = Math.atan2(x - ax, z - az);
+    if (viewM - before > 10 * speedUp) yaw = null; // keepUp caught up at once: look the new way at once too
     yaw = turn(yaw, heading, 1 - Math.exp(-dt / TURN_S));
     // the mean height of a pace or so, so that bumps don't shake the view
     const ground = [-0.8, -0.4, 0, 0.4, 0.8].reduce((sum, d) => sum + height(...along(viewM + d)), 0) / 5;

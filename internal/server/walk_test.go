@@ -430,7 +430,8 @@ func Test_Walk_trail(t *testing.T) {
 	path := call{method: http.MethodGet, target: "/api/walk/path?from=0&speedup=4"}
 	require.Equal(t, http.StatusOK, e.do(t, path).Code)
 
-	e.walked(900, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))
+	// 3900 m along: so near the end of the fourth lap, a junction there would be reported.
+	e.walked(975, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))
 
 	rec = e.do(t, path)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -441,7 +442,7 @@ func Test_Walk_trail(t *testing.T) {
 		End      bool             `json:"end"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &view))
-	require.Greater(t, view.Images[len(view.Images)-1].CumM, 3600.0, "the path goes on past the walker")
+	require.Greater(t, view.Images[len(view.Images)-1].CumM, 4000.0, "the path goes on past the walker")
 	require.InDelta(t, walk.TrailM, view.Images[1].CumM, 0, "a step is a lap")
 	require.Nil(t, view.Junction)
 	require.False(t, view.End)

@@ -3,7 +3,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { PATH_M } from './trail-land.js';
 
-// Where the light comes from: the bearing (clockwise from straight ahead) and height of the sun in the pictures of
+// Where the light comes from: the bearing (clockwise from straight ahead at the start, -z) and height of the sun in the pictures of
 // tools/trail/art.py. It shines from a little higher than it is seen, so the shadows leave some light on the path.
 const SUN_BEARING = 75;
 const SUN_HEIGHT = 9.4;
