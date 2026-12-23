@@ -139,7 +139,11 @@ export const point = (s, off) => at(angle(s), off);
 export function plants() {
   const next = random(7);
   const list = [];
-  const put = (kind, s, off, size, tint = next(), sink = 0) => list.push({ kind, s: ((s % LENGTH_M) + LENGTH_M) % LENGTH_M, off, size, turn: next() * 6.283, tint, sink });
+  const put = (kind, s, off, size, tint = next(), sink = 0) => {
+    const w = ((s % LENGTH_M) + LENGTH_M) % LENGTH_M;
+    const [x, z] = point(w, off);
+    list.push({ kind, s: w, off, x, z, size, turn: next() * 6.283, tint, sink });
+  };
   for (let k = 0; k < 110; k++) {
     const s = next() * LENGTH_M;
     const side = next() < 0.5 ? -1 : 1;
