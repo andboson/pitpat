@@ -12,7 +12,7 @@ have their own random numbers, so the rest of the lap stands as before. Node che
 `view(s)` in the same file gives how the eyes look s meters into the walk: tilted by a part of the slope, and turned
 toward the lake over the top. It goes by the meters only, not by time, so it is the same at any belt speed and speed-up,
 and Node can check it has no jump. The turn is added to the smoothed heading, not smoothed with it: the smoothing is by
-time and would make the swing depend on speed. At the highest speed-up it takes under two seconds.
+time and would make the swing depend on speed. At the highest speed-up the swing and back takes a little over two seconds.
 
 The treadmill is read-only, so the climb is in the view alone.
 

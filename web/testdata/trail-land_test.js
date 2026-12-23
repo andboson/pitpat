@@ -20,7 +20,7 @@ for (let s = 0; s <= LENGTH_M; s++) { // the last meter goes over the start
   const [right, ahead] = [[z - az, ax - x], [ax - x, az - z]]; // the walker's
   const beside = (m) => height(x + right[0] * m, z + right[1] * m);
   assert.ok(beside(PATH_M + 1) > 0, `the water keeps off the path at ${s}`);
-  assert.ok(beside(45) < 0, `the lake is on the right at ${s}`);
+  assert.ok(beside(s > 800 && s < 1000 ? 45 : 30) < 0, `the lake is on the right at ${s}`); // farther off up the climb
   assert.ok(beside(-30) > 0, `the land is on the left at ${s}`);
   near(Math.hypot(...ahead), 1, 0.02, `ahead at ${s}`);
 
@@ -337,7 +337,19 @@ for (let s = VIEW_M - 8; s <= VIEW_M + 8; s += 4) {
 }
 assert.equal(blocked.slice(0, 600), '', 'in the way');
 // Nothing stands on the path, on the climb either.
-for (const t of things) assert.ok(Math.abs(lie(t.x, t.z)[1]) > (t.kind?.startsWith('rock') ? PATH_M : 0.7), `on the path at ${t.x}, ${t.z}`);
+// r is how far a rock reaches.
+for (const t of things) {
+  const r = t.kind?.startsWith('rock') ? 0.7 * t.size : 0;
+  assert.ok(Math.abs(lie(t.x, t.z)[1]) > (r ? PATH_M + r : 0.7), `on the path at ${t.x}, ${t.z}`);
+}
+// No tree of the climb stands in the lake.
+for (const t of trees) if (t.s >= 808 && t.s < 992) assert.ok(ground(t.x, t.z) > 0, `in the water at ${t.s}`);
+// The view's turn is to the lake, by the camera's own convention: turning grows to the left of the heading.
+{
+  const [x, z] = along(VIEW_M);
+  const yaw = heading(VIEW_M) * -1 + view(VIEW_M).turn;
+  assert.ok(ground(x - 60 * Math.sin(yaw), z - 60 * Math.cos(yaw)) < 0, 'the view turns to the water');
+}
 
 // A rail runs along the water's side of the clearing, its posts on the level ground.
 const rail = railing();

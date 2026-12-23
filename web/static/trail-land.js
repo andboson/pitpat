@@ -538,7 +538,9 @@ export function plant() {
   const scrub = [];
   for (let k = 0; k < 3000; k++) {
     const s = CLIMB_M[0] + low() * (CLIMB_M[3] - CLIMB_M[0]);
-    const off = 7 + low() * (shoreM(angle(s)) - 9);
+    const wide = shoreM(angle(s));
+    const off = 7 + low() * (wide - 9);
+    if (wide < 10) continue; // at the climb's ends there is no slope to cover
     const place = spot(s, off);
     // a sight line comes down from the eye to the water, sooner for one that looks ahead than straight across
     const room = (TOP_Y + 1.68) * (1 - off / 33) - ground(place.x, place.z);
