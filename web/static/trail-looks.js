@@ -107,11 +107,14 @@ const groundColour = `
   vec3 ground = kind(pathMap, at, 2.3, share.x) * vec3(1.12, 0.98, 0.84)
     + kind(shoreMap, at, 1.9, share.y)
     + kind(forestMap, at, 2.1, share.z) * mix(vec3(0.8, 0.78, 0.7), vec3(1.5, 1.3, 0.55), vBirch) // fallen birch leaves
-    + kind(grassMap, at, 2.4, share.w) * mix(vec3(0.95, 1.0, 0.7), vec3(1.25, 1.35, 0.55), vMeadow);
+    + kind(grassMap, at, 2.4, share.w) * mix(vec3(0.95, 1.0, 0.7), vec3(0.95, 1.08, 0.5), vMeadow);
   ground *= 0.78 + 0.44 * blot;
   ground *= mix(1.0, 0.45, smoothstep(0.16, 0.02, vWorld.y) * step(0.0, vOff)); // damp beside the water
   // the meadow's flowers, in drifts, where they are too far off to be drawn one by one
   float off = distance(vWorld, cameraPosition);
+  // past the drawn blades the meadow keeps their dark tufts, fading before they would shimmer
+  float tufts = (spots(at * 2.9) + spots(at * 1.1 + 7.0) - 1.0) * (1.0 - smoothstep(40.0, 110.0, off));
+  ground *= 1.0 - vMeadow * share.w * smoothstep(8.0, 35.0, off) * (0.18 - 0.55 * tufts);
   float drifts = vMeadow * share.w * smoothstep(14.0, 45.0, off);
   if (drifts > 0.0) {
     // broken into flower heads near by, which blend into one tint farther off, or they would shimmer

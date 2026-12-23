@@ -17,13 +17,14 @@ const smooth = (a, b, x) => {
 const PARTS_M = { birch: [200, 400], meadow: [600, 800] };
 export const BLEND_M = 36;
 
+// share is how much of the part from the first meter of the lap to the second there is m meters into a lap.
+const share = (m, [from, to]) => smooth(from - BLEND_M / 2, from + BLEND_M / 2, m) * (1 - smooth(to - BLEND_M / 2, to + BLEND_M / 2, m));
+
 // parts gives how much of each part there is s meters into the walk, on any lap, from 0 to 1; what is left is shore.
 // Trees, small plants and ground all go by it.
 export function parts(s) {
   const m = ((s % LENGTH_M) + LENGTH_M) % LENGTH_M;
-  const half = BLEND_M / 2;
-  return Object.fromEntries(Object.entries(PARTS_M)
-    .map(([name, [from, to]]) => [name, smooth(from - half, from + half, m) * (1 - smooth(to - half, to + half, m))]));
+  return { birch: share(m, PARTS_M.birch), meadow: share(m, PARTS_M.meadow) };
 }
 
 // The path's distance from the middle, before it is sized to LENGTH_M: an oval, longer the way the walk sets out, with
@@ -72,7 +73,15 @@ export const along = (s) => at(angle(s), 0);
 
 // middleM is how far right of the path the lake's middle is, and shoreM how far the water starts.
 export const middleM = (a) => (size * shape(a)) / skew(a);
-export const shoreM = (a) => 6.6 + 2.6 * Math.sin(8 * a + 0.6) + 1.1 * Math.sin(21 * a);
+// In the birch wood it is at least WOOD_SHORE_M, for the birches that hide the lake.
+const WOOD_SHORE_M = 8.5;
+export const shoreM = (a) => {
+  const wide = 6.6 + 2.6 * Math.sin(8 * a + 0.6) + 1.1 * Math.sin(21 * a);
+  const k = (((a / ROUND) * SUMS) % SUMS + SUMS) % SUMS;
+  const i = Math.floor(k);
+  const m = (sums[i] + (sums[i + 1] - sums[i]) * (k - i)) * size; // walked at the angle a
+  return wide + Math.max(0, WOOD_SHORE_M - wide) * share(m, PARTS_M.birch);
+};
 
 // turn goes the share t of the way from the heading yaw to another, the short way round; there may be no yaw yet.
 export function turn(yaw, heading, t) {
@@ -181,7 +190,8 @@ export function smalls(piece) {
     if (flower && Math.abs(off) >= 1.7 && Math.abs(off) <= 11 && inPatch(bloom) && next() < often * not.reduce((r, p) => r * (1 - share[p]), 1)) {
       grow(flower, least + 0.6 * next());
     }
-    if (wild && meadow > 0 && Math.abs(off) >= 1.6 && inWild(noise(x / 5.5 + 20, z / 5.5)) && next() < wildOften * meadow) {
+    // more of them up the slope than by the water, where the grass stands closer together
+    if (wild && meadow > 0 && Math.abs(off) >= 1.6 && inWild(noise(x / 5.5 + 20, z / 5.5)) && next() < wildOften * meadow * (left ? 1.5 : 0.6)) {
       grow(wild, wildLeast + 0.7 * next());
     }
   }
@@ -192,7 +202,7 @@ export function smalls(piece) {
 // walk. They are few enough to place for the whole lap at once.
 export function plant() {
   const next = random(20261222);
-  const thin = random(5); // apart from next, so that the parts don't move what stands on the shore
+  const thin = random(5); // the chances of being thinned out by a part
   const trees = [];
   const cells = new Map(); // of the trees so far, to keep them apart
   const room = (x, z, apart) => {
@@ -224,12 +234,12 @@ export function plant() {
   const [from, to] = PARTS_M.birch;
   for (let k = 0; k < 6000; k++) {
     const s = from - BLEND_M / 2 + wood() * (to - from + BLEND_M);
-    const water = k % 3 === 0;
+    const water = k % 2 === 0;
     const wide = shoreM(angle(s));
     const off = water ? 2.2 + wood() * (wide - 2.7) : -(2.2 + wood() ** 1.8 * 32);
-    const young = wood() < (water ? 0.45 : 0.3);
+    const young = wood() < (water ? 0.65 : 0.3);
     const place = spot(s, off);
-    if (wood() > parts(s).birch || !room(place.x, place.z, young ? 1.4 : water ? 2.3 : 2.7)) continue;
+    if (wood() > parts(s).birch || !room(place.x, place.z, young ? 1.3 : water ? 2.3 : 2.7)) continue;
     const size = young ? 0.22 + 0.2 * wood() : (water ? 0.7 : 0.85) + 0.4 * wood();
     add({ kind: young ? 'sapling' : 'birch', ...place, size, turn: wood() * 6.283, tint: wood(), far: off < -16 && 'far' });
   }

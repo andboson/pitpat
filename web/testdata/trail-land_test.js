@@ -83,6 +83,11 @@ for (let s = 225; s < 375; s += 10) {
   const birches = within(s, s + 10).filter((p) => ['birch', 'sapling'].includes(p.kind) && Math.abs(offOf(p)) < 4.5);
   assert.ok(birches.some((p) => offOf(p) < 0) && birches.some((p) => offOf(p) > 0), `birches on both sides at ${s}`);
 }
+// The strip between the path and the water is wide enough there for a screen of young birches.
+for (let s = 222; s <= 378; s++) assert.ok(shoreM(angle(s)) >= 7.9, `room for birches beside the water at ${s}`);
+for (let s = 225; s < 375; s += 10) {
+  assert.ok(within(s, s + 10).filter((p) => p.kind === 'sapling' && offOf(p) > 0).length >= 2, `a screen before the lake at ${s}`);
+}
 const inland = (from, to, back) => within(from, to).filter((p) => offOf(p) < 0 && offOf(p) > -back);
 const birchy = inland(225, 375, 30).filter((p) => ['birch', 'sapling'].includes(p.kind));
 assert.ok(birchy.length > 0.95 * inland(225, 375, 30).length, 'the wood is birch');
