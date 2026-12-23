@@ -4,7 +4,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { keepUp, watch } from './pace.js';
 import { rendererFor } from './renderer.js';
-import { along, angle, at, height, LENGTH_M, middleM, noise, random, PIECES, shoreM, smalls, STRETCH_M, tend, turn } from './trail-land.js';
+import { along, angle, at, height, LENGTH_M, middleM, parts, PIECES, plant, shoreM, smalls, STRETCH_M, tend, turn } from './trail-land.js';
 import { LIGHT, looks } from './trail-looks.js';
 import { birchCrown, daisy, firCrown, grassClump, lupin, rock, spire, trunk } from './trail-plants.js';
 
@@ -46,12 +46,13 @@ function sheet(offs, y, extras) {
   const extra = Object.fromEntries(Object.keys(extras).map((name) => [name, []]));
   const rows = Math.round(LENGTH_M / ROW_M);
   for (let j = 0; j < rows; j++) {
-    const a = angle((j / rows) * LENGTH_M);
+    const s = (j / rows) * LENGTH_M;
+    const a = angle(s);
     for (const o of offs) {
       const off = typeof o === 'function' ? o(a) : o;
       const [x, z] = at(a, off);
       position.push(x, y(x, z), z);
-      for (const [name, f] of Object.entries(extras)) extra[name].push(f(x, z, off));
+      for (const [name, f] of Object.entries(extras)) extra[name].push(f(x, z, off, s));
     }
   }
   const index = [];
@@ -68,75 +69,6 @@ function sheet(offs, y, extras) {
   for (const [name, array] of Object.entries(extra)) g.setAttribute(name, new THREE.Float32BufferAttribute(array, 1));
   g.computeVertexNormals();
   return g;
-}
-
-// Where the trees and rocks stand: lists of {s, x, z, size, turn, tint, ...}, s meters into the lap, the same on every walk.
-function plant() {
-  const next = random(20261222);
-  const trees = [];
-  const cells = new Map(); // of the trees so far, to keep them apart
-  const room = (x, z, apart) => {
-    const [i, j] = [Math.floor(x / 6), Math.floor(z / 6)];
-    for (let a = i - 1; a <= i + 1; a++) {
-      for (let b = j - 1; b <= j + 1; b++) {
-        if (cells.get(`${a},${b}`)?.some((t) => Math.hypot(t.x - x, t.z - z) < apart)) return false;
-      }
-    }
-    return true;
-  };
-  const add = (tree) => {
-    const key = `${Math.floor(tree.x / 6)},${Math.floor(tree.z / 6)}`;
-    if (!cells.has(key)) cells.set(key, []);
-    cells.get(key).push(tree);
-    trees.push(tree);
-  };
-  const spot = (s, off) => {
-    const [x, z] = at(angle(s), off);
-    return { s, x, z };
-  };
-  const any = (kind, place, size, far) => ({ kind, ...place, size, turn: next() * 6.283, tint: next(), far });
-  const fir = () => ['tall', 'broad', 'slim'][Math.floor(next() * 3)];
-  for (let k = 0; k < 20000; k++) { // the wood on the left
-    const off = -(3.3 + next() ** 1.5 * 105);
-    const place = spot(next() * LENGTH_M, off);
-    const { x, z } = place;
-    const glade = noise(x / 13 + 40, z / 13);
-    if (off > -14 && glade < 0.52) continue; // open stretches beside the path
-    const young = next() < (off > -12 ? 0.42 : 0.18);
-    const kind = !young && off > -26 && next() < 0.3 ? 'birch' : fir();
-    if (!room(x, z, young ? 1.7 : off > -40 ? 3.3 : 4.4)) continue;
-    if (!young && off > -4.4) continue;
-    add(any(kind, place, young ? 0.18 + 0.3 * next() : 0.75 + 0.5 * next(), off < -34 && (off < -60 ? 'tiny' : 'far')));
-  }
-  for (let k = 0; k < 1270; k++) { // the few between the path and the water
-    const s = next() * LENGTH_M;
-    const wide = shoreM(angle(s));
-    const off = 2.6 + next() * (wide - 3.2);
-    const place = spot(s, off);
-    const { x, z } = place;
-    if (wide < 6 || noise(x / 17 + 3, z / 17) < 0.55 || !room(x, z, 4.5)) continue;
-    const young = next() < 0.45;
-    if (!young && off < 3.6) continue;
-    add(any(!young && next() < 0.7 ? 'birch' : fir(), place, young ? 0.16 + 0.22 * next() : 0.55 + 0.4 * next(), false));
-  }
-
-  const rocks = [];
-  const stone = (s, off, size, sink) => rocks.push({ kind: `rock${Math.floor(next() * 4)}`, ...spot(s, off), size, turn: next() * 6.283, tint: next(), sink });
-  for (let k = 0; k < 1000; k++) { // along the water's edge
-    const s = next() * LENGTH_M;
-    const shore = shoreM(angle(s));
-    const { x, z } = spot(s, shore);
-    if (noise(x / 9, z / 9) < 0.36) continue;
-    const size = 0.35 + 2.4 * next() ** 2.6;
-    const off = shore + (next() - 0.55) * 2.4 + size * 0.3;
-    if (off - size > 1.7) stone(s, off, size, 0.12);
-  }
-  for (let k = 0; k < 790; k++) { // on the slope
-    const off = -(2.4 + next() ** 1.3 * 38);
-    const size = 0.4 + 3.4 * next() ** 3;
-    if (-off - size * 0.7 > 1.8) stone(next() * LENGTH_M, off, size, 0.16);
-  }
-  return { trees, rocks };
 }
 
 // createTrail draws a walk along the trail on canvas. It throws when the browser has no WebGL.
@@ -165,7 +97,9 @@ export function createTrail(canvas) {
   sky.renderOrder = -1;
   sky.frustumCulled = false;
 
-  const land = mesh(sheet(steps(-190, BED_M, 0.36, 0.07, 1.5), height, { off: (x, z, off) => off, shade: () => 1, sway: () => 0 }), look.ground, true);
+  const land = mesh(sheet(steps(-190, BED_M, 0.36, 0.07, 1.5), height, {
+    off: (x, z, off) => off, birch: (x, z, off, s) => parts(s).birch, meadow: (x, z, off, s) => parts(s).meadow, shade: () => 1, sway: () => 0,
+  }), look.ground, true);
   land.receiveShadow = true;
   land.renderOrder = 1; // after the plants, which hide much of it
   const across = steps(0, 1, 0.035, 0.25).slice(1).map((t) => (a) => THREE.MathUtils.lerp(shoreM(a) - 2, middleM(a), t));
@@ -192,9 +126,12 @@ export function createTrail(canvas) {
   const shapes = {
     tall: firs(19, 2.6, 3.4, 1), broad: firs(14.5, 1.1, 3.6, 2), slim: firs(16.5, 3.6, 2.5, 3),
     birch: { near: birch(420, 1.05, 8), mid: birch(150, 1.6, 6), far: birch(40, 2.8, 4) },
+    sapling: { near: birch(130, 1.8, 5), mid: birch(50, 2.6, 4), far: birch(16, 4, 4) },
     pebble: { near: [[rock(1, 9), look.rock]] },
     lupin: { near: [[lupin(4), look.lupin]] },
     daisy: { near: [[daisy(), look.daisy]] },
+    poppy: { near: [[daisy(), look.poppy]] },
+    buttercup: { near: [[daisy(), look.buttercup]] },
   };
   for (let k = 0; k < 4; k++) shapes[`rock${k}`] = { near: [[rock(4, 20 + k), look.rock]], mid: [[rock(2, 20 + k), look.rock]] };
   for (let k = 0; k < 3; k++) shapes[`grass${k}`] = { near: [[grassClump(11, 0.2, 0.5, 30 + k), look.grass]] };

@@ -74,9 +74,16 @@ const facing = 'normal = normalize(vNormal);';
 
 const groundDeclares = `
   uniform sampler2D pathMap, pathBumps, grassMap, grassBumps, forestMap, forestBumps, shoreMap, shoreBumps;
-  varying float vOff;
+  varying float vOff, vBirch, vMeadow;
   vec4 share;
   vec2 alongX, alongY; // how fast the place changes from pixel to pixel
+  // Smooth noise, 0 to 1, with bumps a meter apart.
+  float spots(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    vec4 q = fract(sin(vec4(0.0, 1.0, 57.0, 58.0) + dot(i, vec2(1.0, 57.0))) * 43758.5453);
+    return mix(mix(q.x, q.y, f.x), mix(q.z, q.w, f.x), f.y);
+  }
   // One kind of ground, looked up only where it shows: eight pictures for every pixel are too much for a small chip.
   vec3 kind(sampler2D map, vec2 at, float size, float much) {
     return much < 0.004 ? vec3(0.0) : much * textureGrad(map, at / size, alongX / size, alongY / size).rgb;
@@ -89,17 +96,32 @@ const groundColour = `
   blot = clamp((blot - 0.3) * 1.6, 0.0, 1.0);
   float beaten = 1.0 - smoothstep(${(PATH_M - 0.45).toFixed(2)}, ${(PATH_M + 0.75).toFixed(2)}, abs(vOff) + 0.9 * (blot - 0.5));
   float wet = smoothstep(0.62, 0.2, vWorld.y + 0.35 * (blot - 0.5)) * step(0.0, vOff);
-  float wood = smoothstep(3.5, 9.0, -vOff + 6.0 * (blot - 0.5));
+  // the forest floor starts beside the path, but behind the meadow where that is, and is all over the birch wood
+  float wood = smoothstep(3.5, 9.0, -vOff + 6.0 * (blot - 0.5) - 40.0 * vMeadow);
+  float litter = vBirch * (0.55 + 0.45 * blot);
+  wood = max(wood, litter);
   share.x = beaten;
   share.y = (1.0 - beaten) * wet;
   share.z = (1.0 - beaten) * (1.0 - wet) * wood;
   share.w = (1.0 - beaten) * (1.0 - wet) * (1.0 - wood);
   vec3 ground = kind(pathMap, at, 2.3, share.x) * vec3(1.12, 0.98, 0.84)
     + kind(shoreMap, at, 1.9, share.y)
-    + kind(forestMap, at, 2.1, share.z) * vec3(0.8, 0.78, 0.7)
-    + kind(grassMap, at, 2.4, share.w) * vec3(0.95, 1.0, 0.7);
+    + kind(forestMap, at, 2.1, share.z) * mix(vec3(0.8, 0.78, 0.7), vec3(1.5, 1.3, 0.55), vBirch) // fallen birch leaves
+    + kind(grassMap, at, 2.4, share.w) * mix(vec3(0.95, 1.0, 0.7), vec3(0.95, 1.08, 0.5), vMeadow);
   ground *= 0.78 + 0.44 * blot;
   ground *= mix(1.0, 0.45, smoothstep(0.16, 0.02, vWorld.y) * step(0.0, vOff)); // damp beside the water
+  // the meadow's flowers, in drifts, where they are too far off to be drawn one by one
+  float off = distance(vWorld, cameraPosition);
+  // past the drawn blades the meadow keeps their dark tufts, fading before they would shimmer
+  float tufts = (spots(at * 2.9) + spots(at * 1.1 + 7.0) - 1.0) * (1.0 - smoothstep(40.0, 110.0, off));
+  ground *= 1.0 - vMeadow * share.w * smoothstep(8.0, 35.0, off) * (0.18 - 0.55 * tufts);
+  float drifts = vMeadow * share.w * smoothstep(14.0, 45.0, off);
+  if (drifts > 0.0) {
+    // broken into flower heads near by, which blend into one tint farther off, or they would shimmer
+    float grain = (spots(at * 2.3) - 0.5) * (1.0 - smoothstep(25.0, 80.0, off));
+    ground = mix(ground, vec3(0.6, 0.47, 0.03), 0.55 * drifts * smoothstep(0.4, 0.85, spots(at / 2.6) + 1.1 * grain));
+    ground = mix(ground, vec3(0.42, 0.06, 0.02), 0.55 * drifts * smoothstep(0.55, 0.95, spots(at / 3.1 + 31.0) + 1.1 * grain));
+  }
   diffuseColor.rgb = ground;`;
 const groundNormal = `
   float near = 1.0 - smoothstep(12.0, 60.0, distance(vWorld, cameraPosition));
@@ -146,7 +168,7 @@ export function looks(manager, anisotropy, time) {
     pathMap: load('path'), pathBumps: bumps('path'), grassMap: load('grass'), grassBumps: bumps('grass'),
     forestMap: load('forest'), forestBumps: bumps('forest'), shoreMap: load('shore'), shoreBumps: bumps('shore'),
   }, 'ground', {
-    vertex: 'attribute float off;\nvarying float vOff;', place: 'vOff = off;', still: true,
+    vertex: 'attribute float off, birch, meadow;\nvarying float vOff, vBirch, vMeadow;', place: 'vOff = off; vBirch = birch; vMeadow = meadow;', still: true,
     declare: groundDeclares, colour: groundColour, normal: groundNormal,
   });
   materials.rock = drawn(new THREE.MeshLambertMaterial(), { ...all, rockMap: load('rock'), rockBumps: bumps('rock') }, 'rock',
@@ -175,8 +197,8 @@ export function looks(manager, anisotropy, time) {
 
   materials.spire = drawn(new THREE.MeshLambertMaterial({ color: 0x2c3a1c, side: THREE.DoubleSide }), all, 'spire', { still: true });
 
-  const blades = (name, colour) => drawn(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), all, name, {
-    vertex: 'varying vec2 vHue;', place: 'vHue = uv;', declare: 'varying vec2 vHue;', colour, normal: facing, light: glowing('2.4'),
+  const blades = (name, colour, uniforms, declares = '') => drawn(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), { ...all, ...uniforms }, name, {
+    vertex: 'varying vec2 vHue;', place: 'vHue = uv;', declare: `varying vec2 vHue;\n${declares}`, colour, normal: facing, light: glowing('2.4'),
   });
   materials.grass = blades('grass', `
     vec3 blade = mix(vec3(0.12, 0.17, 0.035), vec3(0.3, 0.29, 0.09), vHue.x * vHue.x);
@@ -184,9 +206,15 @@ export function looks(manager, anisotropy, time) {
   materials.lupin = blades('lupin', `
     vec3 petal = mix(vec3(0.16, 0.07, 0.42), vec3(0.45, 0.25, 0.7), vHue.x * vShade);
     diffuseColor.rgb *= mix(vec3(0.09, 0.15, 0.04), petal, step(0.75, vHue.y));`);
-  materials.daisy = blades('daisy', `
-    vec3 petal = mix(vec3(0.75, 0.45, 0.03), vec3(0.8, 0.8, 0.74), step(0.75, vHue.y));
-    diffuseColor.rgb *= mix(vec3(0.09, 0.15, 0.04), petal, step(0.25, vHue.y));`);
+  // The flat flowers differ only by their colours, so they share one shader, made at the start with the daisy's: one
+  // made when the first flower of its kind grows would hold a frame up.
+  const flat = (heart, petals) => blades('flat flower', `
+    vec3 petal = mix(heart, petals, step(0.75, vHue.y));
+    diffuseColor.rgb *= mix(vec3(0.09, 0.15, 0.04), petal, step(0.25, vHue.y));`,
+  { heart: { value: new THREE.Vector3(...heart) }, petals: { value: new THREE.Vector3(...petals) } }, 'uniform vec3 heart, petals;');
+  materials.daisy = flat([0.75, 0.45, 0.03], [0.8, 0.8, 0.74]);
+  materials.poppy = flat([0.04, 0.02, 0.01], [0.75, 0.05, 0.02]);
+  materials.buttercup = flat([0.8, 0.45, 0.01], [0.9, 0.62, 0.01]);
 
   const sky = load('sky', { repeat: false });
   const mountains = load('mountains', { repeat: false });

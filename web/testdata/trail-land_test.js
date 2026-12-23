@@ -58,28 +58,88 @@ for (let s = 0; s < 3 * LENGTH_M; s += 0.05) {
 }
 near(yaw, 6 * Math.PI + heading(0), 0.3, 'three times round');
 
+// The lap's parts: lake shore, then birch wood from 200 m and meadow from 600 m, each running into the next.
+const names = (s) => Object.entries(parts(s)).filter(([, w]) => w >= 0.5).map(([name]) => name).join();
+for (const lap of [0, 1, 2]) {
+  for (let s = 0.5; s < LENGTH_M; s++) {
+    const want = s > 200 && s < 400 ? 'birch' : s > 600 && s < 800 ? 'meadow' : '';
+    assert.equal(names(lap * LENGTH_M + s), want, `the part at ${s}, lap ${lap}`);
+  }
+}
+for (let s = -1; s <= LENGTH_M; s += 0.5) {
+  for (const [name, w] of Object.entries(parts(s))) {
+    assert.ok(w >= 0 && w <= 1, `a share at ${s}`);
+    near(parts(s + 0.5)[name], w, 0.05, `no edge in ${name} at ${s}`);
+  }
+}
+assert.deepStrictEqual([parts(0), parts(LENGTH_M)], [{ birch: 0, meadow: 0 }, { birch: 0, meadow: 0 }], 'shore where the lap closes');
+
+// Trees: birches close in on both sides of the wood, the meadow is cleared well back with wood behind.
+const { trees } = plant();
+assert.deepStrictEqual(plant().trees, trees, 'the same trees on another walk');
+const offOf = (p) => lie(p.x, p.z)[1];
+const within = (from, to) => trees.filter((p) => p.s >= from && p.s < to);
+for (let s = 225; s < 375; s += 10) {
+  const birches = within(s, s + 10).filter((p) => ['birch', 'sapling'].includes(p.kind) && Math.abs(offOf(p)) < 4.5);
+  assert.ok(birches.some((p) => offOf(p) < 0) && birches.some((p) => offOf(p) > 0), `birches on both sides at ${s}`);
+}
+// The strip between the path and the water is wide enough there for a screen of young birches.
+for (let s = 222; s <= 378; s++) assert.ok(shoreM(angle(s)) >= 7.9, `room for birches beside the water at ${s}`);
+for (let s = 225; s < 375; s += 10) {
+  assert.ok(within(s, s + 10).filter((p) => p.kind === 'sapling' && offOf(p) > 0).length >= 2, `a screen before the lake at ${s}`);
+}
+const inland = (from, to, back) => within(from, to).filter((p) => offOf(p) < 0 && offOf(p) > -back);
+const birchy = inland(225, 375, 30).filter((p) => ['birch', 'sapling'].includes(p.kind));
+assert.ok(birchy.length > 0.95 * inland(225, 375, 30).length, 'the wood is birch');
+assert.ok(birchy.length > 2 * inland(25, 175, 30).length, 'and dense');
+assert.equal(inland(630, 770, 34).length, 0, 'the meadow is clear well back');
+assert.ok(within(630, 770).filter((p) => offOf(p) < -40).length > 100, 'with wood behind');
+assert.ok(trees.every((p) => Math.abs(offOf(p)) > 2), 'no trunk on the path');
+assert.ok(trees.filter((p) => ['birch', 'sapling'].includes(p.kind)).every((p) => p.far !== 'tiny'), 'birches have no tiny shape');
+
 // The small items of a piece are the same on every lap and walk, and no other piece has them.
 const stretches = LENGTH_M / STRETCH_M;
 assert.ok(Number.isInteger(stretches), 'stretches close the lap');
 assert.deepStrictEqual(smalls(12), smalls(12), 'the same on another walk');
 assert.notDeepStrictEqual(smalls(12), smalls(16));
-const count = { grass: 0, lupin: 0, daisy: 0, pebble: 0 };
+const count = { shore: {}, birch: {}, meadow: {} };
+let pebbles = 0;
+let farthest = 0;
 for (let piece = 0; piece < stretches * PIECES; piece++) {
   const n = Math.floor(piece / PIECES);
+  const s = (n + 0.5) * STRETCH_M;
+  const { birch, meadow } = parts(s);
+  // the hearts of the parts, away from the changes
+  const part = birch === 1 ? 'birch' : meadow === 1 ? 'meadow' : birch === 0 && meadow === 0 ? 'shore' : null;
   for (const [kind, list] of Object.entries(smalls(piece))) {
-    count[kind.replace(/\d/, '')] += list.length;
+    if (kind === 'pebble') pebbles += list.length;
+    else if (part) count[part][kind.replace(/\d/, '')] = (count[part][kind.replace(/\d/, '')] ?? 0) + list.length / STRETCH_M;
     for (const p of list) {
       const [a, off] = lie(p.x, p.z);
       assert.ok(Math.abs(off) > 0.7 && height(p.x, p.z) > -0.2, `off the middle of the path and dry in ${n}`);
       const from = a - angle(n * STRETCH_M);
       assert.ok(Math.abs(Math.atan2(Math.sin(from), Math.cos(from))) < 0.2, `in its stretch ${n}`);
+      if (meadow === 1 && kind === 'poppy') farthest = Math.max(farthest, -off);
     }
   }
 }
-// as much of each as a lap had when it was all placed at once
-const about = { grass: 292000, lupin: 6400, daisy: 6300, pebble: 10000 };
-for (const [kind, n] of Object.entries(about)) near(count[kind], n, 0.25 * n, `${kind} a lap`);
-near(count.grass, about.grass, 0.03 * about.grass, 'grass a lap');
+near(pebbles, 10000, 2500, 'pebbles a lap');
+// how many a meter of the lap has, on average, in each part
+const lengths = { shore: 0, birch: 0, meadow: 0 };
+for (let n = 0; n < stretches; n++) {
+  const { birch, meadow } = parts((n + 0.5) * STRETCH_M);
+  if (birch === 1) lengths.birch++;
+  else if (meadow === 1) lengths.meadow++;
+  else if (birch === 0 && meadow === 0) lengths.shore++;
+}
+const perM = (part, kind) => (count[part][kind] ?? 0) / lengths[part];
+near(perM('shore', 'grass'), 292, 20, 'grass on the shore, as before');
+near(perM('shore', 'lupin'), 6.4, 2, 'lupins on the shore');
+near(perM('shore', 'daisy'), 6.3, 2, 'daisies on the shore');
+assert.ok(perM('birch', 'grass') < 0.7 * perM('shore', 'grass'), 'the wood floor shows');
+assert.ok(perM('meadow', 'poppy') > 4 && perM('meadow', 'buttercup') > 4, 'the meadow has its own flowers');
+assert.equal(perM('shore', 'poppy') + perM('shore', 'buttercup') + perM('birch', 'poppy') + perM('birch', 'lupin'), 0, 'which grow nowhere else');
+assert.ok(farthest > 22, `and grow well back: ${farthest}`);
 
 // Only the pieces near the walker are made; those left behind are freed, and a later lap makes the same again.
 let freed = 0;
