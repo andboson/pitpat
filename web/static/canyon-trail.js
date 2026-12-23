@@ -97,7 +97,7 @@ export function createTrail(canvas) {
     cactus: { near: [[cactus(2.6, 3, 17), look.cactus]] },
     juniper: { near: [[trunk(0.22, 0.08, 2.6, 7, 19), look.bark], [rock(1, 23), look.crown]] },
   };
-  for (const [g] of Object.values(shapes).map((shape) => shape.near)) geometries.push(g);
+  for (const shape of Object.values(shapes)) for (const [g] of Object.values(shape).flat()) geometries.push(g);
   // the juniper's crown sits on its trunk, not at its foot
   shapes.juniper.near[1][0].scale(1.6, 0.9, 1.6);
   shapes.juniper.near[1][0].translate(0, 2.9, 0);
