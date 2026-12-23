@@ -58,17 +58,16 @@ for (let s = 0; s < 3 * LENGTH_M; s += 0.05) {
 }
 near(yaw, 6 * Math.PI + heading(0), 0.3, 'three times round');
 
-// The small items of a stretch are the same on every lap and walk, and no other stretch has them.
+// The small items of a piece are the same on every lap and walk, and no other piece has them.
 const stretches = LENGTH_M / STRETCH_M;
 assert.ok(Number.isInteger(stretches), 'stretches close the lap');
-assert.deepStrictEqual(smalls(3), smalls(3), 'the same on another walk');
-assert.notDeepStrictEqual(smalls(3), smalls(4));
-const made = new Map();
-const tufts = (n) => Object.entries(smalls(n)).reduce((sum, [kind, list]) => sum + (kind.startsWith('grass') ? list.length : 0), 0);
-let grass = 0;
-for (let n = 0; n < stretches; n++) {
-  grass += tufts(n);
-  for (const list of Object.values(smalls(n))) {
+assert.deepStrictEqual(smalls(12), smalls(12), 'the same on another walk');
+assert.notDeepStrictEqual(smalls(12), smalls(16));
+const count = { grass: 0, lupin: 0, daisy: 0, pebble: 0 };
+for (let piece = 0; piece < stretches * PIECES; piece++) {
+  const n = Math.floor(piece / PIECES);
+  for (const [kind, list] of Object.entries(smalls(piece))) {
+    count[kind.replace(/\d/, '')] += list.length;
     for (const p of list) {
       const [a, off] = lie(p.x, p.z);
       assert.ok(Math.abs(off) > 0.7 && height(p.x, p.z) > -0.2, `off the middle of the path and dry in ${n}`);
@@ -77,29 +76,37 @@ for (let n = 0; n < stretches; n++) {
     }
   }
 }
-assert.ok(grass > 270000 && grass < 310000, `as much grass as before: ${grass}`);
+// as much of each as a lap had when it was all placed at once
+const about = { grass: 292000, lupin: 6400, daisy: 6300, pebble: 10000 };
+for (const [kind, n] of Object.entries(about)) near(count[kind], n, 0.25 * n, `${kind} a lap`);
+near(count.grass, about.grass, 0.03 * about.grass, 'grass a lap');
 
-// Only the stretches near the walker are made; those left behind are freed, and a later lap makes the same again.
+// Only the pieces near the walker are made; those left behind are freed, and a later lap makes the same again.
 let freed = 0;
-const make = (n) => {
-  made.set(n, (made.get(n) ?? 0) + 1);
-  return n;
+const made = new Map();
+let calls = 0;
+const make = (piece) => {
+  calls++;
+  made.set(piece, (made.get(piece) ?? 0) + 1);
+  return piece;
 };
 const live = new Map();
-const [behind, ahead] = [16, 50];
+const [behind, ahead, lead] = [16, 50, 8];
 const check = (s) => {
-  tend(live, s, behind, ahead, make, () => freed++);
-  for (let m = s - behind + STRETCH_M; m < s + ahead - STRETCH_M; m += STRETCH_M / 2) {
+  calls = 0;
+  tend(live, s, behind, ahead, lead, make, () => freed++);
+  for (let m = s - behind + STRETCH_M; m < s + ahead - STRETCH_M / 2; m += STRETCH_M / 2) {
     const n = Math.floor((((m % LENGTH_M) + LENGTH_M) % LENGTH_M) / STRETCH_M);
-    assert.ok(live.has(n), `nothing missing at ${m}, walker at ${s}`);
+    for (let p = 0; p < PIECES; p++) assert.ok(live.has(n * PIECES + p), `nothing missing at ${m}, walker at ${s}`);
   }
-  assert.ok(live.size <= (behind + ahead) / STRETCH_M + 1, `${live.size} live at ${s}`);
+  assert.ok(live.size <= ((behind + ahead + lead) / STRETCH_M + 1) * PIECES, `${live.size} live at ${s}`);
+  return calls;
 };
 check(0);
-assert.equal(made.size, live.size, 'at the start only the near ones');
-assert.ok(live.size < 10);
-for (let s = 0; s < 3 * LENGTH_M; s += 20 / 60) check(s);
-assert.equal(made.size, stretches);
+assert.ok(made.size < 10 * PIECES, `at the start only the near ones: ${made.size}`);
+for (let k = 0; k < 4 * PIECES; k++) check(0);
+for (let s = 0; s < 3 * LENGTH_M; s += 20 / 30) assert.ok(check(s) <= 1, `one a frame at most at ${s}`); // 18 km/h, four times
+assert.equal(made.size, stretches * PIECES);
 assert.ok([...made.values()].every((times) => times >= 3 && times <= 4), 'once a lap');
 check(3 * LENGTH_M + 437); // the page was in the background
 assert.equal([...made.values()].reduce((a, b) => a + b) - freed, live.size, 'all others freed');

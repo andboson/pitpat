@@ -4,7 +4,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { keepUp, watch } from './pace.js';
 import { rendererFor } from './renderer.js';
-import { along, angle, at, height, LENGTH_M, middleM, noise, random, shoreM, smalls, STRETCH_M, tend, turn } from './trail-land.js';
+import { along, angle, at, height, LENGTH_M, middleM, noise, random, PIECES, shoreM, smalls, STRETCH_M, tend, turn } from './trail-land.js';
 import { LIGHT, looks } from './trail-looks.js';
 import { birchCrown, daisy, firCrown, grassClump, lupin, rock, spire, trunk } from './trail-plants.js';
 
@@ -254,8 +254,8 @@ export function createTrail(canvas) {
       if (some.length) put(kind, lod, some, { shadow: true, mirrored: true });
     }
   });
-  const live = new Map(); // the meshes of the small plants and pebbles, by stretch of the lap
-  const grow = (n) => Object.entries(smalls(n)).filter(([, list]) => list.length).flatMap(([kind, list]) => {
+  const live = new Map(); // the meshes of the small plants and pebbles, by piece of the lap (trail-land.js)
+  const grow = (piece) => Object.entries(smalls(piece)).filter(([, list]) => list.length).flatMap(([kind, list]) => {
     const meshes = put(kind, 'near', list, { tint: kind.startsWith('grass') ? 0.5 : 0.3 });
     for (const m of meshes) m.userData.pebble = kind === 'pebble';
     return meshes;
@@ -280,14 +280,14 @@ export function createTrail(canvas) {
         m.layers.mask = close ? 1 << MIRRORED : 1 | (1 << MIRRORED);
       });
     }
-    tend(live, s, CHUNK_M, GRASS_M + STRETCH_M / 2, grow, drop);
-    for (const [n, meshes] of live) {
-      const ahead = aheadM((n + 0.5) * STRETCH_M);
+    tend(live, s, CHUNK_M, GRASS_M + STRETCH_M / 2, STRETCH_M, grow, drop);
+    for (const [piece, meshes] of live) {
+      const ahead = aheadM((Math.floor(piece / PIECES) + 0.5) * STRETCH_M);
       // farther grass is thinner, which the haze and the distance hide
       const share = THREE.MathUtils.clamp(1.45 - ahead / GRASS_M, 0.3, 1);
       for (const m of meshes) {
-        if (m.userData.pebble) m.visible = ahead < PEBBLES_M + STRETCH_M / 2;
-        else m.count = Math.ceil(m.instanceMatrix.count * share * thin);
+        m.visible = ahead < (m.userData.pebble ? PEBBLES_M : GRASS_M) + STRETCH_M / 2;
+        if (!m.userData.pebble) m.count = Math.ceil(m.instanceMatrix.count * share * thin);
       }
     }
   }
