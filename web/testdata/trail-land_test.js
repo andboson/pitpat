@@ -14,12 +14,13 @@ for (let s = 0; s <= LENGTH_M; s++) { // the last meter goes over the start
   const [ax, az] = along(s + 1);
   near(Math.hypot(ax - x, az - z), 1, 0.02, `a meter is a meter at ${s}`);
   assert.ok(height(x, z) > 0.4, `dry at ${s}`);
-  near(height(ax, az), height(x, z), 0.15, `no step at ${s}`);
+  // the climb rises and falls at most 30 cm a meter
+  near(height(ax, az), height(x, z), s >= 800 && s < 1000 ? 0.3 : 0.15, `no step at ${s}`);
 
   const [right, ahead] = [[z - az, ax - x], [ax - x, az - z]]; // the walker's
   const beside = (m) => height(x + right[0] * m, z + right[1] * m);
   assert.ok(beside(PATH_M + 1) > 0, `the water keeps off the path at ${s}`);
-  assert.ok(beside(30) < 0, `the lake is on the right at ${s}`);
+  assert.ok(beside(45) < 0, `the lake is on the right at ${s}`);
   assert.ok(beside(-30) > 0, `the land is on the left at ${s}`);
   near(Math.hypot(...ahead), 1, 0.02, `ahead at ${s}`);
 
@@ -288,3 +289,76 @@ for (let piece = 0; piece < stretches * PIECES; piece++) {
   }
 }
 assert.ok(beside > 100, 'plants grow up to the banks');
+
+// The path climbs between 800 and 1000 m of every lap to a viewpoint about 15 m above the lake, and comes back down.
+for (const lap of [0, 1, 2]) {
+  let top = 0;
+  let last = height(...along(lap * LENGTH_M + 780));
+  for (let s = 780; s <= LENGTH_M + 20; s += 0.05) {
+    const y = height(...along(lap * LENGTH_M + s));
+    near(y, last, 0.02, `no step at ${s}, lap ${lap}`);
+    last = y;
+    top = Math.max(top, y);
+    if (s <= 800 || s >= 1000) assert.ok(y < 2.5, `down by the water at ${s}`);
+  }
+  assert.ok(top >= 13 && top <= 17, `the top: ${top}`);
+}
+near(height(...along(LENGTH_M - 0.01)), height(...along(0)), 0.01, 'the lap ends at its height');
+near(height(...along(0.5)) - height(...along(0)), height(...along(LENGTH_M)) - height(...along(LENGTH_M - 0.5)), 0.01, 'and its slope');
+
+// Nothing stands in the way from the viewpoint to the water across the lake: eyes are 1.68 m up, and the sight lines go
+// out to the right of the walker to water 110 m off. A tree is a column as tall and nearly as wide as its kind grows.
+const TALL = { tall: 19, broad: 14.5, slim: 16.5, birch: 10, sapling: 10 };
+const things = [
+  ...trees.map((t) => ({ ...t, high: TALL[t.kind] * t.size, wide: 2.5 * t.size })),
+  ...plant().rocks.map((r) => ({ ...r, high: r.size, wide: r.size })),
+];
+for (let s = 0; s < LENGTH_M / STRETCH_M * PIECES; s++) {
+  for (const [kind, list] of Object.entries(smalls(s))) {
+    for (const p of list) things.push({ ...p, high: (kind === 'lupin' ? 0.9 : 0.6) * p.size, wide: 0.2 });
+  }
+}
+let blocked = '';
+for (let s = VIEW_M - 8; s <= VIEW_M + 8; s += 4) {
+  const [x, z] = along(s);
+  const eye = height(x, z) + 1.68;
+  for (let bearing = 30; bearing <= 110; bearing += 2) {
+    const a = heading(s) + (bearing * Math.PI) / 180;
+    const [dx, dz] = [Math.sin(a), -Math.cos(a)];
+    const sight = (d) => eye * (1 - d / 110);
+    assert.ok(ground(x + dx * 110, z + dz * 110) < 0, `water ${bearing} degrees right at ${s}`);
+    for (let d = 2; d < 100; d += 0.5) assert.ok(ground(x + dx * d, z + dz * d) < sight(d), `the ground hides the lake ${d} m off, ${bearing} degrees right at ${s}`);
+    for (const t of things) {
+      const d = (t.x - x) * dx + (t.z - z) * dz;
+      if (d <= 0 || d > 105 || Math.abs((t.x - x) * dz - (t.z - z) * dx) > t.wide) continue;
+      if ((t.y ?? ground(t.x, t.z)) + t.high > sight(d)) blocked += ` ${t.kind ?? 'small'}@${d.toFixed(0)}m/${bearing}/${s}`;
+    }
+  }
+}
+assert.equal(blocked.slice(0, 600), '', 'in the way');
+// Nothing stands on the path, on the climb either.
+for (const t of things) assert.ok(Math.abs(lie(t.x, t.z)[1]) > (t.kind?.startsWith('rock') ? PATH_M : 0.7), `on the path at ${t.x}, ${t.z}`);
+
+// A rail runs along the water's side of the clearing, its posts on the level ground.
+const rail = railing();
+for (const b of rail) {
+  assert.ok(b.off > PATH_M + 2 && b.y > TOP_Y - 0.2 && b.y < TOP_Y + 1.2, `beside the path, at the top: ${b.kind} at ${b.s}`);
+  if (b.kind === 'post') near(height(b.x, b.z), TOP_Y, 0.1, `the post stands at ${b.s}`);
+}
+const posted = rail.filter((b) => b.kind === 'post').map((b) => b.s);
+assert.ok(Math.min(...posted) <= VIEW_M - 8 && Math.max(...posted) >= VIEW_M + 8, 'all along the clearing');
+
+// The view tilts up the climb and down it, and turns right, to the lake, at the top; all by the meters walked.
+const level = view(100).pitch;
+assert.ok(view(850).pitch > level + 0.05 && view(950).pitch < level - 0.05, 'up, then down');
+assert.ok(view(850).pitch < level + 0.2, 'gently');
+near(view(VIEW_M).pitch, level, 0.01, 'level at the top');
+assert.ok(view(VIEW_M).turn < -0.9, 'to the lake');
+assert.deepStrictEqual([view(860).turn, view(940).turn, view(0).turn], [0, 0, 0], 'ahead elsewhere');
+assert.deepStrictEqual(view(2 * LENGTH_M + 850), view(850), 'the same on every lap');
+const frame = (18 / 3.6) * 4 / 30; // meters walked in a frame at the highest speed, 30 of them a second
+for (let s = 0; s < 2 * LENGTH_M; s += frame) {
+  const [before, after] = [view(s), view(s + frame)];
+  near(after.pitch, before.pitch, 0.02, `no jump in the tilt at ${s}`);
+  near(after.turn, before.turn, 0.09, `no jump in the turn at ${s}`);
+}

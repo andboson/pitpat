@@ -34,7 +34,7 @@ Built with [flow](https://github.com/andboson/my-claude/tree/main/plugins/flow).
   the land cover (grass, woods, water, sand, paving), buildings with windows, a skyline of far buildings fading into
   the haze, trees, bushes and grass, street trees and lamps, bridges with railings, water with ripples, a summer sky
   with clouds and a sun that casts shadows.
-- **The Trail** is a first-person walk round a lake at low sun, by fir wood, birch wood and a flower meadow. It wants a dedicated graphics chip: on a
+- **The Trail** is a first-person walk round a lake at low sun, by fir wood, birch wood and a flower meadow, with a climb to a viewpoint over the water. It wants a dedicated graphics chip: on a
   slower one it lowers its own resolution and detail.
 - **Switch views.** In a Photo or Generated walk a button switches between the 3D view and the street photos on the same path and
   back, without losing your place.
