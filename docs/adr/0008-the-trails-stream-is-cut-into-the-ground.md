@@ -17,3 +17,5 @@ stand where they did.
 
 The stream has its own water material, with no mirror: the lake's mirrored picture is only right for water at height 0.
 The wood of the bridge is drawn by code, so nothing is added to download.
+
+![The approach, the deck, the stream from the bridge and the bridge from across the lake](../media/trail-bridge.jpg)
