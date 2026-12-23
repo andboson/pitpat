@@ -5,8 +5,8 @@ import * as THREE from './vendor/three/three.module.min.js';
 import { keepUp, watch } from './pace.js';
 import { rendererFor } from './renderer.js';
 import {
-  along, angle, at, bridge, BRIDGE_AT_M, ground, height, LENGTH_M, middleM, parts, PIECES, plant, shoreM, smalls, STREAM_FROM, streamD,
-  streamPlace, STRETCH_M, tend, turn, waterY,
+  along, angle, at, bridge, BRIDGE_AT_M, COLUMNS, ground, height, landPoint, LENGTH_M, middleM, parts, PIECES, plant, ROWS, shoreM, smalls,
+  steps, STREAM_ROWS, streamD, streamPlace, STRETCH_M, tend, triangles, turn, waterY,
 } from './trail-land.js';
 import { LIGHT, looks } from './trail-looks.js';
 import { birchCrown, daisy, firCrown, grassClump, lupin, rock, spire, trunk } from './trail-plants.js';
@@ -18,13 +18,11 @@ const MAX_PIXELS = 1920 * 1080; // a bigger screen gets this many, stretched
 const SHADOW_M = 42; // half the side of the square around the walker that has shadows
 const SHADOW_PX = 2048;
 const MIRROR_SHARE = 0.4; // of the view's width and height, for the picture the water mirrors
-const ROW_M = 1.1; // between the rows of points across the land
 const CHUNK_M = 16; // trees are drawn by stretches of the trail this long, and small plants this far behind the walker
 const FINE_M = 38; // nearer trees have all their boughs
 const DISTANT_M = 130; // trees beside the path farther from the eye than this, across the lake, get the far shapes
 const GRASS_M = 46;
 const PEBBLES_M = 26;
-const BED_M = 40; // how far right of the path the lake's bed is drawn: farther out the water hides it
 // What a graphics chip too slow for it all gets instead, step by step: the share of the pixels' width and height, of the
 // grass, how near trees have all their boughs, and every how many frames the mirror and the shadows are drawn.
 const QUALITY = [[1, 1, FINE_M, 2], [0.75, 0.7, 26, 4], [0.55, 0.4, 14, 8], [0.4, 0.2, 0, 32]];
@@ -32,50 +30,21 @@ const MIRRORED = 1; // the layer of what the water mirrors
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-// Growing steps from a to b: fine meters near 0, wider by grow for each meter more than still away from it.
-function steps(a, b, fine, grow, still = 0) {
-  const out = [];
-  const step = (x) => fine + grow * Math.max(0, Math.abs(x) - still);
-  for (let x = 0; x < b; x += step(x)) out.push(x);
-  out.push(b);
-  for (let x = -fine; x > a; x -= step(x)) out.unshift(x);
-  out.unshift(a);
-  return out;
-}
-
-// The meters into the lap of the rows across the land: closer together where the stream's bed needs it.
-function rowsAt() {
-  const rows = [];
-  for (let s = 0; s < LENGTH_M - ROW_M / 2; s += Math.abs(s - BRIDGE_AT_M) < 16 ? 0.4 : ROW_M) rows.push(s);
-  return rows;
-}
-
-// A sheet all round the lake, one column for each of offs meters right of the path. The last row joins the first.
-function sheet(offs, y, extras) {
+// A sheet all round the lake, one column for each of offs meters right of the path and a row for each of ROWS. place
+// gives where a column's point of a row is. The last row joins the first.
+function sheet(offs, place, y, extras) {
   const position = [];
   const extra = Object.fromEntries(Object.keys(extras).map((name) => [name, []]));
-  const along = rowsAt();
-  const rows = along.length;
-  for (let j = 0; j < rows; j++) {
-    const s = along[j];
+  for (const s of ROWS) {
     const a = angle(s);
     for (const o of offs) {
       const off = typeof o === 'function' ? o(a) : o;
-      const [x, z] = at(a, off);
+      const [x, z] = place(s, off);
       position.push(x, y(x, z), z);
       for (const [name, f] of Object.entries(extras)) extra[name].push(f(x, z, off, s));
     }
   }
-  const index = [];
-  const w = offs.length;
-  for (let j = 0; j < rows; j++) {
-    const ahead = ((j + 1) % rows) * w;
-    for (let i = 1; i < w; i++) {
-      const [a, b, c, d] = [ahead + i - 1, ahead + i, j * w + i, j * w + i - 1];
-      index.push(a, d, c, a, c, b);
-    }
-  }
-  const g = new THREE.BufferGeometry().setIndex(index);
+  const g = new THREE.BufferGeometry().setIndex(triangles(ROWS.length, offs.length));
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   for (const [name, array] of Object.entries(extra)) g.setAttribute(name, new THREE.Float32BufferAttribute(array, 1));
   g.computeVertexNormals();
@@ -131,18 +100,17 @@ export function createTrail(canvas) {
   sky.renderOrder = -1;
   sky.frustumCulled = false;
 
-  const offs = steps(-190, BED_M, 0.36, 0.07, 1.5);
-  const land = mesh(sheet(offs, ground, {
+  const mouth = shoreM(angle(BRIDGE_AT_M));
+  const land = mesh(sheet(COLUMNS, landPoint, ground, {
     off: (x, z, off) => off, birch: (x, z, off, s) => parts(s).birch, meadow: (x, z, off, s) => parts(s).meadow, shade: () => 1, sway: () => 0,
-    stream: (x, z) => 1 - THREE.MathUtils.smoothstep(streamD(x, z), 2, 3.6),
+    stream: (x, z, off) => (1 - THREE.MathUtils.smoothstep(streamD(x, z), 2, 3.6)) * (1 - THREE.MathUtils.smoothstep(off, mouth, mouth + 1.5)),
   }), look.ground, true);
   land.receiveShadow = true;
   land.renderOrder = 1; // after the plants, which hide much of it
   const across = steps(0, 1, 0.035, 0.25).slice(1).map((t) => (a) => THREE.MathUtils.lerp(shoreM(a) - 2, middleM(a), t));
-  const water = mesh(sheet(across, () => 0, { depth: (x, z) => -ground(x, z) }), look.water, false);
+  const water = mesh(sheet(across, (s, off) => at(angle(s), off), () => 0, { depth: (x, z) => -ground(x, z) }), look.water, false);
   water.renderOrder = 2;
-  const mouth = shoreM(angle(BRIDGE_AT_M));
-  const stream = mesh(ribbon([...offs.filter((off) => off > STREAM_FROM && off < mouth), mouth]), look.stream, true);
+  const stream = mesh(ribbon(STREAM_ROWS), look.stream, true);
   stream.renderOrder = 3;
   stream.frustumCulled = false; // so that its shader is made at the start, not on the way, holding a frame up
 
@@ -229,9 +197,8 @@ export function createTrail(canvas) {
   const beams = bridge();
   const wooden = new THREE.InstancedMesh(box, look.wood, beams.length);
   const tip = new THREE.Quaternion();
-  beams.forEach(({ s, off, y, len, wide, high }, k) => {
-    const [[x, z], [bx, bz], [ax, az]] = [at(angle(s), off), along(s - 0.5), along(s + 0.5)];
-    turned.setFromAxisAngle(UP, Math.atan2(bx - ax, bz - az));
+  beams.forEach(({ x, y, z, yaw, len, wide, high }, k) => {
+    turned.setFromAxisAngle(UP, yaw);
     const long = Math.max(len, wide, high);
     if (long === wide) scale.set(wide, high, len);
     else if (long === len) {

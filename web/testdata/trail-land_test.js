@@ -197,15 +197,78 @@ assert.ok(ground(...along(500)) < DECK_Y - 0.6, 'the bed runs under the deck');
 // The deck has railings on both sides, from end to end.
 for (const side of [-1, 1]) {
   const rails = bridge().filter((b) => b.kind === 'rail' && b.off * side > PATH_M && b.y > DECK_Y + 0.8).sort((a, b) => a.s - b.s);
-  assert.ok(rails[0].s - rails[0].len / 2 <= 495.01 && rails.at(-1).s + rails.at(-1).len / 2 >= 504.99, `rails on side ${side}`);
-  for (let k = 1; k < rails.length; k++) assert.ok(rails[k].s - rails[k].len / 2 <= rails[k - 1].s + rails[k - 1].len / 2 + 0.01, 'unbroken');
+  const end = (b, way) => [b.x + (way * b.len * Math.sin(b.yaw)) / 2, b.z + (way * b.len * Math.cos(b.yaw)) / 2];
+  // the yaw points back down the path
+  for (let k = 1; k < rails.length; k++) {
+    const [[x, z], [bx, bz]] = [end(rails[k], 1), end(rails[k - 1], -1)];
+    near(Math.hypot(x - bx, z - bz), 0, 0.03, `rails meet on side ${side} at ${rails[k].s}`);
+  }
+  // each reaches a meter up and down the path from its middle
+  assert.ok(rails[0].s - 1 <= 495.01 && rails.at(-1).s + 1 >= 504.99, `rails on side ${side}`);
+}
+
+// The left and right posts stand in step, square to the path, and the deck is under all of its planks' width.
+const posts = bridge().filter((b) => b.kind === 'post');
+for (const left of posts.filter((b) => b.off < 0)) {
+  const right = posts.find((b) => b.off > 0 && b.s === left.s);
+  const [[ax, az], [bx, bz]] = [along(left.s - 0.5), along(left.s + 0.5)];
+  near(((right.x - left.x) * (bx - ax) + (right.z - left.z) * (bz - az)) / Math.hypot(bx - ax, bz - az), 0, 0.02, `posts in step at ${left.s}`);
+}
+for (let s = 495.05; s < 505; s += 0.1) {
+  for (const off of [-1.38, 1.38]) assert.equal(height(...square(s, off)), DECK_Y, `the deck's edge at ${s}`);
+}
+
+// The drawn land, a mesh with far fewer corners than ground() has places, stays under the drawn water all the way.
+const rows = ROWS.filter((s) => Math.abs(s - BRIDGE_AT_M) < 40);
+const corners = rows.flatMap((s) => COLUMNS.map((off) => {
+  const [x, z] = landPoint(s, off);
+  return [x, ground(x, z), z];
+}));
+const index = triangles(rows.length, COLUMNS.length).slice(0, -6 * (COLUMNS.length - 1)); // the subset doesn't close
+const tris = [];
+for (let k = 0; k < index.length; k += 3) tris.push(index.slice(k, k + 3).map((i) => corners[i]));
+const drawn = (x, z) => {
+  for (const [a, b, c] of tris) {
+    const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+    const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+    if (u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9) return u * a[1] + v * b[1] + (1 - u - v) * c[1];
+  }
+  return assert.fail(`no land at ${x}, ${z}`);
+};
+let covered = '';
+for (let k = 1; k < STREAM_ROWS.length; k++) {
+  for (const t of [0, 0.25, 0.5, 0.75]) {
+    const [from, to] = [STREAM_ROWS[k - 1], STREAM_ROWS[k]];
+    const off = from + (to - from) * t;
+    if (off < STREAM_FROM + 12 || off > mouth - 0.5) continue;
+    for (const d of [-1, 0, 1]) {
+      const [[x, z], [bx, bz]] = [streamPlace(from, d), streamPlace(to, d)];
+      const over = drawn(x + (bx - x) * t, z + (bz - z) * t) - (waterY(from) + (waterY(to) - waterY(from)) * t + 0.005);
+      if (over >= 0) covered += ` ${off.toFixed(1)}/${d}:${over.toFixed(2)}`;
+    }
+  }
+}
+assert.equal(covered, '', 'land over the water (off/d:meters)');
+for (const off of COLUMNS) {
+  for (let j = 1; j < rows.length; j++) assert.ok(lie(...landPoint(rows[j], off))[0] > lie(...landPoint(rows[j - 1], off))[0], `rows don't fold at ${off}`);
+}
+// No step in the ground where the stream's bed ends in the lake.
+for (let d = -8; d <= 8; d += 0.25) {
+  let last = ground(...streamPlace(mouth - 4, d));
+  for (let off = mouth - 4; off < mouth + 4; off += 0.05) {
+    const y = ground(...streamPlace(off, d));
+    near(y, last, 0.05, `no step in the ground ${d} m from the mouth at ${off}`);
+    last = y;
+  }
 }
 
 // No tree, rock or small plant stands in the stream or comes through the bridge. r is how far a thing reaches.
+const path = Array.from({ length: 801 }, (_, k) => BRIDGE_AT_M - 20 + k / 20).map((s) => [s, ...along(s)]);
 const through = (p, r) => {
-  const [a, off] = lie(p.x, p.z);
-  const [x, z] = along(BRIDGE_AT_M);
-  return Math.abs(off) < 1.4 + r && Math.hypot(p.x - x, p.z - z) < 5 + r && a > 0;
+  let [s, x, z] = path[0];
+  for (const q of path) if (Math.hypot(p.x - q[1], p.z - q[2]) < Math.hypot(p.x - x, p.z - z)) [s, x, z] = q;
+  return Math.hypot(p.x - x, p.z - z) < 1.4 + r && Math.abs(s - BRIDGE_AT_M) < 5 + r;
 };
 const { rocks } = plant();
 for (const t of trees) assert.ok(streamD(t.x, t.z) > 2.6 && !through(t, 3.6 * t.size), `tree at ${t.s}`);

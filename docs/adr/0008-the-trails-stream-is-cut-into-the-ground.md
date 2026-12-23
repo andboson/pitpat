@@ -15,6 +15,10 @@ elsewhere. The bridge is a list of beams from the same file, so Node can check t
 Trees and rocks that would stand in the stream or reach into the bridge are taken out after all are placed, so the rest
 stand where they did.
 
+The land mesh's columns are meters apart up in the wood, too coarse to follow a stream that winds across them. Near
+the stream its rows bend with it (`landPoint`), at no cost in corners, and Node checks the drawn triangles against the
+water. The bridge is built square to the path, and the deck is measured the same way.
+
 The stream has its own water material, with no mirror: the lake's mirrored picture is only right for water at height 0.
 The wood of the bridge is drawn by code, so nothing is added to download.
 

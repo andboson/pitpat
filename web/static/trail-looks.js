@@ -150,6 +150,13 @@ const rockNormal = `
     + 0.9 * (sides.x * vec3(0.0, bx.y, bx.x) + sides.y * vec3(by.x, 0.0, by.y) + sides.z * vec3(bz.x, bz.y, 0.0));
   normal = normalize((viewMatrix * vec4(lie, 0.0)).xyz);`;
 
+// A number from 0 to 1 for each corner of the noise's lattice, good far from 0 too.
+const HASH = `float hash(vec2 p) {
+        vec3 q = fract(p.xyx * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }`;
+
 // looks gives the Trail's materials. manager follows the loading of their pictures.
 export function looks(manager, anisotropy, time) {
   const loader = new THREE.TextureLoader(manager);
@@ -278,11 +285,7 @@ export function looks(manager, anisotropy, time) {
       varying float vDepth;
       varying vec4 vMirror;
       ${air}
-      float hash(vec2 p) {
-        vec3 q = fract(p.xyx * 0.1031);
-        q += dot(q, q.yzx + 33.33);
-        return fract((q.x + q.y) * q.z);
-      }
+      ${HASH}
       // The slope of smooth noise at p.
       vec2 slope(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -333,10 +336,11 @@ export function looks(manager, anisotropy, time) {
     fragmentShader: `uniform float time;
       varying vec2 vFlow;
       ${air}
+      ${HASH}
       float spots(vec2 p) {
         vec2 i = floor(p), f = fract(p);
         f = f * f * (3.0 - 2.0 * f);
-        vec4 q = fract(sin(vec4(0.0, 1.0, 57.0, 58.0) + dot(i, vec2(1.0, 57.0))) * 43758.5453);
+        vec4 q = vec4(hash(i), hash(i + vec2(1.0, 0.0)), hash(i + vec2(0.0, 1.0)), hash(i + 1.0));
         return mix(mix(q.x, q.y, f.x), mix(q.z, q.w, f.x), f.y);
       }
       void main() {
