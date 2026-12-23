@@ -288,13 +288,13 @@ export function createTrail(canvas) {
         m.layers.mask = close ? 1 << MIRRORED : 1 | (1 << MIRRORED);
       });
     }
-    tend(live, s, CHUNK_M, GRASS_M + STRETCH_M / 2, STRETCH_M, grow, drop);
+    tend(live, s, CHUNK_M, GRASS_M + STRETCH_M, STRETCH_M, grow, drop);
     for (const [piece, meshes] of live) {
       const ahead = aheadM((Math.floor(piece / PIECES) + 0.5) * STRETCH_M);
       // farther grass is thinner, which the haze and the distance hide
       const share = THREE.MathUtils.clamp(1.45 - ahead / GRASS_M, 0.3, 1);
       for (const m of meshes) {
-        m.visible = ahead < (m.userData.pebble ? PEBBLES_M : GRASS_M) + STRETCH_M / 2;
+        m.visible = ahead < (m.userData.pebble ? PEBBLES_M : GRASS_M) + STRETCH_M;
         if (!m.userData.pebble) m.count = Math.ceil(m.instanceMatrix.count * share * thin);
       }
     }
