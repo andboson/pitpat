@@ -74,7 +74,7 @@ const facing = 'normal = normalize(vNormal);';
 
 const groundDeclares = `
   uniform sampler2D pathMap, pathBumps, grassMap, grassBumps, forestMap, forestBumps, shoreMap, shoreBumps;
-  varying float vOff, vBirch, vMeadow, vStream;
+  varying float vOff, vBirch, vMeadow, vStream, vClimb;
   vec4 share;
   vec2 alongX, alongY; // how fast the place changes from pixel to pixel
   // Smooth noise, 0 to 1, with bumps a meter apart.
@@ -125,6 +125,10 @@ const groundColour = `
     ground = mix(ground, vec3(0.6, 0.47, 0.03), 0.55 * drifts * smoothstep(0.4, 0.85, spots(at / 2.6) + 1.1 * grain));
     ground = mix(ground, vec3(0.42, 0.06, 0.02), 0.55 * drifts * smoothstep(0.55, 0.95, spots(at / 3.1 + 31.0) + 1.1 * grain));
   }
+  // seen from far off, the open slope below the viewpoint is mottled with low growth
+  float growth = min(1.0, 2.0 * vClimb) * share.w * smoothstep(40.0, 110.0, off);
+  float thick = 0.65 + 0.5 * spots(at / 7.0 + 17.0) + 0.3 * spots(at / 2.0);
+  ground *= mix(vec3(1.0), vec3(0.36, 0.56, 0.42), growth * min(1.0, thick));
   diffuseColor.rgb = ground;`;
 const groundNormal = `
   float near = 1.0 - smoothstep(12.0, 60.0, distance(vWorld, cameraPosition));
@@ -178,8 +182,8 @@ export function looks(manager, anisotropy, time) {
     pathMap: load('path'), pathBumps: bumps('path'), grassMap: load('grass'), grassBumps: bumps('grass'),
     forestMap: load('forest'), forestBumps: bumps('forest'), shoreMap: load('shore'), shoreBumps: bumps('shore'),
   }, 'ground', {
-    vertex: 'attribute float off, birch, meadow, stream;\nvarying float vOff, vBirch, vMeadow, vStream;',
-    place: 'vOff = off; vBirch = birch; vMeadow = meadow; vStream = stream;', still: true,
+    vertex: 'attribute float off, birch, meadow, stream, climb;\nvarying float vOff, vBirch, vMeadow, vStream, vClimb;',
+    place: 'vOff = off; vBirch = birch; vMeadow = meadow; vStream = stream; vClimb = climb;', still: true,
     declare: groundDeclares, colour: groundColour, normal: groundNormal,
   });
   materials.rock = drawn(new THREE.MeshLambertMaterial(), { ...all, rockMap: load('rock'), rockBumps: bumps('rock') }, 'rock',
@@ -242,7 +246,7 @@ export function looks(manager, anisotropy, time) {
     uniforms: { sky, mountains, sun: all.sun }, side: THREE.BackSide, depthWrite: false, toneMapped: false,
     vertexShader: `varying vec3 ray;
       void main() {
-        ray = position;
+        ray = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; // from the eye, and from the mirrored one
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `uniform sampler2D sky, mountains;

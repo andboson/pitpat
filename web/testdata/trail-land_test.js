@@ -374,3 +374,21 @@ for (let s = 0; s < 2 * LENGTH_M; s += frame) {
   near(after.pitch, before.pitch, 0.02, `no jump in the tilt at ${s}`);
   near(after.turn, before.turn, 0.09, `no jump in the turn at ${s}`);
 }
+
+// Up the climb the verge by the water is as thick as elsewhere on the shore.
+const verge = (from) => {
+  let count = 0;
+  for (let piece = (from / STRETCH_M) * PIECES; piece < ((from + 32) / STRETCH_M) * PIECES; piece++) {
+    for (const [kind, list] of Object.entries(smalls(piece))) {
+      if (!kind.startsWith('grass')) continue;
+      count += list.filter((p) => { const off = lie(p.x, p.z)[1]; return off > 0 && off < 5; }).length;
+    }
+  }
+  return count;
+};
+assert.ok(verge(840) > 0.7 * verge(80), `the verge up the climb: ${verge(840)} against ${verge(80)}`);
+// No young tree of the slope stands in one of its rocks.
+const stones = plant().rocks.filter((r) => r.s > 808 && r.s < 992 && lie(r.x, r.z)[1] > 7);
+for (const t of trees.filter((t) => t.kind === 'sapling' && t.s > 808 && t.s < 992)) {
+  for (const r of stones) assert.ok(Math.hypot(t.x - r.x, t.z - r.z) > 0.5 * r.size, `a tree in a rock at ${t.s}`);
+}

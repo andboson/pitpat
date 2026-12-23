@@ -5,7 +5,7 @@ import * as THREE from './vendor/three/three.module.min.js';
 import { keepUp, watch } from './pace.js';
 import { rendererFor } from './renderer.js';
 import {
-  along, angle, at, bridge, BRIDGE_AT_M, COLUMNS, ground, height, landPoint, LENGTH_M, middleM, parts, PIECES, plant, railing, ROWS, shoreM,
+  along, angle, at, bridge, BRIDGE_AT_M, climbed, COLUMNS, ground, height, landPoint, LENGTH_M, middleM, parts, PIECES, plant, railing, ROWS, shoreM,
   smalls, steps, STREAM_ROWS, streamD, streamPlace, STRETCH_M, tend, triangles, turn, view, waterY,
 } from './trail-land.js';
 import { LIGHT, looks } from './trail-looks.js';
@@ -103,6 +103,7 @@ export function createTrail(canvas) {
   const mouth = shoreM(angle(BRIDGE_AT_M));
   const land = mesh(sheet(COLUMNS, landPoint, ground, {
     off: (x, z, off) => off, birch: (x, z, off, s) => parts(s).birch, meadow: (x, z, off, s) => parts(s).meadow, shade: () => 1, sway: () => 0,
+    climb: (x, z, off, s) => (off > 0 ? climbed(s) : 0),
     stream: (x, z, off) => (1 - THREE.MathUtils.smoothstep(streamD(x, z), 2, 3.6)) * (1 - THREE.MathUtils.smoothstep(off, mouth, mouth + 1.5)),
   }), look.ground, true);
   land.receiveShadow = true;
@@ -355,9 +356,11 @@ export function createTrail(canvas) {
     pick(viewM, thin, fine);
     fit(shrink);
     // The mirror and the shadows take turns, every other frame or less: nobody walks fast enough to see it.
+    // While the view turns, a slow chip draws them more often than usual, or the reflection smears at the view's edge.
+    const often = eyes.turn ? Math.min(every, 4) : every;
     frame++;
-    if (frame % every === 1) reflect();
-    if (frame % every === every / 2 || frame === 1) sunlight.shadow.needsUpdate = true;
+    if (frame % often === 1) reflect();
+    if (frame % often === often / 2 || frame === 1) sunlight.shadow.needsUpdate = true;
     renderer.render(scene, camera);
   }
 
