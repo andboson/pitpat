@@ -54,4 +54,6 @@ assert.ok(grown.length > 300, `the canyon has plants: ${grown.length}`);
 for (const p of grown) {
   assert.ok(p.s >= 0 && p.s < LENGTH_M, `a plant is on the lap: ${p.s}`);
   assert.ok(Math.abs(p.off) < width(angle(p.s)) + 21, `a plant is on the land: ${p.off} at ${p.s}`);
+  assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z), `a plant stands somewhere: ${p.x}, ${p.z} at ${p.s}`);
+  assert.ok(Number.isFinite(ground(p.x, p.z)), `a plant's ground is a number at ${p.s}`);
 }
