@@ -108,7 +108,7 @@ export function createTrail(canvas) {
     stretches.push([mid, put(kind, 'near', list, { shadow: kind !== 'grass', tint: kind === 'grass' ? 0.5 : 0.3 })]);
   });
 
-  // Leaves out what is behind the walker, s meters into the walk; farther grass is thinner, which the haze hides.
+  // Leaves out the stretches 60-500 m ahead, s meters into the walk; wrapped-behind stays visible, the camera culls it. Farther grass is thinner, which the haze hides.
   function pick(s, thin) {
     for (const [mid, meshes] of stretches) {
       const ahead = mid - s - Math.round((mid - s) / LENGTH_M) * LENGTH_M;
