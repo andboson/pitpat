@@ -214,7 +214,7 @@ export function createTrail(canvas) {
   });
   wooden.castShadow = true;
   wooden.receiveShadow = true;
-  wooden.frustumCulled = false;
+  wooden.frustumCulled = false; // as the stream's: its shader is made at the start
   wooden.layers.enable(MIRRORED);
   scene.add(wooden);
 

@@ -171,12 +171,13 @@ export function streamPlace(off, d) {
   const middle = middleM(angle(centreM(off)));
   return at(angle(centreM(off) + (d * middle) / (middle - off)), off);
 }
-// square is the place off meters right of the path, square to it, s meters into the walk.
+// The way the path heads s meters into the walk, a meter long.
 const tangent = (s) => {
   const [[x, z], [bx, bz]] = [along(s - 0.5), along(s + 0.5)];
   const long = Math.hypot(bx - x, bz - z);
   return [(bx - x) / long, (bz - z) / long];
 };
+// square is the place off meters right of the path, square to it, s meters into the walk.
 export function square(s, off) {
   const [[x, z], [tx, tz]] = [along(s), tangent(s)];
   return [x - tz * off, z + tx * off];

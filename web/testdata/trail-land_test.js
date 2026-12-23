@@ -229,6 +229,7 @@ const tris = [];
 for (let k = 0; k < index.length; k += 3) tris.push(index.slice(k, k + 3).map((i) => corners[i]));
 const drawn = (x, z) => {
   for (const [a, b, c] of tris) {
+    if (Math.abs(a[0] - x) > 20 || Math.abs(a[2] - z) > 20) continue; // no triangle is that big
     const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
     const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
     const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
@@ -265,7 +266,9 @@ for (let d = -8; d <= 8; d += 0.25) {
 
 // No tree, rock or small plant stands in the stream or comes through the bridge. r is how far a thing reaches.
 const path = Array.from({ length: 801 }, (_, k) => BRIDGE_AT_M - 20 + k / 20).map((s) => [s, ...along(s)]);
+const [midX, midZ] = along(BRIDGE_AT_M);
 const through = (p, r) => {
+  if (Math.hypot(p.x - midX, p.z - midZ) > 7 + 2 * r) return false; // the search below is slow
   let [s, x, z] = path[0];
   for (const q of path) if (Math.hypot(p.x - q[1], p.z - q[2]) < Math.hypot(p.x - x, p.z - z)) [s, x, z] = q;
   return Math.hypot(p.x - x, p.z - z) < 1.4 + r && Math.abs(s - BRIDGE_AT_M) < 5 + r;
