@@ -33,7 +33,7 @@ A walk along mapped OpenStreetMap paths, needing no Mapillary token.
 _Avoid_: Map walk, virtual mode, 3D walk
 
 **Trail**:
-A hand-designed 3D walk of a fixed length along a mountain lake, the same on every visit; it is nowhere on Earth, so it has no place name, mini-map or GPX file and is not in the history.
+A hand-designed 3D walk on a loop round a mountain lake, the same on every visit, that goes on for lap after lap until the walker ends it; it is nowhere on Earth, so it has no place name, mini-map or GPX file and is not in the history.
 _Avoid_: Level, scene, fantasy walk
 
 **Generated world**:

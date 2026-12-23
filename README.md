@@ -9,7 +9,7 @@ A single Go program connects to the treadmill over Bluetooth LE, opens a page in
 and paces your walk as the belt moves. Pick one of three kinds of walk:
 
 - **Photo**: steps through [Mapillary](https://www.mapillary.com/) street photos.
-- **Trail**: a hand-designed 3D walk of 200 m along a mountain lake, with no map, token or internet needed.
+- **Trail**: a hand-designed 3D walk round a mountain lake, a 1 km loop you can walk for as long as you like, with no map, token or internet needed.
 - **Generated**: follows mapped OpenStreetMap paths and streets, seen from eye level in a 3D view with real terrain,
   ground textured by land cover, simple buildings, trees, bushes and grass, and a summer sky.
 

@@ -100,7 +100,6 @@ const groundColour = `
     + kind(grassMap, at, 2.4, share.w) * vec3(0.95, 1.0, 0.7);
   ground *= 0.78 + 0.44 * blot;
   ground *= mix(1.0, 0.45, smoothstep(0.16, 0.02, vWorld.y) * step(0.0, vOff)); // damp beside the water
-  ground *= mix(1.0, 0.3, smoothstep(200.0, 330.0, vOff)); // the shade of the far woods
   diffuseColor.rgb = ground;`;
 const groundNormal = `
   float near = 1.0 - smoothstep(12.0, 60.0, distance(vWorld, cameraPosition));

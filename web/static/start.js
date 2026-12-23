@@ -26,7 +26,7 @@ const modes = Object.fromEntries([...document.querySelectorAll('input[name=mode]
 const hints = {
   photo: 'Click a green line to pick a start.',
   generated: 'Click near a path or street to start walking.',
-  trail: 'A path along a mountain lake. No map or internet needed.',
+  trail: 'A 1 km loop round a mountain lake. No map or internet needed.',
 };
 const mode = () => Object.keys(modes).find((m) => modes[m].checked);
 const trailStart = document.getElementById('trail-start');

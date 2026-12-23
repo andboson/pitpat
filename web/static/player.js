@@ -541,7 +541,7 @@ function zoom(i) {
 }
 
 function hud(i) {
-  let text = end && i === steps.length - 1 ? (trail ? 'End of the trail.' : 'End of the road. No unvisited way on.') : '';
+  let text = end && i === steps.length - 1 ? 'End of the road. No unvisited way on.' : '';
   if (stalled) text = "Couldn't load more of the path, retrying…";
   if (!text && worldFailed) text = `This browser can't draw the 3D view. The walk goes on${trail ? '' : generated ? ', follow it on the mini-map' : ' with photos'}.`;
   // no photo on screen yet, or no map ways in the 3D world, without which a walker on a bridge is shown below it
