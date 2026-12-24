@@ -270,6 +270,7 @@ export async function createTrail(canvas, name) {
     sky.position.set(x, 0, z);
     light(x, ground - 0.35, z, camera.rotation.y); // the shadows' square is at the walker's feet and where the eyes go
     pick(viewM, thin, fine);
+    def.actors?.(time.value, camera.position);
     fit(shrink);
     // The mirror and the shadows take turns, every other frame or less: nobody walks fast enough to see it.
     // While the view turns, a slow chip draws them more often than usual, or the reflection smears at the view's edge.

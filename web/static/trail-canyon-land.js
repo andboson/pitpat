@@ -169,6 +169,14 @@ export function plant() {
     const room = wallOff(s) - 1.6;
     spot(1.2 + (room - 1.2) * next() ** 2, 0.8 + 0.7 * next(), 'saguaro');
   }
+  for (let k = 0; k < 26; k++) {
+    const s = next() * LENGTH_M;
+    spot(0.8 + 2.2 * next(), 0.5 + 0.5 * next(), 'barrel');
+  }
+  for (let k = 0; k < 34; k++) {
+    const s = next() * LENGTH_M;
+    spot(0.7 + 3 * next(), 0.6 + 0.6 * next(), 'pear');
+  }
   for (let k = 0; k < 60; k++) {
     const s = next() * LENGTH_M;
     const side = next() < 0.5 ? -1 : 1;
@@ -188,9 +196,9 @@ export function smalls(piece) {
     return item(beside(s, (next() < 0.5 ? -1 : 1) * reach * next()), 0.5 + 0.7 * next(), 0.05);
   });
   return {
-    dry0: clumps('dry0', 26, 6),
-    dry1: clumps('dry1', 22, 7),
-    dry2: clumps('dry2', 18, 8),
+    grass0: clumps('grass0', 26, 6),
+    grass1: clumps('grass1', 22, 7),
+    grass2: clumps('grass2', 18, 8),
     pebble: Array.from({ length: 14 }, () => item(beside(anywhere(), (next() < 0.5 ? -1 : 1) * (0.7 + 2.4 * next() ** 1.6)), 0.03 + 0.06 * next() ** 3, 0.1)),
   };
 }
