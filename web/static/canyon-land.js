@@ -104,6 +104,35 @@ export function flee(p, ahead, now) {
   return p.since === null ? 0 : Math.min(p.run, BOLT_MS * ((now - p.since + 3600) % 3600));
 }
 
+// The birds that soar over the canyon, three to every BIRDS_M of the trail, each round its own circle above the walls.
+const BIRDS_M = 100;
+export function flock() {
+  const next = random(41);
+  return Array.from({ length: (3 * LENGTH_M) / BIRDS_M }, (_, k) => {
+    const s = (Math.floor(k / 3) + 0.5) * BIRDS_M;
+    const [x, z] = along(s);
+    // whole turns an hour, round one way for those that fly together
+    const turns = (k % 6 < 3 ? 1 : -1) * Math.round(130 + 50 * next());
+    return { s, x, z, turns, r: 6 + 9 * next(), y: 25 + 8 * next(), phase: next() * 6.283 };
+  });
+}
+
+// soar gives where a bird is at now (seconds, starting over every hour), which way it heads and leans, and how high it
+// holds its wings (radians): it glides, and beats them now and then.
+export function soar(b, now) {
+  const a = b.phase + (2 * Math.PI * b.turns * now) / 3600;
+  const way = Math.sign(b.turns);
+  const beating = Math.min(1, Math.max(0, 4 * Math.sin((2 * Math.PI * 300 * now) / 3600 + 2 * b.phase) - 3));
+  return {
+    x: b.x + b.r * Math.cos(a),
+    y: b.y + 1.5 * Math.sin(a + b.phase),
+    z: b.z + b.r * Math.sin(a),
+    yaw: Math.atan2(-way * Math.sin(a), way * Math.cos(a)),
+    roll: 0.3 * way,
+    wing: 0.16 + 0.55 * beating * Math.sin(2 * Math.PI * 2.5 * now),
+  };
+}
+
 // The plants, fallen boulders and lizards: lists of {kind, s, x, z, size, turn, tint, sink}, the same on every walk.
 export function plant() {
   const next = random(103);

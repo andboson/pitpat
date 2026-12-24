@@ -1,4 +1,4 @@
-// The canyon's cacti and lizards. Each is one geometry with its colours at its corners.
+// The canyon's cacti, lizards and birds. Each part is one geometry with its colours at its corners.
 import * as THREE from './vendor/three/three.module.min.js';
 
 const v = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -149,4 +149,25 @@ export function lizard(back, band) {
     }
   }
   return merge([body, ...legs]);
+}
+
+// A vulture seen from below, facing +z: its body with the tail's fan, and one wing, reaching toward +x with its
+// feathers spread at the tip. The wingspan is about 2.4 m.
+export function bird() {
+  const flat = (points) => {
+    const shape = new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, z)));
+    return new THREE.ShapeGeometry(shape).rotateX(Math.PI / 2);
+  };
+  const shape = [[0, 0.008], [0.12, 0.06], [0.22, 0.05], [0.45, 0.12], [1, 0.03]];
+  const thick = (t) => {
+    const k = Math.max(1, shape.findIndex(([m]) => m >= t));
+    const [[m0, r0], [m1, r1]] = [shape[k - 1], shape[k]];
+    return r0 + ((r1 - r0) * (t - m0)) / (m1 - m0);
+  };
+  const dark = tone(0x241a14);
+  const body = sweep([v(0, 0.02, 0.42), v(0, 0, 0.2), v(0, 0, -0.3)], 12, 8, thick, () => dark);
+  const tail = flat([[-0.05, -0.25], [0.05, -0.25], [0.17, -0.55], [0, -0.6], [-0.17, -0.55]]);
+  const wing = flat([[0, 0.16], [0.45, 0.22], [0.95, 0.13], [1.2, 0.1], [0.98, 0.04], [1.18, -0.03], [0.95, -0.05],
+    [1.1, -0.14], [0.85, -0.14], [0.45, -0.2], [0, -0.2]]);
+  return { body, tail, wing };
 }

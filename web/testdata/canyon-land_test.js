@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { along, COLUMNS, flee, footM, height, LENGTH_M, lie, open, PATH_M, plant, ROWS, steep, topM, view } from './canyon-land.js';
+import { along, COLUMNS, flee, flock, footM, height, LENGTH_M, lie, open, PATH_M, plant, ROWS, soar, steep, topM, view } from './canyon-land.js';
 
 const near = (a, b, d, what) => assert.ok(Math.abs(a - b) < d, `${what}: ${a} and ${b}`);
 
@@ -49,4 +49,13 @@ assert.equal(flee(bolter, -30, 120), 0, 'left behind, it is back');
 bolter.since = null;
 flee(bolter, 4, 3599.9);
 assert.ok(flee(bolter, 4, 0.1) > 0.4, 'the clock starting over stops none');
+for (const b of flock()) {
+  const [p, q] = [soar(b, 3599.999), soar(b, 0)];
+  near(p.x, q.x, 0.01, 'a bird flies on as the clock starts over');
+  near(p.wing, q.wing, 0.02, 'and so do its wings');
+  for (let t = 0; t < 30; t++) {
+    const at = soar(b, t);
+    assert.ok(at.y > height(at.x, at.z) + 5, 'birds fly clear of the land');
+  }
+}
 assert.deepEqual(plant(), lists, 'the same on every walk');

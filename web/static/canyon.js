@@ -3,9 +3,9 @@
 // lake Trail is in trail-kit.js.
 import * as THREE from './vendor/three/three.module.min.js';
 import {
-  along, angle, at, COLUMNS, flee, ground, height, LENGTH_M, PATH_M, PIECE_ROWS, plant, ROWS, view,
+  along, angle, at, COLUMNS, flee, flock, ground, height, LENGTH_M, PATH_M, PIECE_ROWS, plant, ROWS, soar, view,
 } from './canyon-land.js';
-import { cacti, lizard } from './canyon-life.js';
+import { bird, cacti, lizard } from './canyon-life.js';
 import { createWalk } from './trail-kit.js';
 import { noise, triangles } from './trail-land.js';
 import { birchCrown, grassClump, rock, trunk } from './trail-plants.js';
@@ -20,6 +20,8 @@ const CHUNK_M = 32; // plants are drawn by stretches of the trail this long
 const TUFTS_M = 55;
 const PLANTS_M = 190;
 const LIZARDS_M = 40;
+const BIRDS_AHEAD_M = 220;
+const BIRDS_BEHIND_M = 40;
 
 // createTrail draws a walk through the canyon on canvas. It throws when the browser has no WebGL.
 export function createTrail(canvas) {
@@ -133,7 +135,7 @@ function straw() {
   return t;
 }
 
-function canyon({ scene, camera, manager, anisotropy, time, mesh, planter, sunlight }) {
+function canyon({ scene, camera, manager, anisotropy, time, mesh, geometries, planter, sunlight }) {
   const loader = new THREE.TextureLoader(manager);
   const textures = [];
   const load = (path, { colour = true, repeat = true } = {}) => {
@@ -228,6 +230,23 @@ function canyon({ scene, camera, manager, anisotropy, time, mesh, planter, sunli
     m.receiveShadow = true;
     return [p, m];
   });
+  const feathers = new THREE.MeshBasicMaterial({ color: 0x241a14, side: THREE.DoubleSide });
+  materials.push(feathers);
+  const vulture = bird();
+  const birds = flock().map((b) => {
+    const whole = mesh(vulture.body, feathers);
+    whole.rotation.order = 'YXZ';
+    whole.scale.setScalar(1.5);
+    whole.add(new THREE.Mesh(vulture.tail, feathers));
+    const wings = [1, -1].map((side) => {
+      const wing = new THREE.Mesh(vulture.wing, feathers);
+      wing.scale.x = side;
+      whole.add(wing);
+      return wing;
+    });
+    return [b, whole, wings];
+  });
+  geometries.push(vulture.tail, vulture.wing);
   const stretches = []; // [meters into the lap of the stretch, its meshes, how far ahead they are shown, is it grass]
   for (const [list, far, shadow] of [[lists.boulders, PLANTS_M, true], [lists.plants, PLANTS_M, true], [lists.tufts, TUFTS_M, false]]) {
     const groups = Map.groupBy(list, (p) => `${p.kind} ${Math.floor(p.s / CHUNK_M)}`);
@@ -248,6 +267,15 @@ function canyon({ scene, camera, manager, anisotropy, time, mesh, planter, sunli
       for (const m of near) m.visible = shown && close;
       for (const m of mid ?? []) m.visible = shown && !close;
       if (grass) for (const m of near) m.count = Math.ceil(m.instanceMatrix.count * thin);
+    }
+    for (const [b, whole, wings] of birds) {
+      const ahead = b.s - s - Math.round((b.s - s) / LENGTH_M) * LENGTH_M;
+      whole.visible = ahead > -BIRDS_BEHIND_M && ahead < BIRDS_AHEAD_M;
+      if (!whole.visible) continue;
+      const { x, y, z, yaw, roll, wing } = soar(b, time.value);
+      whole.position.set(x, y, z);
+      whole.rotation.set(0, yaw, roll);
+      for (const w of wings) w.rotation.z = w.scale.x * wing;
     }
     for (const [p, m] of lizards) {
       const ahead = p.s - s - Math.round((p.s - s) / LENGTH_M) * LENGTH_M;
