@@ -1,31 +1,20 @@
-// The Trail: a hand-designed walk round a mountain lake, the same on every visit and needing no map data. The player
-// loads this module only for a Trail walk. Its land is in trail-land.js, its plants in trail-plants.js and its materials
+// The lake Trail: a hand-designed walk round a mountain lake, the same on every visit and needing no map data. The player
+// loads this module only for a walk round the lake. Its land is in trail-land.js, its plants in trail-plants.js and its materials
 // in trail-looks.js.
 import * as THREE from './vendor/three/three.module.min.js';
-import { keepUp, watch } from './pace.js';
-import { rendererFor } from './renderer.js';
 import {
   along, angle, at, bridge, BRIDGE_AT_M, climbed, COLUMNS, ground, height, landPoint, LENGTH_M, middleM, parts, PIECES, plant, railing, ROWS, shoreM,
-  smalls, steps, STREAM_ROWS, streamD, streamPlace, STRETCH_M, tend, triangles, turn, view, waterY,
+  smalls, steps, STREAM_ROWS, streamD, streamPlace, STRETCH_M, tend, triangles, view, waterY,
 } from './trail-land.js';
+import { createWalk, FINE_M } from './trail-kit.js';
 import { LIGHT, looks } from './trail-looks.js';
 import { birchCrown, daisy, firCrown, grassClump, lupin, rock, spire, trunk } from './trail-plants.js';
 
-const EYE_M = 1.68;
-const LOOK_M = 9; // the walker looks at the path this far ahead
-const TURN_S = 0.9;
-const MAX_PIXELS = 1920 * 1080; // a bigger screen gets this many, stretched
-const SHADOW_M = 42; // half the side of the square around the walker that has shadows
-const SHADOW_PX = 2048;
 const MIRROR_SHARE = 0.4; // of the view's width and height, for the picture the water mirrors
 const CHUNK_M = 16; // trees are drawn by stretches of the trail this long, and small plants this far behind the walker
-const FINE_M = 38; // nearer trees have all their boughs
 const DISTANT_M = 130; // trees beside the path farther from the eye than this, across the lake, get the far shapes
 const GRASS_M = 46;
 const PEBBLES_M = 26;
-// What a graphics chip too slow for it all gets instead, step by step: the share of the pixels' width and height, of the
-// grass, how near trees have all their boughs, and every how many frames the mirror and the shadows are drawn.
-const QUALITY = [[1, 1, FINE_M, 2], [0.75, 0.7, 26, 4], [0.55, 0.4, 14, 8], [0.4, 0.2, 0, 32]];
 const MIRRORED = 1; // the layer of what the water mirrors
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -74,25 +63,16 @@ function ribbon(offs) {
   return g;
 }
 
-// createTrail draws a walk along the trail on canvas. It throws when the browser has no WebGL.
+// createTrail draws a walk round the lake on canvas. It throws when the browser has no WebGL.
 export function createTrail(canvas) {
-  const renderer = rendererFor(canvas);
-  renderer.toneMappingExposure = 1.12;
-  const time = { value: 0 };
-  let loaded = false;
-  let failed = false;
-  const manager = new THREE.LoadingManager(() => { loaded = true; }, undefined, () => { failed = true; });
-  const look = looks(manager, Math.min(4, renderer.capabilities.getMaxAnisotropy()), time);
+  return createWalk(canvas, { exposure: 1.12, toSun: LIGHT, sunColour: 0xffc98a, sunPower: 5.2, build: lake });
+}
 
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.12, 1600);
-  camera.rotation.order = 'YXZ';
-  const geometries = [];
+function lake({ renderer, scene, camera, manager, anisotropy, time, mesh: add, geometries, planter, drop, sunlight }) {
+  const look = looks(manager, anisotropy, time);
   const mesh = (geometry, material, mirrored) => {
-    geometries.push(geometry);
-    const m = new THREE.Mesh(geometry, material);
+    const m = add(geometry, material);
     if (mirrored) m.layers.enable(MIRRORED);
-    scene.add(m);
     return m;
   };
 
@@ -115,16 +95,9 @@ export function createTrail(canvas) {
   stream.renderOrder = 3;
   stream.frustumCulled = false; // so that its shader is made at the start, not on the way, holding a frame up
 
-  const sunlight = new THREE.DirectionalLight(0xffc98a, 5.2);
-  sunlight.castShadow = true;
-  sunlight.shadow.mapSize.set(SHADOW_PX, SHADOW_PX);
-  Object.assign(sunlight.shadow.camera, { left: -SHADOW_M, right: SHADOW_M, bottom: -SHADOW_M, top: SHADOW_M, near: 1, far: 260 });
-  sunlight.shadow.autoUpdate = false;
-  sunlight.shadow.normalBias = 0.05;
-  sunlight.shadow.bias = -0.0004;
   const skylight = new THREE.HemisphereLight(0xa9c6ee, 0x6b5f45, 1.75);
   for (const light of [sunlight, skylight]) light.layers.enable(MIRRORED);
-  scene.add(sunlight, sunlight.target, skylight);
+  scene.add(skylight);
 
   // The shapes: parts of [geometry, material] for a plant beside the path and for one farther off.
   const firs = (tall, from, reach, seed) => {
@@ -144,39 +117,17 @@ export function createTrail(canvas) {
   };
   for (let k = 0; k < 4; k++) shapes[`rock${k}`] = { near: [[rock(4, 20 + k), look.rock]], mid: [[rock(2, 20 + k), look.rock]] };
   for (let k = 0; k < 3; k++) shapes[`grass${k}`] = { near: [[grassClump(11, 0.2, 0.5, 30 + k), look.grass]] };
-  for (const shape of Object.values(shapes)) for (const [g] of Object.values(shape).flat()) geometries.push(g);
-
+  const plantsOf = planter(shapes, ground);
+  function put(kind, lod, list, { mirrored = false, ...how } = {}) {
+    const meshes = plantsOf(kind, lod, list, how);
+    if (mirrored) meshes.forEach((m) => m.layers.enable(MIRRORED));
+    return meshes;
+  }
   const matrix = new THREE.Matrix4();
   const spot = new THREE.Vector3();
   const turned = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const colour = new THREE.Color();
-  // One mesh for each part of a shape, with all of list, which stand in one stretch of the trail. The meshes share
-  // where and what colour their instances are, also with like, an earlier mesh of the same list.
-  function put(kind, lod, list, { shadow = false, mirrored = false, tint = 0.3, like } = {}) {
-    let first = like;
-    return (shapes[kind][lod] ?? shapes[kind].near).map(([geometry, material]) => {
-      const m = new THREE.InstancedMesh(geometry, material, first ? 0 : list.length);
-      if (first) {
-        Object.assign(m, { instanceMatrix: first.instanceMatrix, instanceColor: first.instanceColor, count: list.length });
-      } else {
-        list.forEach((p, k) => {
-          spot.set(p.x, (p.y ?? ground(p.x, p.z)) - (p.sink ?? 0) * p.size, p.z);
-          matrix.compose(spot, turned.setFromAxisAngle(UP, p.turn), scale.setScalar(p.size));
-          m.setMatrixAt(k, matrix);
-          m.setColorAt(k, colour.setRGB(1 - tint / 2 + tint * p.tint, 1 - tint / 2 + tint * p.tint * 0.8, 1 - tint / 2 + tint * (1 - p.tint) * 0.6));
-        });
-        first = m;
-      }
-      m.computeBoundingSphere();
-      m.castShadow = shadow;
-      m.receiveShadow = true;
-      if (material.shadow) m.customDepthMaterial = material.shadow;
-      if (mirrored) m.layers.enable(MIRRORED);
-      scene.add(m);
-      return m;
-    });
-  }
   // Groups list by kind and stretch of the trail, long meters each.
   function chunks(list, long, each) {
     const groups = new Map();
@@ -242,11 +193,6 @@ export function createTrail(canvas) {
     for (const m of meshes) m.userData.pebble = kind === 'pebble';
     return meshes;
   });
-  const drop = (meshes) => meshes.forEach((m) => {
-    scene.remove(m);
-    m.dispose(); // its instances; the shape stays
-  });
-
   // Leaves out what is behind the walker, s meters into the walk, or too far off to tell.
   function pick(s, thin, fine) {
     // how far ahead a stretch is, or behind when that is shorter
@@ -274,20 +220,6 @@ export function createTrail(canvas) {
     }
   }
 
-  // The shadows' square goes with the walker, a whole texel at a time, so their edges don't crawl.
-  const lightRight = new THREE.Vector3().crossVectors(UP, LIGHT).normalize();
-  const lightUp = LIGHT.clone().cross(lightRight);
-  function light(x, y, z, yaw) {
-    const { target } = sunlight;
-    const texel = (2 * SHADOW_M) / SHADOW_PX;
-    target.position.set(x - Math.sin(yaw) * SHADOW_M * 0.6, y, z - Math.cos(yaw) * SHADOW_M * 0.6); // most of it ahead
-    for (const axis of [lightRight, lightUp]) {
-      const d = target.position.dot(axis);
-      target.position.addScaledVector(axis, Math.round(d / texel) * texel - d);
-    }
-    sunlight.position.copy(target.position).addScaledVector(LIGHT, 130);
-  }
-
   const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
   look.mirror.value = mirror.texture;
   const below = new THREE.PerspectiveCamera();
@@ -310,67 +242,11 @@ export function createTrail(canvas) {
     renderer.clippingPlanes = [];
   }
 
-  function fit(shrink) {
-    const { clientWidth: w, clientHeight: h } = canvas;
-    if (!w || !h) return;
-    const ratio = Math.min(window.devicePixelRatio, 1, Math.sqrt(MAX_PIXELS / (w * h))) * shrink;
-    const size = renderer.getSize(new THREE.Vector2());
-    // The renderer outlives a walk and keeps its size, so a new walk's camera is told apart by its aspect.
-    if (size.x === w && size.y === h && renderer.getPixelRatio() === ratio && camera.aspect === w / h) return;
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(w, h, false);
-    mirror.setSize(Math.ceil(w * ratio * MIRROR_SHARE), Math.ceil(h * ratio * MIRROR_SHARE));
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-  }
-
-  let viewM = 0;
-  let frame = 0;
-  const slow = watch(QUALITY.length - 1);
-  let yaw = null;
-  let last = performance.now();
-
-  function render(path, walked, speedKmh, speedUp) {
-    const now = performance.now();
-    const dt = Math.min(0.1, (now - last) / 1000);
-    const [shrink, thin, fine, every] = QUALITY[loaded ? slow(now - last) : 0];
-    last = now;
-    const before = viewM;
-    viewM = Math.min(keepUp(viewM, walked, speedKmh, speedUp, dt), path[path.length - 1].cumM);
-    time.value = now / 1000 % 3600;
-
-    const [x, z] = along(viewM);
-    const [ax, az] = along(viewM + LOOK_M);
-    const heading = Math.atan2(x - ax, z - az);
-    if (viewM - before > 10 * speedUp) yaw = null; // keepUp caught up at once: look the new way at once too
-    yaw = turn(yaw, heading, 1 - Math.exp(-dt / TURN_S));
-    // the mean height of a pace or so, so that bumps don't shake the view
-    const ground = [-0.8, -0.4, 0, 0.4, 0.8].reduce((sum, d) => sum + height(...along(viewM + d)), 0) / 5;
-    camera.position.set(x, ground + EYE_M, z);
-    // turned off the way the path goes, not smoothed with it, so that it swings the same at any speed
-    const eyes = view(viewM);
-    camera.rotation.set(eyes.pitch, yaw + eyes.turn, 0);
-    camera.updateMatrixWorld();
-    sky.position.set(x, 0, z);
-    light(x, ground - 0.35, z, camera.rotation.y); // the shadows' square is at the walker's feet and where the eyes go
-    pick(viewM, thin, fine);
-    fit(shrink);
-    // The mirror and the shadows take turns, every other frame or less: nobody walks fast enough to see it.
-    // While the view turns, a slow chip draws them more often than usual, or the reflection smears at the view's edge.
-    const often = eyes.turn ? Math.min(every, 4) : every;
-    frame++;
-    if (frame % often === 1) reflect();
-    if (frame % often === often / 2 || frame === 1) sunlight.shadow.needsUpdate = true;
-    renderer.render(scene, camera);
-  }
-
-  function close() {
+  const resize = (w, h) => mirror.setSize(Math.ceil(w * MIRROR_SHARE), Math.ceil(h * MIRROR_SHARE));
+  function dispose() {
     look.dispose();
     mirror.dispose();
-    sunlight.dispose(); // its shadow map
-    scene.children.forEach((m) => { if (m.isInstancedMesh) m.dispose(); });
-    geometries.forEach((g) => g.dispose());
   }
 
-  return { render, close, ready: () => loaded, notice: () => (failed ? "Couldn't load all of the trail's pictures." : '') };
+  return { along, height, view, sky, pick, resize, reflect, dispose };
 }

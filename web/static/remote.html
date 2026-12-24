@@ -15,6 +15,8 @@
     button { min-width: 0; padding: .9rem .5rem; font: inherit; border-radius: .5rem; border: 2px solid #444; background: #222; color: inherit; }
     button[aria-pressed=true] { border-color: #05cb63; background: #05cb63; color: #000; }
     button:disabled { opacity: .4; }
+    #trails[hidden] { display: none; }
+    #trails img { display: block; width: 100%; height: auto; border-radius: .25rem; margin-bottom: .3rem; }
     table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
     th { text-align: left; font-size: .7rem; text-transform: uppercase; opacity: .7; }
     th, td { padding: .3rem .25rem; border-bottom: 1px solid #333; }
@@ -47,6 +49,10 @@
     <button type="button" data-mode="photo">Photo</button>
     <button type="button" data-mode="generated">Generated</button>
     <button type="button" data-mode="trail">Trail</button>
+  </div>
+  <div class="row" id="trails" role="group" aria-label="Which trail" hidden>
+    <button type="button" data-trail="lake"><img alt="" width="240" height="135">Lake · 1 km</button>
+    <button type="button" data-trail="canyon"><img alt="" width="240" height="135">Canyon · 1 km</button>
   </div>
   <div class="row">
     <button type="button" id="start">Start walk</button>
@@ -81,6 +87,10 @@
 
     document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => send('mode', b.dataset.mode)));
     document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => send('speed', b.dataset.speed)));
+    document.querySelectorAll('[data-trail]').forEach((b) => {
+      b.querySelector('img').src = `/api/remote/trails/${b.dataset.trail}?${new URLSearchParams({ t })}`;
+      b.addEventListener('click', () => send('trail', b.dataset.trail));
+    });
     for (const cmd of ['start', 'end', 'reverse']) $(cmd).addEventListener('click', () => send(cmd));
 
     const walking = () => phase !== 'none' && phase !== 'ended';
@@ -90,6 +100,8 @@
         : walking() ? `Walk ${phase}` : 'No walk running';
       for (const k of ['speed', 'pace', 'distance', 'time']) $(k).textContent = (walking() && ui?.[k]) || '--';
       document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.mode === b.dataset.mode)));
+      $('trails').hidden = walking() || ui?.mode !== 'trail';
+      document.querySelectorAll('[data-trail]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.trail === b.dataset.trail)));
       document.querySelectorAll('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.speedUp === Number(b.dataset.speed))));
       $('start').disabled = !ui || walking() || !ui.canStart;
       $('end').disabled = !walking();

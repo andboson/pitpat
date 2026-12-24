@@ -37,6 +37,11 @@
     #mode { margin: .25rem 0 0; border: 0; }
     #mode label { margin-right: 1rem; }
     #mode p { margin: .25rem 0 0; font-size: .85rem; }
+    #trail-menu { display: flex; gap: .5rem; margin: .5rem 0; }
+    #trail-menu[hidden] { display: none; }
+    #trail-menu label { display: grid; justify-items: center; gap: .2rem; margin: 0; padding: .25rem; border: 2px solid transparent; border-radius: .5rem; font-size: .85rem; cursor: pointer; }
+    #trail-menu label:has(:checked) { border-color: #05cb63; }
+    #trail-menu img { display: block; border-radius: .25rem; }
     #history-link { margin: .25rem 0 0; }
     .card p { margin: 0 0 .4rem; }
     #places:empty { display: none; }
@@ -121,6 +126,10 @@
         <label><input type="radio" name="mode" value="generated"> Generated</label>
         <label><input type="radio" name="mode" value="trail"> Trail</label>
         <p id="mode-hint"></p>
+        <div id="trail-menu" role="radiogroup" aria-label="Which trail" hidden>
+          <label><input type="radio" name="trail" value="lake" checked><img src="trails/lake.webp" alt="" width="120" height="68">Lake · 1 km</label>
+          <label><input type="radio" name="trail" value="canyon"><img src="trails/canyon.webp" alt="" width="120" height="68">Canyon · 1 km</label>
+        </div>
         <button type="button" id="trail-start" hidden>Start walking</button>
       </fieldset>
       <p id="notice" class="card" role="status"></p>

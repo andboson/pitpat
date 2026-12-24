@@ -341,6 +341,16 @@ func Test_remote_pageShowsTheHistory(t *testing.T) {
 	}
 }
 
+// The pictures' route serves the trails the server knows from any host, and nothing else.
+func Test_remote_trailPictures(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/remote/trails/{name}", newRemote(NewEvents()).picture)
+
+	for name, want := range map[string]int{"lake": http.StatusOK, "canyon": http.StatusOK, "moon": http.StatusNotFound} {
+		require.Equal(t, want, remoteDo(t, mux, hostReq{http.MethodGet, "/api/remote/trails/" + name, "192.168.1.5:1", ""}).Code, name)
+	}
+}
+
 func Test_validCommand(t *testing.T) {
 	for _, c := range [][2]string{
 		{"start", ""},
@@ -349,6 +359,8 @@ func Test_validCommand(t *testing.T) {
 		{"mode", "photo"},
 		{"mode", "generated"},
 		{"mode", "trail"},
+		{"trail", "lake"},
+		{"trail", "canyon"},
 		{"speed", "1"},
 		{"speed", "2"},
 		{"speed", "3"},
@@ -366,6 +378,8 @@ func Test_validCommand(t *testing.T) {
 		{"end", "1"},
 		{"mode", ""},
 		{"mode", "x"},
+		{"trail", ""},
+		{"trail", "moon"},
 		{"speed", ""},
 		{"speed", "0"},
 		{"speed", "5"},

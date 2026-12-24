@@ -1,0 +1,122 @@
+// The lie of the canyon's land, made up by hand: a sandy path that goes once round a loop between red rock walls, which
+// rise in ledges to a plateau. Over one stretch the wall on the left drops away to a wide view. As in trail-land.js,
+// x is right of the walker setting out, y up from the path's floor, z back, and off is meters right of the path. No
+// Three.js here, so Node can test it.
+import { LENGTH_M, loop, noise, random, steps } from './trail-land.js';
+
+export { LENGTH_M };
+export const PATH_M = 1.1; // half the path's width
+
+const round = loop([[0.2, 2, 0.7], [0.07, 5, 2.1], [0.03, 9, 0.4], [0.012, 17, 1.9]]);
+export const { angle, at, lie } = round;
+export const along = (s) => at(angle(s), 0);
+
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const wrap = (s) => ((s % LENGTH_M) + LENGTH_M) % LENGTH_M;
+
+const OPEN_M = [590, 760]; // where the left wall is gone, meters into the lap
+export const VIEW_M = (OPEN_M[0] + OPEN_M[1]) / 2;
+// open is how far the left wall is gone s meters into the walk, from 0 to 1.
+export const open = (s) => smooth(OPEN_M[0] - 30, OPEN_M[0] + 15, wrap(s)) * (1 - smooth(OPEN_M[1] - 15, OPEN_M[1] + 30, wrap(s)));
+
+// Noise along the lap that closes with it: it is taken round a circle.
+function around(a, bumps, seed) {
+  const r = bumps / (2 * Math.PI);
+  return noise(seed + r * Math.cos(a), seed + r * Math.sin(a));
+}
+
+// footM is how far off the path the wall of a side (-1 left, 1 right) starts, s meters into the walk, and topM how high
+// it gets. The canyon is narrow where the foot comes near.
+export function footM(s, side) {
+  const a = angle(s);
+  const wide = 2.6 + 7.5 * around(a, 13, 20 + side) ** 2 + 1.4 * around(a, 70, 40 + side);
+  return side < 0 ? wide + 16 * open(s) : wide;
+}
+export function topM(s, side) {
+  const a = angle(s);
+  const high = 10 + 11 * around(a, 9, 60 + 7 * side);
+  return side < 0 ? high * (1 - 0.93 * open(s)) : high;
+}
+
+// The path climbs and falls a little, in whole waves a lap.
+const floorY = (a) => 0.5 * Math.sin(3 * a) + 0.25 * Math.sin(8 * a + 1);
+
+// The wall's shape, from its foot (0 of its height) back to its top (1), RUN_M farther from the path: steep faces and
+// the ledges between them, as [meters back, share of the height].
+const PROFILE = [[0, 0], [0.7, 0.04], [1.5, 0.3], [3.4, 0.36], [4, 0.62], [6.2, 0.67], [6.9, 0.94], [10, 1]];
+export const RUN_M = PROFILE[PROFILE.length - 1][0];
+function rise(back) {
+  if (back <= 0) return 0;
+  const k = PROFILE.findIndex(([m]) => m > back);
+  if (k < 0) return 1;
+  const [[m0, h0], [m1, h1]] = [PROFILE[k - 1], PROFILE[k]];
+  return h0 + ((h1 - h0) * (back - m0)) / (m1 - m0);
+}
+
+// ground is the land's height at x, z.
+export function ground(x, z) {
+  const [a, off] = lie(x, z);
+  const s = round.walked(a);
+  const side = off < 0 ? -1 : 1;
+  const from = Math.abs(off);
+  const rough = smooth(PATH_M, PATH_M + 1.5, from);
+  const sand = floorY(a) + rough * (0.28 * noise(x / 2.3, z / 2.3) + 0.07 * noise(x / 0.6, z / 0.6) - 0.16);
+  // ribs and clefts: the face comes out and goes back along the wall
+  const back = from - footM(s, side) + 2.6 * (noise(x / 4.3 + 5, z / 4.3) - 0.5) + 0.9 * (noise(x / 1.3, z / 1.3 + 9) - 0.5);
+  if (back <= 0) return sand;
+  const top = topM(s, side);
+  const worn = 1.1 * (noise(x / 2.1 + 3, z / 2.1) - 0.5) * smooth(0, 1.5, back);
+  // the plateau behind the top is uneven
+  const plateau = smooth(RUN_M, RUN_M + 12, back) * (4 * noise(x / 17, z / 17) - 1.5) * (top / 16);
+  return sand + top * rise(back) + worn + plateau;
+}
+export const height = ground;
+
+// view gives how the walker's eyes look s meters into the walk: turn is how far round to the left of the way ahead,
+// toward the wide view where the wall is gone. Both are radians.
+export function view(s) {
+  const m = wrap(s);
+  return { pitch: 0.02, turn: 0.75 * smooth(VIEW_M - 45, VIEW_M - 10, m) * (1 - smooth(VIEW_M + 10, VIEW_M + 45, m)) };
+}
+
+// The land is drawn as a mesh: a column of points for each of COLUMNS meters right of the path and a row for each of
+// ROWS meters into the lap. It is made in pieces of PIECE_ROWS rows, so that what is behind the walker isn't drawn.
+export const COLUMNS = steps(-75, 75, 0.4, 0.03, 12);
+export const ROW_M = 0.8;
+export const ROWS = Array.from({ length: Math.round(LENGTH_M / ROW_M) }, (_, k) => k * ROW_M);
+export const PIECE_ROWS = 50;
+
+// steep is how much the land rises or falls in a meter round x, z.
+export const steep = (x, z) => Math.hypot(ground(x + 0.5, z) - ground(x - 0.5, z), ground(x, z + 0.5) - ground(x, z - 0.5));
+
+// The plants and fallen boulders: lists of {kind, s, x, z, size, turn, tint, sink}, the same on every walk.
+export function plant() {
+  const next = random(103);
+  const lists = { boulders: [], plants: [], tufts: [] };
+  // Puts one on the floor or, up, on a wall's ledges or the plateau; clear meters of the path are left free.
+  const put = (list, kind, size, { sink = 0, clear = 0, up = false } = {}) => {
+    const s = next() * LENGTH_M;
+    const side = next() < 0.5 ? -1 : 1;
+    const foot = footM(s, side);
+    const off = up ? foot + 2 + next() * 16 : PATH_M + 0.4 + next() ** 0.8 * Math.max(0.5, foot - PATH_M - 0.2);
+    const turn = next() * 6.283;
+    const tint = next();
+    if (off - clear < PATH_M) return;
+    const [x, z] = at(angle(s), side * off);
+    // nothing grows or lies on a face of the wall
+    if (steep(x, z) > 0.6) return;
+    lists[list].push({ kind, s, x, z, size, turn, tint, sink });
+  };
+  for (let k = 0; k < 900; k++) {
+    const size = 0.25 + 2.2 * next() ** 3;
+    put('boulders', `rock${k % 4}`, size, { sink: 0.14, clear: 0.65 * size + 0.2 });
+  }
+  for (let k = 0; k < 700; k++) put('plants', 'shrub', 0.5 + 0.7 * next(), { clear: 0.8 });
+  for (let k = 0; k < 260; k++) put('plants', 'juniper', 0.6 + 0.6 * next(), { clear: 1.4, up: k % 2 === 0 });
+  for (let k = 0; k < 150; k++) put('plants', 'cactus', 0.6 + 0.7 * next(), { clear: 1, up: k % 4 === 0 });
+  for (let k = 0; k < 5200; k++) put('tufts', `grass${k % 3}`, 0.4 + 0.6 * next(), { clear: 0.35 });
+  return lists;
+}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -57,15 +58,15 @@ func (k *walks) Close() {
 	}
 }
 
-// startRequest is where a walk starts: an image (Photo), a point on the map (Generated), the Trail, or the end of a
+// startRequest is where a walk starts: an image (Photo), a point on the map (Generated), a Trail, or the end of a
 // saved walk.
 type startRequest struct {
 	ImageID string   `json:"imageId"`
 	Lat     *float64 `json:"lat"`
 	Lon     *float64 `json:"lon"`
 	Radius  int      `json:"radius"` // meters around the point to look for a way; 0 is the default
-	// Trail starts the hand-designed trail, which needs no place.
-	Trail bool `json:"trail"`
+	// Trail names the hand-designed trail to start, one of walk.Trails; it needs no place.
+	Trail string `json:"trail"`
 	// Continue is the id of a saved walk to carry on from; it replaces the fields above.
 	Continue string `json:"continue"`
 
@@ -86,9 +87,13 @@ func (q startRequest) point() (mapillary.Point, bool) {
 
 // valid reports whether the request names a start.
 func (q startRequest) valid() bool {
+	if q.Trail != "" {
+		return slices.Contains(walk.Trails, q.Trail)
+	}
+
 	_, onMap := q.point()
 
-	return q.Trail || q.ImageID != "" || onMap
+	return q.ImageID != "" || onMap
 }
 
 // begin answers POST /api/walk {"imageId"}, {"lat","lon","radius"}, {"trail"} or {"continue"}: start a walk there and
@@ -119,7 +124,7 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 
 // route sets the walk's route and kind for what body starts, or answers why it can't and reports false.
 func (k *walks) route(w http.ResponseWriter, r *http.Request, body startRequest, cfg *walk.Config) bool {
-	if body.Trail {
+	if body.Trail != "" {
 		cfg.Route, cfg.Kind = walk.TrailRoute(), walk.Trail
 
 		return true

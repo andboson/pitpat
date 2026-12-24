@@ -1,8 +1,8 @@
 // The walk player, paced by the treadmill's distance. The server owns the path (/api/walk). A Photo walk shows the
 // Mapillary photo whose distance the walker has reached, zooming slowly into it until the next one is due and
 // cross-fading to that; a Generated walk shows the world around the walker in 3D (world.js). A Photo walk can switch
-// to that view and back. Either lets the walker pick a branch at junctions. A Trail walk shows the hand-designed trail
-// (trail.js), which has no junctions, photos or place on the map.
+// to that view and back. Either lets the walker pick a branch at junctions. A Trail walk shows a hand-designed trail
+// (trail.js round the lake, canyon.js), which has no junctions, photos or place on the map.
 import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
 
 const player = document.getElementById('player');
@@ -39,7 +39,7 @@ let front = 0; // which layer is in front
 let picked = null; // branch sequence chosen at the current junction
 let session = 0; // bumps on each start so a replaced walk's loops stop
 let generated = false; // a walk along mapped paths, shown in 3D
-let trail = false; // a walk along the hand-designed trail, in 3D only
+let trail = ''; // the hand-designed trail being walked, in 3D only; empty on the other walks
 let want3d = false; // the walker asked for the 3D view; a Photo walk keeps its photo until the view is ready
 let in3d = false; // the 3D view is on screen
 let world = null; // the 3D view, of a Generated walk or one a Photo walk switched to
@@ -113,13 +113,16 @@ function renderMetrics() {
 }
 
 // The phone's remote shows what this page shows, and its commands act through the same handlers as the buttons here.
-const lastStart = { trail: { trail: true } }; // the body of the last walk started in each mode, to start again from the remote
+const lastStart = {}; // the body of the last walk started in each mode, to start again from the remote
+const trailNow = () => document.querySelector('input[name=trail]:checked').value;
+// A Trail needs no place, so the picked one can always be started.
+const startBody = () => (modeNow() === 'trail' ? { trail: trailNow() } : lastStart[modeNow()]);
 const modeNow = () => document.querySelector('input[name=mode]:checked').value;
 let reported = '';
 
 function reportUI() {
   const body = JSON.stringify({
-    mode: player.hidden ? modeNow() : trail ? 'trail' : (want3d ? 'generated' : 'photo'), speedUp, canStart: Boolean(lastStart[modeNow()]),
+    mode: player.hidden ? modeNow() : trail ? 'trail' : (want3d ? 'generated' : 'photo'), trail: trail && !player.hidden ? trail : trailNow(), speedUp, canStart: Boolean(startBody()),
     turns: choosingTurns() ? junction.branches.map((b) => ({ branch: b.sequence, label: label(b), picked: b.sequence === picked })) : [],
     speed: mm('m-speed').textContent, pace: mm('m-pace').textContent, distance: mm('m-dist').textContent, time: mm('m-time').textContent,
   });
@@ -127,7 +130,7 @@ function reportUI() {
   reported = body;
   fetch('/api/ui', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }).catch(() => { reported = ''; });
 }
-document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', reportUI));
+document.querySelectorAll('input[name=mode], input[name=trail]').forEach((r) => r.addEventListener('change', reportUI));
 
 fetch('/api/settings').then((r) => r.json()).then((s) => { if (s.units) units = s.units; }).catch(() => {});
 
@@ -275,7 +278,7 @@ async function start(body, replacing = false) {
     }
     notice.textContent = '';
     generated = onMap;
-    trail = Boolean(body.trail);
+    trail = body.trail ?? '';
     if (!body.continue && !trail) lastStart[onMap ? 'generated' : 'photo'] = { ...body, heading: undefined };
     begin(answer);
     return true;
@@ -333,8 +336,9 @@ events.addEventListener('command', (e) => {
   // A walk has its own view button; the start screen's choice is only for the next walk.
   if (cmd === 'mode' && live) { if ((value === 'generated') !== want3d && !viewBtn.hidden) viewBtn.click(); }
   else if (cmd === 'mode') document.dispatchEvent(new CustomEvent('pitpat:set-mode', { detail: value }));
+  else if (cmd === 'trail' && !live) document.dispatchEvent(new CustomEvent('pitpat:set-trail', { detail: value }));
   else if (cmd === 'speed') setSpeedUp(Number(value));
-  else if (cmd === 'start' && !live && lastStart[modeNow()]) start(lastStart[modeNow()]);
+  else if (cmd === 'start' && !live && startBody()) start(startBody());
   else if (cmd === 'end' && live) document.getElementById('hud-end').click();
   else if (cmd === 'reverse' && live && !reverseBtn.hidden) reverseBtn.click();
   else if (cmd === 'turn' && live && choosingTurns()) { const b = junction.branches.find((x) => x.sequence === value); if (b) choose(b); }
@@ -363,10 +367,10 @@ function begin(view) {
   lastElapsed = null;
   placeAt = null;
   mm('hud-place').textContent = '';
-  want3d = in3d = generated || trail;
-  viewBtn.hidden = trail;
-  reverseBtn.hidden = trail;
-  mm('minimap').hidden = trail;
+  want3d = in3d = generated || trail !== '';
+  viewBtn.hidden = trail !== '';
+  reverseBtn.hidden = trail !== '';
+  mm('minimap').hidden = trail !== '';
   nearbyId = null;
   nearbyAtM = null;
   nearbyNone = false;
@@ -384,7 +388,9 @@ function begin(view) {
 async function openWorld(id) {
   try {
     const canvas = document.getElementById('world');
-    const { createWorld, createTrail } = await (trail ? import('./trail.js') : import('./world.js'));
+    // Only the picked trail's module, and with it its pictures, is loaded.
+    const trails = { lake: () => import('./trail.js'), canyon: () => import('./canyon.js') };
+    const { createWorld, createTrail } = await (trails[trail] ?? (() => import('./world.js')))();
     if (id === session && want3d && !world) world = trail ? createTrail(canvas) : createWorld(canvas, steps[0]);
   } catch (err) {
     console.error(err);
@@ -399,7 +405,7 @@ async function openWorld(id) {
 // The class `generated` is on while the 3D view is on screen, `opening` while a Photo walk loads it behind the photo.
 function syncView() {
   player.classList.toggle('generated', in3d);
-  player.classList.toggle('trail', trail);
+  player.classList.toggle('trail', trail !== '');
   player.classList.toggle('opening', want3d && !in3d);
   viewBtn.textContent = want3d ? 'Photos' : '3D view';
   reportUI();

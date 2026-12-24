@@ -3,6 +3,8 @@
 
     python3 tools/trail/art.py CACHE_DIR [sky|ground|boughs|leaves|mountains ...]
 
+The jobs named canyon_* make the art of the canyon (web/static/canyon) and are run by name.
+
 Needs numpy, Pillow and curl. Photographs are CC0 from polyhaven.com. The mountains are rendered here from Terrain Tiles
 of Glacier National Park, which are U.S. Geological Survey data in the public domain.
 
@@ -41,10 +43,73 @@ def haven(asset, *keys):
     return fetch(files["url"], f"{asset}-{'-'.join(keys)}.{files['url'].rsplit('.', 1)[1]}")
 
 
-def save(im, name, quality):
-    OUT.mkdir(parents=True, exist_ok=True)
-    im.save(OUT / name, quality=quality, method=6)
-    print(name, im.size, (OUT / name).stat().st_size // 1024, "KB")
+def save(im, name, quality, out=OUT):
+    out.mkdir(parents=True, exist_ok=True)
+    im.save(out / name, quality=quality, method=6)
+    print(name, im.size, (out / name).stat().st_size // 1024, "KB")
+
+
+def relief(zoom, lat, lon, reach):
+    """The elevation round a place, in meters above the sea, with the meters a sample of it is across."""
+    n = 2 ** zoom
+    cx = (lon + 180) / 360 * n
+    cy = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+    x0, y0, span = int(cx) - reach, int(cy) - reach, 2 * reach + 1
+    dem = np.zeros((span * 256, span * 256), np.float32)
+    for j in range(span):
+        for i in range(span):
+            url = f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{zoom}/{x0 + i}/{y0 + j}.png"
+            t = np.asarray(Image.open(fetch(url, f"dem/{zoom}-{x0 + i}-{y0 + j}.png")).convert("RGB"), dtype=np.float32)
+            dem[j * 256:(j + 1) * 256, i * 256:(i + 1) * 256] = t[..., 0] * 256 + t[..., 1] + t[..., 2] / 256 - 32768
+    up = 3
+    dem = np.asarray(Image.fromarray(dem).resize((dem.shape[1] * up, dem.shape[0] * up), Image.BICUBIC)).copy()
+    return dem, 40075016.7 * math.cos(math.radians(lat)) / n / 256 / up
+
+
+def panorama(dem, colour, px, ex, ey, eye, view, rows, top, haze_c, haze_m, soft=False):
+    """The view all round from a place over the relief, from top degrees above the horizon to 0.6 below it."""
+    cols = 8192
+    far = np.geomspace(1500 if soft else 200, 29000, 5200).astype(np.float32)  # soft: nothing near, to tower over it all
+    bearing = np.radians((np.arange(cols) + .5) / cols * 360 + view)
+    image = np.zeros((rows, cols, 4), np.float32)
+    want = np.linspace(top, -.6, rows)
+    for k in range(0, cols, 512):
+        b = bearing[k:k + 512, None]
+        sx = np.clip((ex + np.sin(b) * far / px).astype(int), 0, dem.shape[1] - 1)
+        sy = np.clip((ey - np.cos(b) * far / px).astype(int), 0, dem.shape[0] - 1)
+        high = dem[sy, sx]
+        if soft:  # the outline too is read between the samples
+            gx = np.clip(ex + np.sin(b) * far / px, 0, dem.shape[1] - 1.001)
+            gy = np.clip(ey - np.cos(b) * far / px, 0, dem.shape[0] - 1.001)
+            ix, iy = gx.astype(int), gy.astype(int)
+            fx, fy = gx - ix, gy - iy
+            high = ((dem[iy, ix] * (1 - fx) + dem[iy, ix + 1] * fx) * (1 - fy)
+                    + (dem[iy + 1, ix] * (1 - fx) + dem[iy + 1, ix + 1] * fx) * fy)
+        rise = np.degrees(np.arctan2(high - eye - far ** 2 / 1.5e7, far))
+        horizon = np.maximum.accumulate(rise, axis=1)
+        for i in range(sx.shape[0]):
+            at = np.searchsorted(horizon[i], want)
+            ok = at < far.size
+            s = at[ok]
+            if soft:  # the distance found between two samples, or near cliffs come out as stairs
+                a = np.maximum(s - 1, 0)
+                step = horizon[i, s] - horizon[i, a]
+                part = np.where(step > 0, (want[ok] - horizon[i, a]) / np.maximum(step, 1e-6), 1)
+                dist = far[a] + (far[s] - far[a]) * np.clip(part, 0, 1)
+                gx = np.clip(ex + np.sin(bearing[k + i]) * dist / px, 0, dem.shape[1] - 1.001)
+                gy = np.clip(ey - np.cos(bearing[k + i]) * dist / px, 0, dem.shape[0] - 1.001)
+                ix, iy = gx.astype(int), gy.astype(int)
+                fx, fy = (gx - ix)[:, None], (gy - iy)[:, None]
+                seen = (colour[iy, ix] * (1 - fx) * (1 - fy) + colour[iy, ix + 1] * fx * (1 - fy)
+                        + colour[iy + 1, ix] * (1 - fx) * fy + colour[iy + 1, ix + 1] * fx * fy)
+            else:
+                seen = colour[sy[i, s], sx[i, s]]
+            haze = (1 - np.exp(-far[s] / haze_m))[:, None]
+            image[ok, k + i, :3] = seen * (1 - haze) + haze_c * haze
+            image[ok, k + i, 3] = 1
+    image[..., :3] = np.clip(image[..., :3], 0, 1) ** (1 / 2.2)
+    print("highest at", want[image[..., 3].max(axis=1).argmax()], "degrees")
+    return Image.fromarray((image * 255).astype(np.uint8), "RGBA")
 
 
 def sky():
@@ -162,26 +227,15 @@ def noise(shape, cell, octaves=5):
 
 def mountains():
     zoom, lat, lon, reach = 12, 48.691, -113.525, 5  # over Saint Mary Lake
-    n = 2 ** zoom
-    cx = (lon + 180) / 360 * n
-    cy = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
-    x0, y0, span = int(cx) - reach, int(cy) - reach, 2 * reach + 1
-    dem = np.zeros((span * 256, span * 256), np.float32)
-    for j in range(span):
-        for i in range(span):
-            url = f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{zoom}/{x0 + i}/{y0 + j}.png"
-            t = np.asarray(Image.open(fetch(url, f"dem/{zoom}-{x0 + i}-{y0 + j}.png")).convert("RGB"), dtype=np.float32)
-            dem[j * 256:(j + 1) * 256, i * 256:(i + 1) * 256] = t[..., 0] * 256 + t[..., 1] + t[..., 2] / 256 - 32768
+    dem, px = relief(zoom, lat, lon, reach)
     up = 3
-    dem = np.asarray(Image.fromarray(dem).resize((dem.shape[1] * up, dem.shape[0] * up), Image.BICUBIC)).copy()
-    px = 40075016.7 * math.cos(math.radians(lat)) / n / 256 / up  # meters
     lake = 1367.0  # Saint Mary Lake, meters above the sea
     # the viewer is on the water, as far from any shore as the lake allows
     water = Image.fromarray((np.abs(dem[::up, ::up] - lake) < 4).astype(np.uint8) * 255)
     open_water = np.asarray(water.filter(ImageFilter.BoxBlur(40)), dtype=float)
     iy, ix = np.unravel_index(open_water.argmax(), open_water.shape)
     ex, ey = float(ix * up), float(iy * up)
-    print("viewer at", x0 + ix / 256, y0 + iy / 256, "of zoom", zoom)
+    print("viewer at sample", ix, iy, "of the relief")
     gy, gx = np.gradient(dem, px)
     steep = np.hypot(gx, gy)
     # crags finer than the data shows, on the steep parts
@@ -205,31 +259,55 @@ def mountains():
     c = c + (snow - c) * ramp(h + 200 * rough, 760, 980) * ramp(slope + .3 * fine, .95, .7)
     c = c * (lit[..., None] * np.array([2.9, 2.1, 1.35]) + np.array([.26, .34, .48]))
 
-    cols, rows, top = 8192, 720, 21.0
-    eye = lake + 40
-    far = np.geomspace(200, 29000, 5200).astype(np.float32)
-    bearing = np.radians((np.arange(cols) + .5) / cols * 360 + view)
-    image = np.zeros((rows, cols, 4), np.float32)
-    want = np.linspace(top, -.6, rows)
-    haze_c = np.array([.80, .80, .80])
-    for k in range(0, cols, 512):
-        b = bearing[k:k + 512, None]
-        sx = np.clip((ex + np.sin(b) * far / px).astype(int), 0, dem.shape[1] - 1)
-        sy = np.clip((ey - np.cos(b) * far / px).astype(int), 0, dem.shape[0] - 1)
-        rise = np.degrees(np.arctan2(dem[sy, sx] - eye - far ** 2 / 1.5e7, far))
-        horizon = np.maximum.accumulate(rise, axis=1)
-        for i in range(sx.shape[0]):
-            at = np.searchsorted(horizon[i], want)
-            ok = at < far.size
-            s = at[ok]
-            haze = (1 - np.exp(-far[s] / 21000))[:, None]
-            image[ok, k + i, :3] = c[sy[i, s], sx[i, s]] * (1 - haze) + haze_c * haze
-            image[ok, k + i, 3] = 1
-    image[..., :3] = np.clip(image[..., :3], 0, 1) ** (1 / 2.2)
-    im = Image.fromarray((image * 255).astype(np.uint8), "RGBA")
-    used = image[..., 3].max(axis=1).argmax()
-    print("highest at", want[used], "degrees")
-    save(bleed(im).resize((cols, rows)), "mountains.webp", 82)
+    rows = 720
+    im = panorama(dem, c, px, ex, ey, lake + 40, view, rows, 21.0, np.array([.80, .80, .80]), 21000)
+    save(bleed(im).resize((8192, rows)), "mountains.webp", 82)
+
+
+CANYON = OUT.parent / "canyon"
+CANYON_SUN = (75.0, 20.9)  # web/static/canyon.js knows it
+
+
+def canyon_sky():
+    im = Image.open(haven("qwantani_late_afternoon_puresky", "tonemapped")).convert("RGB").resize((4096, 2048), Image.LANCZOS)
+    a = np.asarray(im)
+    light = np.asarray(im.convert("L").filter(ImageFilter.GaussianBlur(12)), dtype=float)[:1024]
+    row, col = np.unravel_index(light.argmax(), light.shape)
+    print("sun found at height", 90 - row * 180 / 2048)
+    a = np.roll(a, round(CANYON_SUN[0] / 360 * 4096) - col, axis=1)
+    save(Image.fromarray(a[:1024 + 32]), "sky.webp", 86, CANYON)
+
+
+def canyon_ground():
+    for asset, name in [("cliff_side", "rock"), ("red_sand", "sand")]:
+        files = json.loads(fetch(f"https://api.polyhaven.com/files/{asset}", f"{asset}.json").read_text())
+        diffuse = next(k for k in files if k.lower() in ("diffuse", "diff", "albedo"))
+        for key, kind, quality in [(diffuse, "", 80), ("nor_gl", "_n", 76)]:
+            im = Image.open(haven(asset, key, "1k", "jpg")).convert("RGB")
+            save(im, f"{name}{kind}.webp", quality, CANYON)
+
+
+def canyon_mesas():
+    """The far mesas, drawn from the elevation of Monument Valley."""
+    dem, px = relief(12, 36.985, -110.11, 5)
+    half = dem.shape[0] // 2
+    ex, ey = half, half
+    eye = float(dem[ey, ex]) + 90  # over the plain, so that no mesa near by towers out of the picture
+    gy, gx = np.gradient(dem, px)
+    size = np.sqrt(1 + gx * gx + gy * gy)
+    az, high = math.radians(CANYON_SUN[0]), math.radians(CANYON_SUN[1])
+    sun = (math.sin(az) * math.cos(high), -math.cos(az) * math.cos(high), math.sin(high))
+    lit = np.clip((-gx * sun[0] - gy * sun[1] + sun[2]) / size, 0, 1)
+    slope = np.hypot(gx, gy)
+    h = dem - eye
+    ramp = lambda x, a, b: np.clip((x - a) / (b - a), 0, 1)[..., None]
+    band = 1 + .18 * np.sin(h / 9 + noise(dem.shape, 60, 4) * 2) + .12 * noise(dem.shape, 4, 2)
+    rock = np.array([.40, .13, .06]) * band[..., None]
+    sand = np.array([.42, .22, .11]) * (1 + .15 * noise(dem.shape, 30, 4))[..., None]
+    c = sand + (rock - sand) * ramp(slope, .25, .6)
+    c = c * (lit[..., None] * np.array([2.3, 1.7, 1.15]) + np.array([.28, .28, .38]))
+    im = panorama(dem, c, px, ex, ey, eye, 0, 500, 16.0, np.array([.72, .50, .42]), 30000, soft=True)
+    save(bleed(im).resize((4096, 500), Image.LANCZOS), "mesas.webp", 82, CANYON)
 
 
 for job in sys.argv[2:] or ["sky", "ground", "boughs", "leaves", "mountains"]:
