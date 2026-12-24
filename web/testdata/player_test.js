@@ -16,12 +16,14 @@ const element = () => ({
 });
 const listeners = {};
 const options = {};
+globalThis.CustomEvent = class { constructor(type, opts) { this.type = type; this.detail = opts?.detail; } };
 globalThis.document = {
   getElementById: (id) => (elements[id] ??= element()),
   querySelectorAll: () => [],
   querySelector: () => ({ value: 'photo' }),
   createElement: () => ({ style: {} }),
   addEventListener: (type, fn, opts) => { listeners[type] = fn; options[type] = opts; },
+  dispatchEvent: (e) => listeners[e.type]?.(e),
 };
 if (APP_SHOWN) elements.app = { hidden: false };
 const streamed = {};
@@ -40,8 +42,9 @@ const starts = [];
 const signals = [];
 let answer;
 const reports = [];
+const uiBodies = [];
 globalThis.fetch = (url, opts) => {
-  if (url === '/api/ui') reports.push(JSON.parse(opts.body).mode);
+  if (url === '/api/ui') { const b = JSON.parse(opts.body); reports.push(b.mode); uiBodies.push(b); }
   if (url !== '/api/walk') return Promise.resolve({ json: async () => ({}) });
   starts.push(JSON.parse(opts.body));
   signals.push(opts.signal);
@@ -147,11 +150,14 @@ for (const [detail, onMap] of [[{ lat: 1, lon: 2 }, true], [{ imageId: 'a' }, fa
 
 // The Trail opens in its own 3D view, with nothing that needs a place on the map.
 elements.player.hidden = true;
-listeners['pitpat:walk']({ detail: { trail: true } });
-assert.deepEqual(starts.at(-1), { trail: true });
+listeners['pitpat:walk']({ detail: { trail: 'lake' } });
+assert.deepEqual(starts.at(-1), { trail: 'lake' });
 answer(true, { images: [{ id: '', cumM: 0, lat: 0, lon: 0 }, { id: '', cumM: 1000, lat: 0, lon: 0 }], junction: null, end: false, baseM: 0 });
 await settle();
 assert.equal(lastMode(), 'trail');
+// The phone's trail list picks the trail, and it is reported for the phone to show.
+command('trail', 'canyon');
+assert.equal(uiBodies.at(-1).trail, 'canyon');
 assert.deepEqual(['trail', 'generated'].map((name) => elements.player.classList.toggled[name]), [true, true]);
 assert.deepEqual(['hud-view', 'hud-reverse', 'minimap'].map((id) => elements[id].hidden), [true, true, true]);
 command('reverse');

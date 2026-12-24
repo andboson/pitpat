@@ -52,6 +52,10 @@
     <button type="button" id="start">Start walk</button>
     <button type="button" id="end">End walk</button>
   </div>
+  <div class="row" id="trails" role="group" aria-label="Which trail" hidden>
+    <button type="button" data-trail="lake">Lake · 1 km</button>
+    <button type="button" data-trail="canyon">Canyon · 1 km</button>
+  </div>
   <div class="row" id="turns" role="group" aria-label="Which way at the junction" hidden></div>
   <button type="button" id="reverse">↺ Reverse</button>
   <div class="row" role="group" aria-label="How much faster than the belt the view moves">
@@ -80,6 +84,7 @@
       .catch(() => { $('status').textContent = 'Could not reach pitpat.'; });
 
     document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => send('mode', b.dataset.mode)));
+    document.querySelectorAll('[data-trail]').forEach((b) => b.addEventListener('click', () => send('trail', b.dataset.trail)));
     document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => send('speed', b.dataset.speed)));
     for (const cmd of ['start', 'end', 'reverse']) $(cmd).addEventListener('click', () => send(cmd));
 
@@ -90,6 +95,8 @@
         : walking() ? `Walk ${phase}` : 'No walk running';
       for (const k of ['speed', 'pace', 'distance', 'time']) $(k).textContent = (walking() && ui?.[k]) || '--';
       document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.mode === b.dataset.mode)));
+      $('trails').hidden = ui?.mode !== 'trail';
+      document.querySelectorAll('[data-trail]').forEach((b) => b.setAttribute('aria-pressed', String((ui?.trail || 'lake') === b.dataset.trail)));
       document.querySelectorAll('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', String(ui?.speedUp === Number(b.dataset.speed))));
       $('start').disabled = !ui || walking() || !ui.canStart;
       $('end').disabled = !walking();

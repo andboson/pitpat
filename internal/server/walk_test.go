@@ -424,7 +424,11 @@ func Test_Walk_trail(t *testing.T) {
 	e := newEnv(t, false, "", down)
 	e.geoDown.Store(true)
 
-	rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":true}`})
+	// A trail the server doesn't know is turned away.
+	rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":"nope"}`})
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+
+	rec = e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":"lake"}`})
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	path := call{method: http.MethodGet, target: "/api/walk/path?from=0&speedup=4"}

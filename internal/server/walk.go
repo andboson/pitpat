@@ -64,8 +64,8 @@ type startRequest struct {
 	Lat     *float64 `json:"lat"`
 	Lon     *float64 `json:"lon"`
 	Radius  int      `json:"radius"` // meters around the point to look for a way; 0 is the default
-	// Trail starts the hand-designed trail, which needs no place.
-	Trail bool `json:"trail"`
+	// Trail is the name of the hand-designed trail to walk round; it needs no place.
+	Trail string `json:"trail"`
 	// Continue is the id of a saved walk to carry on from; it replaces the fields above.
 	Continue string `json:"continue"`
 
@@ -88,11 +88,11 @@ func (q startRequest) point() (mapillary.Point, bool) {
 func (q startRequest) valid() bool {
 	_, onMap := q.point()
 
-	return q.Trail || q.ImageID != "" || onMap
+	return walk.TrailKnown(q.Trail) || q.ImageID != "" || onMap
 }
 
-// begin answers POST /api/walk {"imageId"}, {"lat","lon","radius"}, {"trail"} or {"continue"}: start a walk there and
-// return its first path.
+// begin answers POST /api/walk {"imageId"}, {"lat","lon","radius"}, {"trail":name} or {"continue"}: start a walk there
+// and return its first path.
 func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 	var body startRequest
 
@@ -119,7 +119,7 @@ func (k *walks) begin(w http.ResponseWriter, r *http.Request) {
 
 // route sets the walk's route and kind for what body starts, or answers why it can't and reports false.
 func (k *walks) route(w http.ResponseWriter, r *http.Request, body startRequest, cfg *walk.Config) bool {
-	if body.Trail {
+	if body.Trail != "" {
 		cfg.Route, cfg.Kind = walk.TrailRoute(), walk.Trail
 
 		return true
