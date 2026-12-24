@@ -424,7 +424,7 @@ func Test_Walk_trail(t *testing.T) {
 	e := newEnv(t, false, "", down)
 	e.geoDown.Store(true)
 
-	rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":true}`})
+	rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":"lake"}`})
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	path := call{method: http.MethodGet, target: "/api/walk/path?from=0&speedup=4"}
@@ -443,13 +443,30 @@ func Test_Walk_trail(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &view))
 	require.Greater(t, view.Images[len(view.Images)-1].CumM, 4000.0, "the path goes on past the walker")
-	require.InDelta(t, walk.TrailM, view.Images[1].CumM, 0, "a step is a lap")
+	require.InDelta(t, walk.TrailM(walk.Lake), view.Images[1].CumM, 0, "a step is a lap")
 	require.Nil(t, view.Junction)
 	require.False(t, view.End)
 
 	require.Equal(t, http.StatusNoContent, e.do(t, call{method: http.MethodPost, target: "/api/walk/end"}).Code)
 	require.Empty(t, e.saved(t))
 	require.NoDirExists(t, e.dir)
+}
+
+// Every trail starts by its name, and an unknown name starts nothing.
+func Test_Walk_trailNames(t *testing.T) {
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "down", http.StatusBadGateway) })
+	e := newEnv(t, false, "", down)
+	e.geoDown.Store(true)
+
+	for _, name := range []string{"lake", "canyon"} {
+		rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":"` + name + `"}`})
+		require.Equal(t, http.StatusOK, rec.Code, name)
+		require.Contains(t, rec.Body.String(), `"cumM":1000`, name) // a lap of that trail
+	}
+
+	rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":"moon"}`})
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Contains(t, rec.Body.String(), "bad_request")
 }
 
 // eastOfPark is a start request 10 m east of the footway, with extra fields.

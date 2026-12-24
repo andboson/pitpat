@@ -125,9 +125,18 @@ func Test_pace_keepsUp(t *testing.T) {
 func Test_trailLand_walkable(t *testing.T) {
 	src, err := fs.ReadFile(web.Static, "trail-land.js")
 	require.NoError(t, err)
-	require.Contains(t, string(src), fmt.Sprintf("export const LENGTH_M = %.0f;", walk.TrailM))
+	require.Contains(t, string(src), fmt.Sprintf("export const LENGTH_M = %.0f;", walk.TrailM(walk.Lake)))
 
 	runNodeCases(t, "trail-land.js", "testdata/trail-land_test.js")
+}
+
+// The desert canyon trail is a walkable loop too, and its lap is as long as the server's.
+func Test_canyonLand_walkable(t *testing.T) {
+	src, err := fs.ReadFile(web.Static, "canyon-land.js")
+	require.NoError(t, err)
+	require.Contains(t, string(src), fmt.Sprintf("export const LENGTH_M = %.0f;", walk.TrailM(walk.Canyon)))
+
+	runNodeCases(t, "canyon-land.js", "testdata/canyon-land_test.js")
 }
 
 // Every module of the page parses; nothing else here loads player.js or start.js, whose slip would stop every walk.

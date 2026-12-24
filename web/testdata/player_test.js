@@ -16,12 +16,14 @@ const element = () => ({
 });
 const listeners = {};
 const options = {};
+let modeValue = 'photo'; // the checked mode radio
 globalThis.document = {
   getElementById: (id) => (elements[id] ??= element()),
   querySelectorAll: () => [],
-  querySelector: () => ({ value: 'photo' }),
+  querySelector: () => ({ value: modeValue }),
   createElement: () => ({ style: {} }),
   addEventListener: (type, fn, opts) => { listeners[type] = fn; options[type] = opts; },
+  dispatchEvent: (e) => listeners[e.type]?.(e),
 };
 if (APP_SHOWN) elements.app = { hidden: false };
 const streamed = {};
@@ -147,8 +149,8 @@ for (const [detail, onMap] of [[{ lat: 1, lon: 2 }, true], [{ imageId: 'a' }, fa
 
 // The Trail opens in its own 3D view, with nothing that needs a place on the map.
 elements.player.hidden = true;
-listeners['pitpat:walk']({ detail: { trail: true } });
-assert.deepEqual(starts.at(-1), { trail: true });
+listeners['pitpat:walk']({ detail: { trail: 'lake' } });
+assert.deepEqual(starts.at(-1), { trail: 'lake' });
 answer(true, { images: [{ id: '', cumM: 0, lat: 0, lon: 0 }, { id: '', cumM: 1000, lat: 0, lon: 0 }], junction: null, end: false, baseM: 0 });
 await settle();
 assert.equal(lastMode(), 'trail');
@@ -170,3 +172,10 @@ answer(true, { images: [{ id: 'a', cumM: 0, lat: 1, lon: 2 }], junction: null, e
 await settle();
 assert.equal(elements.player.classList.toggled.trail, false);
 assert.deepEqual(['hud-view', 'hud-reverse', 'minimap'].map((id) => elements[id].hidden), [false, false, false]);
+
+// The phone's trail pick names the trail the next Trail start walks; a typo'd event would fall back to the lake.
+elements.player.hidden = true;
+modeValue = 'trail';
+command('trail', 'canyon');
+command('start');
+assert.deepEqual(starts.at(-1), { trail: 'canyon' });

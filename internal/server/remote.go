@@ -283,6 +283,10 @@ func validCommand(cmd, value string) bool {
 		return value == ""
 	case "mode":
 		return validMode(value)
+	case "trail":
+		_, ok := walk.TrailOf(value)
+
+		return ok
 	case "continue", "turn":
 		return value != "" // the id is checked against the history, the branch against the junction on the main page
 	case "speed":
@@ -303,6 +307,7 @@ type turn struct {
 func (r *remote) ui(w http.ResponseWriter, req *http.Request) {
 	var s struct {
 		Mode     string `json:"mode"`
+		Trail    string `json:"trail"`
 		SpeedUp  int    `json:"speedUp"`
 		CanStart bool   `json:"canStart"`
 		Speed    string `json:"speed"`

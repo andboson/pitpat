@@ -1,6 +1,7 @@
 // The start screen: an OpenStreetMap map with place search. A Photo walk shows Mapillary coverage lines, and clicking
 // one picks the nearest image as the start; a Generated walk starts at a click near a mapped path. Everything but the OSM raster tiles goes through the local server.
 import * as maplibregl from './vendor/maplibre-gl/maplibre-gl.mjs';
+import { TRAILS } from './trails.js';
 
 const app = document.getElementById('app');
 const notice = document.getElementById('notice');
@@ -26,11 +27,43 @@ const modes = Object.fromEntries([...document.querySelectorAll('input[name=mode]
 const hints = {
   photo: 'Click a green line to pick a start.',
   generated: 'Click near a path or street to start walking.',
-  trail: 'A 1 km loop round a mountain lake. No map or internet needed.',
+  trail: 'Pick a trail, then start walking. No map or internet needed.',
 };
 const mode = () => Object.keys(modes).find((m) => modes[m].checked);
+// The menu of trails: each with its picture, label and length; the picked one is what Start walking starts.
+const trailMenu = document.getElementById('trail-menu');
+let pickedTrail = TRAILS[0].name;
+const length = (m) => (m >= 1000 ? `${m / 1000} km` : `${m} m`);
+trailMenu.replaceChildren(...TRAILS.map((t) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.trail = t.name;
+  const img = document.createElement('img');
+  img.src = t.picture;
+  img.alt = '';
+  const label = document.createElement('span');
+  label.textContent = t.label;
+  const len = document.createElement('span');
+  len.className = 'len';
+  len.textContent = length(t.lengthM);
+  b.append(img, label, len);
+  b.addEventListener('click', () => {
+    pickTrail(t.name);
+    document.dispatchEvent(new CustomEvent('pitpat:set-trail', { detail: t.name }));
+  });
+  return b;
+}));
+
+function pickTrail(name) {
+  pickedTrail = name;
+  for (const b of trailMenu.children) b.setAttribute('aria-pressed', String(b.dataset.trail === name));
+}
+
+pickTrail(pickedTrail);
+document.addEventListener('pitpat:set-trail', (e) => pickTrail(e.detail));
+
 const trailStart = document.getElementById('trail-start');
-trailStart.addEventListener('click', () => document.dispatchEvent(new CustomEvent('pitpat:walk', { detail: { trail: true } })));
+trailStart.addEventListener('click', () => document.dispatchEvent(new CustomEvent('pitpat:walk', { detail: { trail: pickedTrail } })));
 
 function applyMode() {
   pickToken++; // a lookup still on its way belongs to the other mode
@@ -42,6 +75,7 @@ function applyMode() {
 function showMode() {
   document.getElementById('mode-hint').textContent = hints[mode()];
   trailStart.hidden = mode() !== 'trail';
+  trailMenu.hidden = mode() !== 'trail';
   // A hidden layer requests no tiles, so no token is needed.
   if (map?.getLayer('coverage')) map.setLayoutProperty('coverage', 'visibility', mode() === 'photo' ? 'visible' : 'none');
 }

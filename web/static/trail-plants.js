@@ -6,7 +6,7 @@ import { noise, random } from './trail-land.js';
 const v = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = v(0, 1, 0);
 
-function builder() {
+export function builder() {
   const position = [];
   const normal = [];
   const uv = [];

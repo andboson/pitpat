@@ -41,8 +41,9 @@ const world = `
   #endif
   vWorld = (modelMatrix * inWorld).xyz;`;
 
-// Changes how a Lambert material is drawn: by gives GLSL for its declarations, colour, normal and light.
-function drawn(material, uniforms, name, by = {}) {
+// Changes how a Lambert material is drawn: by gives GLSL for its declarations, colour, normal and light, and its
+// own haze. Both trails' looks share it.
+export function drawn(material, uniforms, name, by = {}) {
   material.fog = false;
   material.customProgramCacheKey = () => `trail ${name}`;
   material.onBeforeCompile = (shader) => {
@@ -55,7 +56,7 @@ function drawn(material, uniforms, name, by = {}) {
       ${shader.vertexShader
     .replace('#include <begin_vertex>', `#include <begin_vertex>\nvShade = shade;${by.still ? '' : wind}${by.place ?? ''}`)
     .replace('#include <project_vertex>', `#include <project_vertex>${world}`)}`;
-    shader.fragmentShader = `${air}
+    shader.fragmentShader = `${by.air ?? air}
       varying float vShade;
       ${by.declare ?? ''}
       ${shader.fragmentShader
@@ -67,10 +68,10 @@ function drawn(material, uniforms, name, by = {}) {
 }
 
 // Leaves and blades keep the normals they are given on both faces, and let the sun through towards the eye.
-const glowing = (much) => `
+export const glowing = (much) => `
   float through = pow(max(dot(normalize(vWorld - cameraPosition), sun), 0.0), 3.0);
   outgoingLight += reflectedLight.directDiffuse * vec3(1.15, 1.1, 0.5) * vShade * (0.25 + ${much} * through);`;
-const facing = 'normal = normalize(vNormal);';
+export const facing = 'normal = normalize(vNormal);';
 
 const groundDeclares = `
   uniform sampler2D pathMap, pathBumps, grassMap, grassBumps, forestMap, forestBumps, shoreMap, shoreBumps;
