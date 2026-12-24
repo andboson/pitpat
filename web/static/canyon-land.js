@@ -147,7 +147,10 @@ export function plants() {
   for (let k = 0; k < 110; k++) {
     const s = next() * LENGTH_M;
     const side = next() < 0.5 ? -1 : 1;
-    put('boulder', s, side * (width(angle(s)) - 1.2 - next() * 3.5), 0.35 + next() * 1.3, 0.3 + next() * 0.7, 0.18);
+    const off = side * (width(angle(s)) - 1.2 - next() * 3.5);
+    const size = 0.35 + next() * 1.3;
+    if (Math.abs(off) < PATH_M + size) continue; // a boulder's own width keeps it off the path, as the grass and shrubs do
+    put('boulder', s, off, size, 0.3 + next() * 0.7, 0.18);
   }
   for (let k = 0; k < 300; k++) {
     const s = next() * LENGTH_M;

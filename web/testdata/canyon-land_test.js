@@ -56,4 +56,5 @@ for (const p of grown) {
   assert.ok(Math.abs(p.off) < width(angle(p.s)) + 21, `a plant is on the land: ${p.off} at ${p.s}`);
   assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z), `a plant stands somewhere: ${p.x}, ${p.z} at ${p.s}`);
   assert.ok(Number.isFinite(ground(p.x, p.z)), `a plant's ground is a number at ${p.s}`);
+  if (p.kind === 'boulder') assert.ok(Math.abs(p.off) >= PATH_M + p.size, `a boulder keeps off the path: ${p.off} at ${p.s}`);
 }
