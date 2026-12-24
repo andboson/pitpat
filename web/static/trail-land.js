@@ -55,62 +55,69 @@ export function steps(a, b, fine, grow, still = 0) {
   return out;
 }
 
-// The path's distance from the middle, before it is sized to LENGTH_M: an oval, longer the way the walk sets out, with
-// bends. Each wave is [how high, how many a lap, where it starts].
-const WAVES = [[0.25, 2, -Math.PI / 2], [0.03, 5, 0.4], [0.016, 11, 1.3]];
-const shape = (a) => WAVES.reduce((sum, [high, n, from]) => sum + high * Math.sin(n * a + from), 1);
-const slant = (a) => WAVES.reduce((sum, [high, n, from]) => sum + high * n * Math.cos(n * a + from), 0) / shape(a);
-// How much longer a line towards the middle is than one straight across the path.
-const skew = (a) => Math.hypot(1, slant(a));
+// loop gives a path that goes once round a middle in LENGTH_M, an oval with bends: each of waves is [how high, how many
+// a lap, where it starts].
+export function loop(waves) {
+  // The path's distance from the middle, before it is sized to LENGTH_M.
+  const shape = (a) => waves.reduce((sum, [high, n, from]) => sum + high * Math.sin(n * a + from), 1);
+  const slant = (a) => waves.reduce((sum, [high, n, from]) => sum + high * n * Math.cos(n * a + from), 0) / shape(a);
+  // How much longer a line towards the middle is than one straight across the path.
+  const skew = (a) => Math.hypot(1, slant(a));
 
-// The angles at every STEP_M walked, found by going round in small steps.
+  // The angles at every STEP_M walked, found by going round in small steps.
+  const sums = [0];
+  for (let k = 0; k < SUMS; k++) {
+    const a = ((k + 0.5) / SUMS) * ROUND;
+    sums.push(sums[k] + (shape(a) * skew(a) * ROUND) / SUMS);
+  }
+  const size = LENGTH_M / sums[SUMS];
+  const angles = [];
+  for (let k = 0; angles.length < LENGTH_M / STEP_M; k++) {
+    const [from, to] = [sums[k] * size, sums[k + 1] * size];
+    while (angles.length * STEP_M < to && angles.length < LENGTH_M / STEP_M) angles.push(((k + (angles.length * STEP_M - from) / (to - from)) / SUMS) * ROUND);
+  }
+  angles.push(ROUND);
+
+  // angle is how far round s meters of walking lead, from 0 to ROUND on every lap.
+  const angle = (s) => {
+    const at = (((s % LENGTH_M) + LENGTH_M) % LENGTH_M) / STEP_M;
+    const i = Math.min(angles.length - 2, Math.floor(at));
+    return angles[i] + (angles[i + 1] - angles[i]) * (at - i);
+  };
+  // at is the place off meters right of the path at the angle a, and lie the [a, off] of a place.
+  const at = (a, off) => {
+    const r = size * shape(a) - off * skew(a);
+    return [-r * Math.cos(a), -r * Math.sin(a)];
+  };
+  const lie = (x, z) => {
+    const a = (Math.atan2(-z, -x) + ROUND) % ROUND;
+    return [a, (size * shape(a) - Math.hypot(x, z)) / skew(a)];
+  };
+  // How many meters of the lap are walked at the angle a.
+  const walked = (a) => {
+    const k = (((a / ROUND) * SUMS) % SUMS + SUMS) % SUMS;
+    const i = Math.floor(k);
+    return (sums[i] + (sums[i + 1] - sums[i]) * (k - i)) * size;
+  };
+  return { angle, at, lie, walked, middleM: (a) => (size * shape(a)) / skew(a) };
+}
 const STEP_M = 0.5;
 const SUMS = 8000;
-const sums = [0];
-for (let k = 0; k < SUMS; k++) {
-  const a = ((k + 0.5) / SUMS) * ROUND;
-  sums.push(sums[k] + (shape(a) * skew(a) * ROUND) / SUMS);
-}
-const size = LENGTH_M / sums[SUMS];
-const angles = [];
-for (let k = 0; angles.length < LENGTH_M / STEP_M; k++) {
-  const [from, to] = [sums[k] * size, sums[k + 1] * size];
-  while (angles.length * STEP_M < to && angles.length < LENGTH_M / STEP_M) angles.push(((k + (angles.length * STEP_M - from) / (to - from)) / SUMS) * ROUND);
-}
-angles.push(ROUND);
 
-// angle is how far round the lake s meters of walking lead, from 0 to ROUND on every lap.
-export function angle(s) {
-  const at = (((s % LENGTH_M) + LENGTH_M) % LENGTH_M) / STEP_M;
-  const i = Math.min(angles.length - 2, Math.floor(at));
-  return angles[i] + (angles[i + 1] - angles[i]) * (at - i);
-}
-
-// at is the place off meters right of the path at the angle a, and lie the [a, off] of a place.
-export function at(a, off) {
-  const r = size * shape(a) - off * skew(a);
-  return [-r * Math.cos(a), -r * Math.sin(a)];
-}
-export function lie(x, z) {
-  const a = (Math.atan2(-z, -x) + ROUND) % ROUND;
-  return [a, (size * shape(a) - Math.hypot(x, z)) / skew(a)];
-}
+// The lake's path: longer the way the walk sets out, with bends.
+const round = loop([[0.25, 2, -Math.PI / 2], [0.03, 5, 0.4], [0.016, 11, 1.3]]);
+export const { angle, at, lie } = round;
+const walked = round.walked;
 
 // along is the place s meters into the walk, on any lap.
 export const along = (s) => at(angle(s), 0);
 
 // middleM is how far right of the path the lake's middle is, and shoreM how far the water starts.
-export const middleM = (a) => (size * shape(a)) / skew(a);
+export const middleM = round.middleM;
 // In the birch wood it is at least WOOD_SHORE_M, for the birches that hide the lake.
 const WOOD_SHORE_M = 8.5;
 // Up the climb it is this much farther off, for a slope down to the water rather than a cliff.
 const SLOPE_M = 22;
-// How many meters of the lap are walked at the angle a.
-const walked = (a) => {
-  const k = (((a / ROUND) * SUMS) % SUMS + SUMS) % SUMS;
-  const i = Math.floor(k);
-  return (sums[i] + (sums[i + 1] - sums[i]) * (k - i)) * size;
-};
 const flatShoreM = (a) => {
   const wide = 6.6 + 2.6 * Math.sin(8 * a + 0.6) + 1.1 * Math.sin(21 * a);
   return wide + Math.max(0, WOOD_SHORE_M - wide) * share(walked(a), PARTS_M.birch);

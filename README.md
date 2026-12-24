@@ -9,7 +9,7 @@ A single Go program connects to the treadmill over Bluetooth LE, opens a page in
 and paces your walk as the belt moves. Pick one of three kinds of walk:
 
 - **Photo**: steps through [Mapillary](https://www.mapillary.com/) street photos.
-- **Trail**: a hand-designed 3D walk round a mountain lake, a 1 km loop you can walk for as long as you like, with no map, token or internet needed.
+- **Trail**: a hand-designed 3D walk, round a mountain lake or through a red rock canyon, a 1 km loop you can walk for as long as you like, with no map, token or internet needed.
 - **Generated**: follows mapped OpenStreetMap paths and streets, seen from eye level in a 3D view with real terrain,
   ground textured by land cover, simple buildings, trees, bushes and grass, and a summer sky.
 
@@ -34,7 +34,7 @@ Built with [flow](https://github.com/andboson/my-claude/tree/main/plugins/flow).
   the land cover (grass, woods, water, sand, paving), buildings with windows, a skyline of far buildings fading into
   the haze, trees, bushes and grass, street trees and lamps, bridges with railings, water with ripples, a summer sky
   with clouds and a sun that casts shadows.
-- **The Trail** is a first-person walk round a lake at low sun, by fir wood, birch wood and a flower meadow, with a climb to a viewpoint over the water. It wants a dedicated graphics chip: on a
+- **The Trail** has two walks to pick from. The canyon winds between layered red walls to a wide view of far mesas. The lake is a first-person walk round a lake at low sun, by fir wood, birch wood and a flower meadow, with a climb to a viewpoint over the water. It wants a dedicated graphics chip: on a
   slower one it lowers its own resolution and detail.
 - **Switch views.** In a Photo or Generated walk a button switches between the 3D view and the street photos on the same path and
   back, without losing your place.
@@ -54,7 +54,7 @@ Built with [flow](https://github.com/andboson/my-claude/tree/main/plugins/flow).
 1. Run pitpat (see below) and switch the treadmill on: it is found by its Bluetooth name. If the connection drops,
    a banner shows and pitpat keeps trying, with the same walk.
 2. Pick **Photo** or **Generated**, search for a place or pan the map, and click where to start; or pick
-   **Trail** and press **Start walking**.
+   **Trail**, pick the lake or the canyon and press **Start walking**.
 3. Walk. Use the buttons at the top left to change units, switch views, speed the view up, reverse or end the walk.
 
 Photo walks need a free [Mapillary](https://www.mapillary.com/) access token, which pitpat asks for on first run;

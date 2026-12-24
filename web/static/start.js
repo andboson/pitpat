@@ -26,11 +26,14 @@ const modes = Object.fromEntries([...document.querySelectorAll('input[name=mode]
 const hints = {
   photo: 'Click a green line to pick a start.',
   generated: 'Click near a path or street to start walking.',
-  trail: 'A 1 km loop round a mountain lake. No map or internet needed.',
+  trail: 'Pick a trail. No map or internet needed.',
 };
 const mode = () => Object.keys(modes).find((m) => modes[m].checked);
 const trailStart = document.getElementById('trail-start');
-trailStart.addEventListener('click', () => document.dispatchEvent(new CustomEvent('pitpat:walk', { detail: { trail: true } })));
+trailStart.addEventListener('click', () => {
+  const { value } = document.querySelector('input[name=trail]:checked');
+  document.dispatchEvent(new CustomEvent('pitpat:walk', { detail: { trail: value } }));
+});
 
 function applyMode() {
   pickToken++; // a lookup still on its way belongs to the other mode
@@ -41,7 +44,7 @@ function applyMode() {
 
 function showMode() {
   document.getElementById('mode-hint').textContent = hints[mode()];
-  trailStart.hidden = mode() !== 'trail';
+  trailStart.hidden = document.getElementById('trail-menu').hidden = mode() !== 'trail';
   // A hidden layer requests no tiles, so no token is needed.
   if (map?.getLayer('coverage')) map.setLayoutProperty('coverage', 'visibility', mode() === 'photo' ? 'visible' : 'none');
 }
@@ -60,6 +63,14 @@ document.addEventListener('pitpat:set-mode', (e) => {
   if (e.detail === mode() || (e.detail === 'photo' && !app.dataset.token)) return;
   modes[e.detail].checked = true;
   modes[e.detail].dispatchEvent(new Event('change'));
+});
+
+// The phone's remote picks the trail.
+document.addEventListener('pitpat:set-trail', (e) => {
+  const radio = document.querySelector(`input[name=trail][value=${e.detail}]`);
+  if (!radio) return;
+  radio.checked = true;
+  radio.dispatchEvent(new Event('change'));
 });
 
 // A Generated start still looking for its path is no longer wanted.

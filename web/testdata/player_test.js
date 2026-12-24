@@ -15,11 +15,12 @@ const element = () => ({
   setAttribute() {},
 });
 const listeners = {};
+let pickedTrail = 'lake';
 const options = {};
 globalThis.document = {
   getElementById: (id) => (elements[id] ??= element()),
   querySelectorAll: () => [],
-  querySelector: () => ({ value: 'photo' }),
+  querySelector: (sel) => ({ value: sel.includes('name=trail') ? pickedTrail : 'photo' }),
   createElement: () => ({ style: {} }),
   addEventListener: (type, fn, opts) => { listeners[type] = fn; options[type] = opts; },
 };
@@ -147,8 +148,8 @@ for (const [detail, onMap] of [[{ lat: 1, lon: 2 }, true], [{ imageId: 'a' }, fa
 
 // The Trail opens in its own 3D view, with nothing that needs a place on the map.
 elements.player.hidden = true;
-listeners['pitpat:walk']({ detail: { trail: true } });
-assert.deepEqual(starts.at(-1), { trail: true });
+listeners['pitpat:walk']({ detail: { trail: 'canyon' } });
+assert.deepEqual(starts.at(-1), { trail: 'canyon' });
 answer(true, { images: [{ id: '', cumM: 0, lat: 0, lon: 0 }, { id: '', cumM: 1000, lat: 0, lon: 0 }], junction: null, end: false, baseM: 0 });
 await settle();
 assert.equal(lastMode(), 'trail');
@@ -163,6 +164,20 @@ hud(0);
 assert.equal(elements['player-status'].textContent, '');
 hud(1);
 assert.equal(elements['player-status'].textContent, '', 'a lap is no end');
+// The phone's Start takes the picked trail, and its pick goes to the start screen.
+elements.player.hidden = true;
+globalThis.document.querySelector = (sel) => ({ value: sel.includes('name=trail') ? pickedTrail : 'trail' });
+pickedTrail = 'canyon';
+command('start');
+assert.deepEqual(starts.at(-1), { trail: 'canyon' });
+answer(false, {});
+await settle();
+const dispatched = [];
+globalThis.document.dispatchEvent = (e) => dispatched.push([e.type, e.detail]);
+command('trail', 'lake');
+assert.deepEqual(dispatched, [['pitpat:set-trail', 'lake']]);
+globalThis.document.querySelector = (sel) => ({ value: sel.includes('name=trail') ? pickedTrail : 'photo' });
+
 // The next walk gets them back.
 elements.player.hidden = true;
 listeners['pitpat:walk']({ detail: { imageId: 'a' } });

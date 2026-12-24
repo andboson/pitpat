@@ -130,6 +130,32 @@ func Test_trailLand_walkable(t *testing.T) {
 	runNodeCases(t, "trail-land.js", "testdata/trail-land_test.js")
 }
 
+// The canyon is a walkable loop as long as the lake's. Its land imports the lake's helpers, so it runs from files.
+func Test_canyonLand_walkable(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600))
+
+	for _, name := range []string{"trail-land.js", "canyon-land.js"} {
+		src, err := fs.ReadFile(web.Static, name)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), src, 0o600))
+	}
+
+	cases, err := os.ReadFile("testdata/canyon-land_test.js")
+	require.NoError(t, err)
+
+	test := filepath.Join(dir, "test.js")
+	require.NoError(t, os.WriteFile(test, cases, 0o600))
+
+	out, err := exec.CommandContext(t.Context(), node, test).CombinedOutput() //nolint:gosec // G204: node and a temp file this test wrote.
+	require.NoError(t, err, string(out))
+}
+
 // Every module of the page parses; nothing else here loads player.js or start.js, whose slip would stop every walk.
 func Test_static_modulesParse(t *testing.T) {
 	node, err := exec.LookPath("node")

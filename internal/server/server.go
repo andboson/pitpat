@@ -35,6 +35,7 @@ func Handler(events *Events, store *config.Store, mly *mapillary.Client, geo *no
 	mux.HandleFunc("GET /remote", rm.guard(rm.page))
 	mux.HandleFunc("GET /api/remote/events", rm.guard(events.ServeHTTP))
 	mux.HandleFunc("GET /api/remote/walks", rm.guard(k.list))
+	mux.HandleFunc("GET /api/remote/trails/{name}", rm.guard(rm.picture))
 	mux.HandleFunc("POST /api/remote/command", rm.guard(rm.command))
 	mux.HandleFunc("GET /api/remote", localOnly(rm.show))
 	mux.HandleFunc("GET /api/remote/qr.svg", localOnly(rm.qr))

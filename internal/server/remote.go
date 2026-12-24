@@ -241,7 +241,19 @@ func svg(modules [][]bool) string {
 	return b.String()
 }
 
-// command answers POST /api/remote/command: it passes mode, start, end, reverse, speed, turn and continue on to the main page.
+// picture answers GET /api/remote/trails/{name}: a trail's small picture, which the LAN can't have from the static files.
+func (r *remote) picture(w http.ResponseWriter, req *http.Request) {
+	name := req.PathValue("name")
+	if !slices.Contains(walk.Trails, name) {
+		http.NotFound(w, req)
+
+		return
+	}
+
+	http.ServeFileFS(w, req, web.Static, "trails/"+name+".webp")
+}
+
+// command answers POST /api/remote/command: it passes mode, trail, start, end, reverse, speed, turn and continue on to the main page.
 func (r *remote) command(w http.ResponseWriter, req *http.Request) {
 	var c struct {
 		Cmd   string `json:"cmd"`
@@ -283,6 +295,8 @@ func validCommand(cmd, value string) bool {
 		return value == ""
 	case "mode":
 		return validMode(value)
+	case "trail":
+		return slices.Contains(walk.Trails, value)
 	case "continue", "turn":
 		return value != "" // the id is checked against the history, the branch against the junction on the main page
 	case "speed":
@@ -303,6 +317,7 @@ type turn struct {
 func (r *remote) ui(w http.ResponseWriter, req *http.Request) {
 	var s struct {
 		Mode     string `json:"mode"`
+		Trail    string `json:"trail"` // the one picked or being walked
 		SpeedUp  int    `json:"speedUp"`
 		CanStart bool   `json:"canStart"`
 		Speed    string `json:"speed"`
@@ -313,7 +328,7 @@ func (r *remote) ui(w http.ResponseWriter, req *http.Request) {
 	}
 
 	err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxBody)).Decode(&s)
-	if err != nil || !validMode(s.Mode) || s.SpeedUp < 1 || s.SpeedUp > 4 {
+	if err != nil || !validMode(s.Mode) || (s.Trail != "" && !validCommand("trail", s.Trail)) || s.SpeedUp < 1 || s.SpeedUp > 4 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return

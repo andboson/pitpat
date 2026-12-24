@@ -415,6 +415,15 @@ func Test_Walk_saving(t *testing.T) {
 	})
 }
 
+// Only the trails the server knows by name start, whatever else the request holds.
+func Test_Walk_unknownTrail(t *testing.T) {
+	e := newEnv(t, false, "", http.NotFoundHandler())
+
+	for _, body := range []string{`{"trail":"moon"}`, `{"trail":"moon","lat":1,"lon":2}`, `{"trail":true}`} {
+		require.Equal(t, http.StatusBadRequest, e.do(t, call{method: http.MethodPost, target: "/api/walk", body: body}).Code, body)
+	}
+}
+
 // A Trail needs no token or map data, goes round lap after lap without an end or a junction at any speed-up and, being
 // nowhere on Earth, leaves nothing in the History.
 func Test_Walk_trail(t *testing.T) {
@@ -424,7 +433,7 @@ func Test_Walk_trail(t *testing.T) {
 	e := newEnv(t, false, "", down)
 	e.geoDown.Store(true)
 
-	rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":true}`})
+	rec := e.do(t, call{method: http.MethodPost, target: "/api/walk", body: `{"trail":"canyon"}`})
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	path := call{method: http.MethodGet, target: "/api/walk/path?from=0&speedup=4"}
