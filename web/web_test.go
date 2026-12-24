@@ -130,6 +130,15 @@ func Test_trailLand_walkable(t *testing.T) {
 	runNodeCases(t, "trail-land.js", "testdata/trail-land_test.js")
 }
 
+// The canyon loop is a lap like the lake's: walkable, dry, and the same on every walk.
+func Test_trailCanyonLand_walkable(t *testing.T) {
+	src, err := fs.ReadFile(web.Static, "trail-canyon-land.js")
+	require.NoError(t, err)
+	require.Contains(t, string(src), fmt.Sprintf("export const LENGTH_M = %.0f;", walk.TrailM))
+
+	runNodeCases(t, "trail-canyon-land.js", "testdata/trail-canyon-land_test.js")
+}
+
 // Every module of the page parses; nothing else here loads player.js or start.js, whose slip would stop every walk.
 func Test_static_modulesParse(t *testing.T) {
 	node, err := exec.LookPath("node")
