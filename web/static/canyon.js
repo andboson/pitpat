@@ -3,7 +3,7 @@
 // lake Trail is in trail-kit.js.
 import * as THREE from './vendor/three/three.module.min.js';
 import {
-  along, angle, at, COLUMNS, ground, height, LENGTH_M, PATH_M, PIECE_ROWS, plant, ROWS, view,
+  along, angle, at, COLUMNS, flee, ground, height, LENGTH_M, PATH_M, PIECE_ROWS, plant, ROWS, view,
 } from './canyon-land.js';
 import { cacti, lizard } from './canyon-life.js';
 import { createWalk } from './trail-kit.js';
@@ -133,7 +133,7 @@ function straw() {
   return t;
 }
 
-function canyon({ scene, camera, manager, anisotropy, mesh, planter, sunlight }) {
+function canyon({ scene, camera, manager, anisotropy, time, mesh, planter, sunlight }) {
   const loader = new THREE.TextureLoader(manager);
   const textures = [];
   const load = (path, { colour = true, repeat = true } = {}) => {
@@ -215,16 +215,21 @@ function canyon({ scene, camera, manager, anisotropy, mesh, planter, sunlight })
     },
   };
   for (const [name, { near, mid }] of Object.entries(cacti())) shapes[name] = { near: [[near, skin]], mid: [[mid, skin]] };
-  [[0x6b5740, 0x94805e], [0x66604c, 0x878066], [0x59463a, 0x7d604a]].forEach(([back, band], k) => {
-    shapes[`lizard${k}`] = { near: [[lizard(back, band), skin]] };
-  });
   for (let k = 0; k < 4; k++) shapes[`rock${k}`] = { near: [[rock(4, 60 + k), rocky]], mid: [[rock(2, 60 + k), rocky]] };
   for (let k = 0; k < 3; k++) shapes[`grass${k}`] = { near: [[grassClump(16, 0.22, 0.45, 70 + k), hay]] };
   const put = planter(shapes, height);
 
   const lists = plant();
+  // The lizards are meshes of their own, for they run. Theirs are too small for the shadows.
+  const hides = [[0x6b5740, 0x94805e], [0x66604c, 0x878066], [0x59463a, 0x7d604a]].map(([back, band]) => lizard(back, band));
+  const lizards = lists.lizards.map((p) => {
+    const m = mesh(hides[p.kind], skin);
+    m.scale.setScalar(p.size);
+    m.receiveShadow = true;
+    return [p, m];
+  });
   const stretches = []; // [meters into the lap of the stretch, its meshes, how far ahead they are shown, is it grass]
-  for (const [list, far, shadow] of [[lists.boulders, PLANTS_M, true], [lists.plants, PLANTS_M, true], [lists.tufts, TUFTS_M, false], [lists.lizards, LIZARDS_M, false]]) {
+  for (const [list, far, shadow] of [[lists.boulders, PLANTS_M, true], [lists.plants, PLANTS_M, true], [lists.tufts, TUFTS_M, false]]) {
     const groups = Map.groupBy(list, (p) => `${p.kind} ${Math.floor(p.s / CHUNK_M)}`);
     for (const [key, group] of groups) {
       const [kind, n] = key.split(' ');
@@ -243,6 +248,16 @@ function canyon({ scene, camera, manager, anisotropy, mesh, planter, sunlight })
       for (const m of near) m.visible = shown && close;
       for (const m of mid ?? []) m.visible = shown && !close;
       if (grass) for (const m of near) m.count = Math.ceil(m.instanceMatrix.count * thin);
+    }
+    for (const [p, m] of lizards) {
+      const ahead = p.s - s - Math.round((p.s - s) / LENGTH_M) * LENGTH_M;
+      const run = flee(p, ahead, time.value);
+      m.visible = ahead > -CHUNK_M && ahead < LIZARDS_M;
+      if (!m.visible) continue;
+      const [x, z] = [p.x + p.dx * run, p.z + p.dz * run];
+      m.position.set(x, height(x, z), z);
+      // it wriggles as it runs
+      m.rotation.y = run ? Math.atan2(p.dx, p.dz) + (run < p.run ? 0.3 * Math.sin(run * 25) : 0) : p.turn;
     }
   }
 

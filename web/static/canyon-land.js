@@ -92,6 +92,18 @@ export const PIECE_ROWS = 50;
 // steep is how much the land rises or falls in a meter round x, z.
 export const steep = (x, z) => Math.hypot(ground(x + 0.5, z) - ground(x - 0.5, z), ground(x, z + 0.5) - ground(x, z - 0.5));
 
+const STARTLE_M = 6; // a lizard bolts when the walker comes this near
+const SETTLE_M = 25; // and is back where it basked once it is left this far behind
+const BOLT_MS = 2.5; // meters a second
+
+// flee gives how far a lizard has run at now (seconds, starting over every hour), with the walker ahead meters short of
+// where it basked. It remembers in the lizard when it took fright.
+export function flee(p, ahead, now) {
+  if (Math.abs(ahead) > SETTLE_M) p.since = null;
+  else if (p.since === null && ahead < STARTLE_M && ahead > -1) p.since = now;
+  return p.since === null ? 0 : Math.min(p.run, BOLT_MS * ((now - p.since + 3600) % 3600));
+}
+
 // The plants, fallen boulders and lizards: lists of {kind, s, x, z, size, turn, tint, sink}, the same on every walk.
 export function plant() {
   const next = random(103);
@@ -123,13 +135,26 @@ export function plant() {
   for (let k = 0; k < 130; k++) put('plants', 'barrel', 0.6 + 0.6 * next(), { clear: 0.7, up: k % 4 === 0, alone: true });
   for (let k = 0; k < 180; k++) put('plants', 'pear', 0.7 + 0.7 * next(), { clear: 0.9, up: k % 5 === 0, alone: true });
   for (let k = 0; k < 5200; k++) put('tufts', `grass${k % 3}`, 0.4 + 0.6 * next(), { clear: 0.35 });
-  // Lizards bask by the path's edge, in the open, where the walker sees them.
-  for (let k = 0; k < 65; k++) {
+  // Lizards bask by the path's edge, in the open, where the walker sees them. Each has its way out, away from the path:
+  // run meters toward dx, dz, short of any boulder or wall.
+  for (let k = 0; k < 75; k++) {
     const s = next() * LENGTH_M;
-    const [x, z] = at(angle(s), (next() < 0.5 ? -1 : 1) * (PATH_M + 0.2 + 0.45 * next()));
-    const [kind, size, turn, tint] = [`lizard${k % 3}`, 0.8 + 0.4 * next(), next() * 6.283, next()];
+    const side = next() < 0.5 ? -1 : 1;
+    const off = side * (PATH_M + 0.2 + 0.45 * next());
+    const [x, z] = at(angle(s), off);
+    const [kind, size, turn] = [k % 3, 0.8 + 0.4 * next(), next() * 6.283];
     if (taken(x, z, 0.6) || near(lists.lizards, x, z, () => 6)) continue;
-    lists.lizards.push({ kind, s, x, z, size, turn, tint, sink: 0 });
+    const [ox, oz] = at(angle(s), off + side);
+    const heading = Math.atan2(ox - x, oz - z) + 1.4 * (next() - 0.5);
+    const [dx, dz] = [Math.sin(heading), Math.cos(heading)];
+    let run = 0;
+    while (run < 2.2) {
+      const [px, pz] = [x + dx * (run + 0.1), z + dz * (run + 0.1)];
+      if (steep(px, pz) > 0.6 || near(lists.boulders, px, pz, (p) => 0.65 * p.size + 0.15)) break;
+      run += 0.1;
+    }
+    if (run < 0.6) continue;
+    lists.lizards.push({ kind, s, x, z, size, turn, dx, dz, run, since: null });
   }
   return lists;
 }

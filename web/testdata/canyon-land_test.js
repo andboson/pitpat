@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { along, COLUMNS, footM, height, LENGTH_M, lie, open, PATH_M, plant, ROWS, steep, topM, view } from './canyon-land.js';
+import { along, COLUMNS, flee, footM, height, LENGTH_M, lie, open, PATH_M, plant, ROWS, steep, topM, view } from './canyon-land.js';
 
 const near = (a, b, d, what) => assert.ok(Math.abs(a - b) < d, `${what}: ${a} and ${b}`);
 
@@ -35,6 +35,18 @@ for (const [name, list] of Object.entries(lists)) {
 }
 for (const p of lists.lizards) {
   assert.ok(Math.abs(lie(p.x, p.z)[1]) < PATH_M + 0.8, 'lizards are by the path');
-  for (const b of lists.boulders) assert.ok(Math.hypot(b.x - p.x, b.z - p.z) > 0.6 * b.size, 'no lizard is under a boulder');
+  const [x, z] = [p.x + p.dx * p.run, p.z + p.dz * p.run];
+  assert.ok(p.run >= 0.6 && Math.abs(lie(x, z)[1]) > Math.abs(lie(p.x, p.z)[1]), 'it runs away from the path');
+  assert.ok(steep(x, z) <= 0.6, 'and not up a wall');
+  for (const b of lists.boulders) assert.ok(Math.hypot(b.x - x, b.z - z) > 0.6 * b.size, 'nor under a boulder');
 }
+const bolter = { run: 1.5, since: null };
+assert.equal(flee(bolter, 10, 100), 0, 'it basks while the walker is far');
+assert.equal(flee(bolter, 4, 100), 0, 'it takes fright');
+assert.ok(flee(bolter, 4, 100.2) > 0.4, 'and runs, though the walker stands');
+assert.equal(flee(bolter, -3, 110), 1.5, 'and stops where its way ends');
+assert.equal(flee(bolter, -30, 120), 0, 'left behind, it is back');
+bolter.since = null;
+flee(bolter, 4, 3599.9);
+assert.ok(flee(bolter, 4, 0.1) > 0.4, 'the clock starting over stops none');
 assert.deepEqual(plant(), lists, 'the same on every walk');
