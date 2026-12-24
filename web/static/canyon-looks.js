@@ -32,14 +32,14 @@ export function looks(manager, anisotropy, time) {
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = anisotropy;
     textures.push(t);
-    return t;
+    return { value: t }; // as a uniform's value, as the lake's looks does
   };
   const mesas = load('mesas', { repeat: false });
-  mesas.wrapS = THREE.RepeatWrapping;
-  mesas.generateMipmaps = false; // a mip would show as a seam where the picture closes round
-  mesas.minFilter = THREE.LinearFilter;
+  mesas.value.wrapS = THREE.RepeatWrapping;
+  mesas.value.generateMipmaps = false; // a mip would show as a seam where the picture closes round
+  mesas.value.minFilter = THREE.LinearFilter;
 
-  const all = { sun: LIGHT.clone(), time };
+  const all = { sun: { value: LIGHT.clone() }, time };
   const materials = {};
 
   materials.ground = drawn(new THREE.MeshLambertMaterial(), { ...all, sandMap: load('sand'), wallMap: load('wall') }, 'canyon ground', {
