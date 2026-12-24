@@ -134,18 +134,21 @@ export function looks(manager, anisotropy, time) {
   };
   const all = { sun: { value: LIGHT }, time };
   const materials = {};
+  const sand = load('canyon-sand');
+  const sandBumps = load('canyon-sand_n', { colour: false });
+  const rock = load('canyon-rock');
+  const rockBumps = load('canyon-rock_n', { colour: false });
 
   materials.ground = drawn(new THREE.MeshLambertMaterial(), {
     ...all,
-    sandMap: load('canyon-sand'), sandBumps: load('canyon-sand_n', { colour: false }),
-    rockMap: load('canyon-rock'), rockBumps: load('canyon-rock_n', { colour: false }),
+    sandMap: sand, sandBumps, rockMap: rock, rockBumps,
   }, 'ground', {
     vertex: 'attribute float off, rock;\nvarying float vOff, vRock;',
     place: 'vOff = off; vRock = rock;', still: true,
     declare: groundDeclares, colour: groundColour, normal: groundNormal,
   });
-  materials.rock = drawn(new THREE.MeshLambertMaterial(), { ...all, rockMap: load('canyon-rock'), rockBumps: load('canyon-rock_n', { colour: false }) }, 'rock',
-    { still: true, declare: tri, colour: `
+  materials.rock = drawn(new THREE.MeshLambertMaterial(), { ...all, rockMap: rock, rockBumps }, 'rock',
+    { still: true, declare: `uniform sampler2D rockMap, rockBumps;\n${tri}`, colour: `
       vec3 stone = tri(rockMap, vWorld, 1.7);
       diffuseColor.rgb *= stone * mix(0.5, 1.25, vShade);`, normal: `
       vec3 lie = inverseTransformDirection(normal, viewMatrix) + triB(rockBumps, vWorld, 1.7) * 0.9;
