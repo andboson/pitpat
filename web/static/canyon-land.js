@@ -92,12 +92,15 @@ export const PIECE_ROWS = 50;
 // steep is how much the land rises or falls in a meter round x, z.
 export const steep = (x, z) => Math.hypot(ground(x + 0.5, z) - ground(x - 0.5, z), ground(x, z + 0.5) - ground(x, z - 0.5));
 
-// The plants and fallen boulders: lists of {kind, s, x, z, size, turn, tint, sink}, the same on every walk.
+// The plants, fallen boulders and lizards: lists of {kind, s, x, z, size, turn, tint, sink}, the same on every walk.
 export function plant() {
   const next = random(103);
-  const lists = { boulders: [], plants: [], tufts: [] };
+  const lists = { boulders: [], plants: [], tufts: [], lizards: [] };
   // Puts one on the floor or, up, on a wall's ledges or the plateau; clear meters of the path are left free.
-  const put = (list, kind, size, { sink = 0, clear = 0, up = false } = {}) => {
+  // taken says whether a boulder or a plant already stands within room meters.
+  const near = (list, x, z, room) => list.some((p) => Math.hypot(p.x - x, p.z - z) < room(p));
+  const taken = (x, z, room) => near(lists.boulders, x, z, (p) => 0.65 * p.size + room / 2) || near(lists.plants, x, z, () => room);
+  const put = (list, kind, size, { sink = 0, clear = 0, up = false, alone = false } = {}) => {
     const s = next() * LENGTH_M;
     const side = next() < 0.5 ? -1 : 1;
     const foot = footM(s, side);
@@ -107,7 +110,7 @@ export function plant() {
     if (off - clear < PATH_M) return;
     const [x, z] = at(angle(s), side * off);
     // nothing grows or lies on a face of the wall
-    if (steep(x, z) > 0.6) return;
+    if (steep(x, z) > 0.6 || (alone && taken(x, z, 0.8))) return;
     lists[list].push({ kind, s, x, z, size, turn, tint, sink });
   };
   for (let k = 0; k < 900; k++) {
@@ -116,7 +119,17 @@ export function plant() {
   }
   for (let k = 0; k < 700; k++) put('plants', 'shrub', 0.5 + 0.7 * next(), { clear: 0.8 });
   for (let k = 0; k < 260; k++) put('plants', 'juniper', 0.6 + 0.6 * next(), { clear: 1.4, up: k % 2 === 0 });
-  for (let k = 0; k < 150; k++) put('plants', 'cactus', 0.6 + 0.7 * next(), { clear: 1, up: k % 4 === 0 });
+  for (let k = 0; k < 160; k++) put('plants', `saguaro${k % 3}`, 0.75 + 0.55 * next(), { clear: 1.2, alone: true });
+  for (let k = 0; k < 130; k++) put('plants', 'barrel', 0.6 + 0.6 * next(), { clear: 0.7, up: k % 4 === 0, alone: true });
+  for (let k = 0; k < 180; k++) put('plants', 'pear', 0.7 + 0.7 * next(), { clear: 0.9, up: k % 5 === 0, alone: true });
   for (let k = 0; k < 5200; k++) put('tufts', `grass${k % 3}`, 0.4 + 0.6 * next(), { clear: 0.35 });
+  // Lizards bask by the path's edge, in the open, where the walker sees them.
+  for (let k = 0; k < 65; k++) {
+    const s = next() * LENGTH_M;
+    const [x, z] = at(angle(s), (next() < 0.5 ? -1 : 1) * (PATH_M + 0.2 + 0.45 * next()));
+    const [kind, size, turn, tint] = [`lizard${k % 3}`, 0.8 + 0.4 * next(), next() * 6.283, next()];
+    if (taken(x, z, 0.6) || near(lists.lizards, x, z, () => 6)) continue;
+    lists.lizards.push({ kind, s, x, z, size, turn, tint, sink: 0 });
+  }
   return lists;
 }

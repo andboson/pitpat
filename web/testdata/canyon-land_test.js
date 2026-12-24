@@ -25,12 +25,16 @@ assert.ok(ROWS.at(-1) < LENGTH_M && ROWS.at(-1) > LENGTH_M - 1, 'rows cover the 
 
 const lists = plant();
 for (const [name, list] of Object.entries(lists)) {
-  assert.ok(list.length > 100, `enough ${name}`);
+  assert.ok(list.length > (name === 'lizards' ? 25 : 100), `enough ${name}`);
   for (const p of list) {
     assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z), `${name} are somewhere`);
     const clear = name === 'boulders' ? 0.6 * p.size : 0;
     assert.ok(Math.abs(lie(p.x, p.z)[1]) > PATH_M + clear, `${p.kind} keeps off the path`);
     assert.ok(steep(p.x, p.z) <= 0.6, `${p.kind} isn't stuck to a wall`);
   }
+}
+for (const p of lists.lizards) {
+  assert.ok(Math.abs(lie(p.x, p.z)[1]) < PATH_M + 0.8, 'lizards are by the path');
+  for (const b of lists.boulders) assert.ok(Math.hypot(b.x - p.x, b.z - p.z) > 0.6 * b.size, 'no lizard is under a boulder');
 }
 assert.deepEqual(plant(), lists, 'the same on every walk');

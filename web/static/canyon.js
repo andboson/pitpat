@@ -5,6 +5,7 @@ import * as THREE from './vendor/three/three.module.min.js';
 import {
   along, angle, at, COLUMNS, ground, height, LENGTH_M, PATH_M, PIECE_ROWS, plant, ROWS, view,
 } from './canyon-land.js';
+import { cacti, lizard } from './canyon-life.js';
 import { createWalk } from './trail-kit.js';
 import { noise, triangles } from './trail-land.js';
 import { birchCrown, grassClump, rock, trunk } from './trail-plants.js';
@@ -18,6 +19,7 @@ const HAZE = 0xc99c82;
 const CHUNK_M = 32; // plants are drawn by stretches of the trail this long
 const TUFTS_M = 55;
 const PLANTS_M = 190;
+const LIZARDS_M = 40;
 
 // createTrail draws a walk through the canyon on canvas. It throws when the browser has no WebGL.
 export function createTrail(canvas) {
@@ -63,7 +65,9 @@ function stone(uniforms) {
       // the layers: bands of red, orange and pale stone, not quite level
       float level = vAt.y + 0.5 * sin(vAt.x * 0.11) + 0.4 * sin(vAt.z * 0.17 + vAt.x * 0.05);
       float band = sin(level * 2.1) + 0.7 * sin(level * 5.3 + 1.0) + 0.5 * sin(level * 0.8 + 2.0);
-      rock *= mix(vec3(0.95, 0.5, 0.36), vec3(1.35, 0.95, 0.68), smoothstep(-0.9, 1.3, band));
+      rock *= mix(vec3(0.92, 0.6, 0.48), vec3(1.25, 1.0, 0.8), smoothstep(-0.9, 1.3, band));
+      // weathered, or the low sun makes the walls glow
+      rock = mix(rock, vec3(dot(rock, vec3(0.3, 0.55, 0.15))) * vec3(1.18, 0.96, 0.82), 0.58);
       vec3 sand = texture2D(sandMap, vAt.xz / 2.6).rgb * (0.75 + 0.6 * texture2D(sandMap, vAt.zx / 17.0).r) * vec3(1.2, 1.2, 1.1);
       sand = mix(sand, vec3(dot(sand, vec3(0.3, 0.55, 0.15))) * vec3(1.55, 1.3, 0.95), 0.25);
       // the path is trodden paler, with ragged edges
@@ -104,7 +108,8 @@ function heavens(sky, mesas) {
         float near = max(dot(d, sun), 0.0);
         colour += vec3(1.0, 0.72, 0.4) * (1.4 * pow(near, 2600.0) + 0.4 * pow(near, 220.0) + 0.12 * pow(near, 18.0));
         vec4 far = texture2D(mesas, vec2(round, clamp((high + 0.6) / 16.6, 0.002, 0.998)));
-        colour = mix(colour, far.rgb, far.a * step(high, 15.9));
+        vec3 worn = mix(far.rgb, vec3(dot(far.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.18, 0.96, 0.82), 0.3) * 0.93; // as weathered as the walls
+        colour = mix(colour, worn, far.a * step(high, 15.9));
         colour = mix(colour, vec3(0.55, 0.34, 0.22), smoothstep(-0.3, -1.2, high)); // the plain
         gl_FragColor = vec4(colour, 1.0);
         #include <colorspace_fragment>
@@ -196,40 +201,30 @@ function canyon({ scene, camera, manager, anisotropy, mesh, planter, sunlight })
   const bark = new THREE.MeshLambertMaterial({ map: load('trail/bark.webp'), color: 0x9a7e68 });
   const sage = cut(0xb9c49a);
   const green = cut(0x6f8a68);
-  const skin = new THREE.MeshLambertMaterial({ color: 0x5f7a48 });
+  const skin = new THREE.MeshLambertMaterial({ vertexColors: true });
   const blade = straw();
   textures.push(blade);
   const hay = new THREE.MeshLambertMaterial({ map: blade, side: THREE.DoubleSide, emissive: 0x2a1e0c });
   const materials = [rocky, dome.material, sage, green, bark, skin, hay];
 
-  // A cactus: a ribbed column with two arms, each an elbow and an upright.
-  const limb = (r, long, x, y, lie = 0) => {
-    const g = new THREE.CapsuleGeometry(r, long, 3, 24);
-    const at = g.attributes.position;
-    for (let k = 0; k < at.count; k++) {
-      const rib = 1 + 0.14 * Math.abs(Math.sin(6 * Math.atan2(at.getZ(k), at.getX(k)))) - 0.07;
-      at.setXYZ(k, at.getX(k) * rib, at.getY(k), at.getZ(k) * rib);
-    }
-    g.computeVertexNormals();
-    return g.rotateZ(lie).translate(x, y, 0);
-  };
-  const cactus = [limb(0.17, 1.9, 0, 0.95), limb(0.09, 0.3, 0.28, 1.05, Math.PI / 2), limb(0.09, 0.55, 0.45, 1.4),
-    limb(0.08, 0.25, -0.26, 0.75, Math.PI / 2), limb(0.08, 0.4, -0.4, 1)];
   const shapes = {
     shrub: { near: [[birchCrown(130, 0.3, 0.4, 0.65, 0.42, 7), sage]], mid: [[birchCrown(45, 0.5, 0.4, 0.65, 0.42, 7), sage]] },
     juniper: {
       near: [[trunk(0.16, 0.05, 1.8, 7, 9), bark], [birchCrown(420, 0.36, 1.7, 0.65, 1.35, 11), green]],
       mid: [[trunk(0.16, 0.05, 1.8, 5, 9), bark], [birchCrown(130, 0.62, 1.7, 0.65, 1.35, 11), green]],
     },
-    cactus: { near: cactus.map((g) => [g, skin]) },
   };
+  for (const [name, { near, mid }] of Object.entries(cacti())) shapes[name] = { near: [[near, skin]], mid: [[mid, skin]] };
+  [[0x6b5740, 0x94805e], [0x66604c, 0x878066], [0x59463a, 0x7d604a]].forEach(([back, band], k) => {
+    shapes[`lizard${k}`] = { near: [[lizard(back, band), skin]] };
+  });
   for (let k = 0; k < 4; k++) shapes[`rock${k}`] = { near: [[rock(4, 60 + k), rocky]], mid: [[rock(2, 60 + k), rocky]] };
   for (let k = 0; k < 3; k++) shapes[`grass${k}`] = { near: [[grassClump(16, 0.22, 0.45, 70 + k), hay]] };
   const put = planter(shapes, height);
 
   const lists = plant();
   const stretches = []; // [meters into the lap of the stretch, its meshes, how far ahead they are shown, is it grass]
-  for (const [list, far, shadow] of [[lists.boulders, PLANTS_M, true], [lists.plants, PLANTS_M, true], [lists.tufts, TUFTS_M, false]]) {
+  for (const [list, far, shadow] of [[lists.boulders, PLANTS_M, true], [lists.plants, PLANTS_M, true], [lists.tufts, TUFTS_M, false], [lists.lizards, LIZARDS_M, false]]) {
     const groups = Map.groupBy(list, (p) => `${p.kind} ${Math.floor(p.s / CHUNK_M)}`);
     for (const [key, group] of groups) {
       const [kind, n] = key.split(' ');
