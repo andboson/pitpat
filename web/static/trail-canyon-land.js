@@ -72,8 +72,10 @@ export const pathY = (s) => 1.6 * Math.sin(2 * ROUND * s / LENGTH_M + 0.4) + 0.8
 export function wallOff(s) {
   const m = ((s % LENGTH_M) + LENGTH_M) % LENGTH_M;
   const wide = smooth(290, 315, m) * (1 - smooth(350, 375, m));
-  const base = 10 + 6 * Math.sin(3 * ROUND * m / LENGTH_M + 0.7) + 3.5 * Math.sin(7 * ROUND * m / LENGTH_M + 2.1);
-  return base * (1 - wide) + 58 * wide;
+  // the fast terms wander the wall line, so it is not one smooth arc
+  const base = 10 + 6 * Math.sin(3 * ROUND * m / LENGTH_M + 0.7) + 3.5 * Math.sin(7 * ROUND * m / LENGTH_M + 2.1)
+    + 1.8 * Math.sin(11 * ROUND * m / LENGTH_M + 4.2) + 1.1 * Math.sin(23 * ROUND * m / LENGTH_M + 1.3);
+  return Math.max(3, base) * (1 - wide) + 58 * wide;
 }
 export function wallHigh(s) {
   const m = ((s % LENGTH_M) + LENGTH_M) % LENGTH_M;
@@ -112,8 +114,11 @@ export function ground(x, z) {
   const w = wallOff(s);
   const h = wallHigh(s);
   if (d < w) return y + 0.1 * (d / w) ** 2;
-  const face = smooth(w, w + 4, d);
-  return y + h * face * (1 - 0.8 * smooth(w + 4, w + 18, d));
+  // a steep face, not a mound: it rises in a couple of meters, with ledges stepping along its height
+  const out = smooth(w + 4, w + 18, d);
+  const face = smooth(w, w + 1.5, d) * (1 - 0.8 * out);
+  const ledge = 0.7 * Math.sin(d * 2.3 + 3 * Math.sin(s * 0.8)) * face;
+  return y + h * face + ledge;
 }
 export const height = ground;
 
@@ -158,25 +163,34 @@ export function plant() {
     const side = next() < 0.5 ? -1 : 1;
     const s = next() * LENGTH_M;
     const [x, z] = beside(s, side * off);
+    // the wall bends: a spot level with the path at one place can sit on the slope a little further on, and past
+    // the wall line the ground hides behind the ridge, so a plant there reads as floating
+    const [sn, dn] = nearest(x, z);
+    if (dn > wallOff(sn) - 0.5 || ground(x, z) > pathY(sn) + 0.3) return;
     trees.push({ kind, x, z, s, size, turn: next() * ROUND, tint: next() });
   };
+  // Trees and cacti stand beside the path, not on it, and never inside the wall's slope.
   for (let k = 0; k < 150; k++) {
     const s = next() * LENGTH_M;
-    const room = wallOff(s) - 2;
-    spot(0.9 + (room - 0.9) * next() ** 1.7, 0.7 + 0.9 * next(), k % 3 === 0 ? 'juniper' : 'shrub');
+    const room = wallOff(s) - 4.2;
+    if (room < 1.2) continue;
+    spot(3 + room * next() ** 1.6, 0.7 + 0.9 * next(), k % 3 === 0 ? 'juniper' : 'shrub');
   }
   for (let k = 0; k < 46; k++) {
     const s = next() * LENGTH_M;
-    const room = wallOff(s) - 1.6;
-    spot(1.2 + (room - 1.2) * next() ** 2, 0.8 + 0.7 * next(), 'saguaro');
+    const room = wallOff(s) - 4.2;
+    if (room < 1.2) continue;
+    spot(3.2 + room * next() ** 1.8, 0.8 + 0.7 * next(), 'saguaro');
   }
   for (let k = 0; k < 26; k++) {
     const s = next() * LENGTH_M;
-    spot(0.8 + 2.2 * next(), 0.5 + 0.5 * next(), 'barrel');
+    if (wallOff(s) < 5) continue;
+    spot(2.4 + (wallOff(s) - 3.6) * next(), 0.5 + 0.5 * next(), 'barrel');
   }
   for (let k = 0; k < 34; k++) {
     const s = next() * LENGTH_M;
-    spot(0.7 + 3 * next(), 0.6 + 0.6 * next(), 'pear');
+    if (wallOff(s) < 5) continue;
+    spot(2.2 + (wallOff(s) - 3.4) * next(), 0.6 + 0.6 * next(), 'pear');
   }
   for (let k = 0; k < 60; k++) {
     const s = next() * LENGTH_M;
@@ -194,12 +208,13 @@ export function smalls(piece) {
   const item = ([x, z], size, sink) => ({ x, z, size, turn: next() * ROUND, tint: next(), sink });
   const clumps = (kind, count, reach) => Array.from({ length: count }, () => {
     const s = anywhere();
-    return item(beside(s, (next() < 0.5 ? -1 : 1) * reach * next()), 0.5 + 0.7 * next(), 0.05);
+    return item(beside(s, (next() < 0.5 ? -1 : 1) * reach * (0.45 + 0.55 * next())), 0.5 + 0.7 * next(), 0.05);
   });
+  // the grass lines the trail's edges, it does not stand in the path
   return {
-    grass0: clumps('grass0', 26, 6),
-    grass1: clumps('grass1', 22, 7),
-    grass2: clumps('grass2', 18, 8),
+    grass0: clumps('grass0', 26, 2.4),
+    grass1: clumps('grass1', 22, 3.0),
+    grass2: clumps('grass2', 18, 3.6),
     pebble: Array.from({ length: 14 }, () => item(beside(anywhere(), (next() < 0.5 ? -1 : 1) * (0.7 + 2.4 * next() ** 1.6)), 0.03 + 0.06 * next() ** 3, 0.1)),
   };
 }

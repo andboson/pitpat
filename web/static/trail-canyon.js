@@ -88,27 +88,33 @@ const tri = `
     return w.x * vec3(0.0, bx.y, bx.x) + w.y * vec3(by.x, 0.0, by.y) + w.z * vec3(bz.x, bz.y, 0.0);
   }`;
 
-const groundDeclares = `
-  uniform sampler2D sandMap, sandBumps, rockMap, rockBumps;
-  varying float vOff, vRock;
-  ${tri}
-  vec2 at, alongX, alongY;
+// Smooth noise, 0 to 1, for breaking pictures and bands apart.
+const spotsGlsl = `
   float spots(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
     vec4 q = fract(sin(vec4(0.0, 1.0, 57.0, 58.0) + dot(i, vec2(1.0, 57.0))) * 43758.5453);
     return mix(mix(q.x, q.y, f.x), mix(q.z, q.w, f.x), f.y);
   }`;
+const groundDeclares = `
+  uniform sampler2D sandMap, sandBumps, rockMap, rockBumps;
+  varying float vOff, vRock;
+  ${tri}
+  vec2 at, alongX, alongY;
+  ${spotsGlsl}`;
 const groundColour = `
   at = vec2(vWorld.x, -vWorld.z);
   alongX = dFdx(at);
   alongY = dFdy(at);
   float blot = texture2D(sandMap, at / 9.0).g + texture2D(rockMap, at.yx / 3.7).g;
   blot = clamp((blot - 0.3) * 1.6, 0.0, 1.0);
-  vec3 stone = tri(rockMap, vWorld, 1.7);
+  vec3 stone = tri(rockMap, vWorld, 2.9);
   vec3 sand = texture2D(sandMap, at / 2.2).rgb * vec3(1.08, 0.95, 0.8);
   vec3 ground = mix(sand, stone, vRock) * (0.72 + 0.55 * blot);
-  ground *= 1.0 - 0.1 * sin(vOff * 7.0 + 4.0 * blot); // ripples of wind-blown sand across the path
+  // the path is beaten: closer sand, and the ripples stop at its edges
+  float beaten = 1.0 - smoothstep(1.1, 2.2, abs(vOff) + 0.8 * (blot - 0.5));
+  ground = mix(ground, texture2D(sandMap, at / 3.5).rgb * vec3(1.02, 0.88, 0.72) * 0.92, beaten * 0.75);
+  ground *= 1.0 - (0.1 - 0.09 * beaten) * sin(vOff * 7.0 + 4.0 * blot);
   ground *= mix(1.0, 0.55, smoothstep(0.0, 6.0, vWorld.y) * vRock); // the walls' feet stay in their own shade
   diffuseColor.rgb = ground;`;
 const groundNormal = `
@@ -148,16 +154,34 @@ export function looks(manager, anisotropy, time) {
     declare: groundDeclares, colour: groundColour, normal: groundNormal,
   });
   materials.rock = drawn(new THREE.MeshLambertMaterial(), { ...all, rockMap: rock, rockBumps }, 'rock',
-    { still: true, declare: `uniform sampler2D rockMap, rockBumps;\n${tri}`, colour: `
-      vec3 stone = tri(rockMap, vWorld, 1.7);
-      diffuseColor.rgb *= stone * mix(0.5, 1.25, vShade);`, normal: `
-      vec3 lie = inverseTransformDirection(normal, viewMatrix) + triB(rockBumps, vWorld, 1.7) * 0.9;
+    { still: true, declare: `uniform sampler2D rockMap, rockBumps;\n${tri}\n${spotsGlsl}`, colour: `
+      // the picture at its own scale, strata along the height broken by noise, so no picture repeats as a checker
+      vec3 stone = tri(rockMap, vWorld, 2.9);
+      float n = clamp(spots(vWorld.xz * 0.23) + 0.6 * spots(vWorld.xz * 0.06), 0.0, 1.0);
+      stone *= 0.78 + 0.3 * sin(vWorld.y * 2.2 + 3.2 * spots(vWorld.xz * 0.31) + 1.6 * spots(vWorld.xz * 0.09));
+      stone *= mix(vec3(1.0, 0.96, 0.9), vec3(1.14, 0.9, 0.74), n);
+      diffuseColor.rgb *= stone * mix(0.55, 1.2, vShade);`, normal: `
+      vec3 lie = inverseTransformDirection(normal, viewMatrix) + triB(rockBumps, vWorld, 2.9) * 0.5;
       normal = normalize((viewMatrix * vec4(lie, 0.0)).xyz);` });
 
   const plain = (colour, name) => drawn(new THREE.MeshLambertMaterial({ color: colour }), all, name, { still: true });
   materials.cactus = plain(0x5f7d4a, 'cactus');
-  materials.juniper = plain(0x59633c, 'juniper');
-  materials.shrub = plain(0x77774e, 'shrub');
+  // Trees and shrubs wear cut-out leaf cards, like the Trail's trees: the leaf picture tinted to the desert.
+  const leaves = load('leaves');
+  const leafy = (colour, name) => {
+    const m = drawn(new THREE.MeshLambertMaterial({ map: leaves.value, color: colour, side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true }),
+      all, name, { normal: 'normal = normalize(vNormal);' });
+    // A shadow has to move and cut as its plant does.
+    m.shadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    m.shadow.customProgramCacheKey = () => `canyon ${name} shadow`;
+    m.shadow.onBeforeCompile = (shader) => {
+      shader.uniforms.time = time;
+      shader.vertexShader = `uniform float time;\nattribute float sway;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${wind}`)}`;
+    };
+    return m;
+  };
+  materials.juniper = leafy(0xa9ab97, 'juniper');
+  materials.shrub = leafy(0xb3ab8d, 'shrub');
   materials.lizard = plain(0x8a6a4a, 'lizard');
   materials.bird = drawn(new THREE.MeshLambertMaterial({ color: 0x33291f, side: THREE.DoubleSide }), all, 'bird', { still: true });
 
@@ -175,21 +199,40 @@ export function looks(manager, anisotropy, time) {
 
   // The sky, drawn: warm dust over the horizon, a low sun with a wide glow, blue only high up.
   materials.sky = new THREE.ShaderMaterial({
-    uniforms: { sun: all.sun }, side: THREE.BackSide, depthWrite: false, toneMapped: false,
+    uniforms: { sun: all.sun, time }, side: THREE.BackSide, depthWrite: false, toneMapped: false,
     vertexShader: `varying vec3 ray;
       void main() {
         ray = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `uniform vec3 sun;
+      uniform float time;
       varying vec3 ray;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float a = 0.5, r = 0.0;
+        for (int k = 0; k < 4; k++) { r += a * noise(p); p = p * 2.1 + 17.0; a *= 0.5; }
+        return r;
+      }
       void main() {
         vec3 d = normalize(ray);
         float high = clamp(d.y, 0.0, 1.0);
         vec3 colour = mix(vec3(0.93, 0.76, 0.58), vec3(0.36, 0.55, 0.78), pow(high, 0.55));
         colour = mix(colour, vec3(0.92, 0.8, 0.66), pow(1.0 - high, 6.0));
+        // soft banks of cloud over the loop, drifting, lit warm from the low sun
+        vec2 uv = d.xz / (d.y + 0.12) * 0.55 + vec2(time * 0.003, time * 0.0012);
+        float c = fbm(uv * 1.4);
+        float bank = smoothstep(0.40, 0.70, c) * smoothstep(0.0, 0.05, d.y);
+        float lit = pow(max(dot(d, sun), 0.0), 3.0);
+        vec3 cloud = mix(vec3(0.62, 0.47, 0.40), vec3(1.05, 0.88, 0.72), clamp(0.25 + 0.75 * lit + 0.3 * (c - 0.5), 0.0, 1.0));
+        colour = mix(colour, cloud, bank * 0.9);
         float near = max(dot(d, sun), 0.0);
-        colour += vec3(1.0, 0.75, 0.45) * (1.8 * pow(near, 900.0) + 0.5 * pow(near, 90.0) + 0.18 * pow(near, 8.0));
+        colour += vec3(1.0, 0.75, 0.45) * (2.2 * pow(near, 1400.0) + 0.6 * pow(near, 110.0) + 0.22 * pow(near, 9.0));
         gl_FragColor = vec4(colour, 1.0);
         #include <colorspace_fragment>
       }`,

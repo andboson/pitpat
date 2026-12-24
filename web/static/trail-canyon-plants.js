@@ -149,39 +149,43 @@ export function pear(seed) {
   return parts;
 }
 
-// A juniper: a short crooked trunk under a low tangled crown of grey-green.
+// A crown of leaf cards: count quads a size meters across, scattered through an ellipsoid of radius and tall at
+// height y, each the whole of the leaf picture, lit as if it were the crown's skin. Like the Trail's trees.
+function crown(count, size, radius, tall, y, seed) {
+  const b = builder();
+  const next = random(seed);
+  for (let k = 0; k < count; k++) {
+    const high = 1 - (2 * (k + 0.5)) / count;
+    const a = k * 2.39996;
+    const flat = Math.sqrt(1 - high * high);
+    const depth = 0.45 + 0.55 * next();
+    const out = v(Math.cos(a) * flat, high, Math.sin(a) * flat);
+    const mid = v(out.x * radius * depth, y + out.y * tall * depth, out.z * radius * depth);
+    const face = v(out.x + next() - 0.5, out.y + next() - 0.5, out.z + next() - 0.5).normalize();
+    const right = v(0, 1, 0).cross(face).normalize();
+    const up = face.clone().cross(right);
+    const n = v(out.x, out.y + 0.5, out.z).normalize();
+    const half = (size / 2) * (0.75 + 0.5 * next());
+    b.quad(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([e, u]) => b.point(
+      mid.clone().addScaledVector(right, e * half).addScaledVector(up, u * half), n,
+      (e + 1) / 2, (u + 1) / 2, Math.min(1, 0.2 + 0.8 * depth), 0.05)));
+  }
+  return b.geometry();
+}
+
+// A juniper: a short crooked trunk under a low tangled crown of grey-green leaf cards.
 export function juniper(seed, detail) {
   const next = random(seed);
   const tall = 1.4 + 0.9 * next();
   const trunk = [];
   for (let i = 0; i <= 3; i++) trunk.push(v(0.06 * Math.sin(i * 2.1), (tall * 0.55 * i) / 3, 0.06 * Math.cos(i * 1.7)));
-  const crown = new THREE.IcosahedronGeometry(0.62 + 0.25 * next(), detail);
-  const at = crown.attributes.position;
-  const p = v(0, 0, 0);
-  const s = seed * 3.7;
-  for (let k = 0; k < at.count; k++) {
-    p.fromBufferAttribute(at, k);
-    const r = 1 + 0.3 * Math.sin(p.x * 3.1 + s) * Math.sin(p.y * 2.7 - s) + 0.15 * Math.sin(p.z * 4.3 + s * 2);
-    p.multiplyScalar(r).multiply(v(1.25, 0.8, 1.25)).add(v(0, tall * 0.75, 0));
-    at.setXYZ(k, p.x, p.y, p.z);
-  }
-  crown.computeVertexNormals();
-  return [sweep(trunk, () => 0.09, 6), plain(crown, 0.85, 0.02)];
+  const count = detail > 0.5 ? 70 : 26;
+  return [sweep(trunk, () => 0.09, 6), crown(count, 0.55, 0.95, 0.55, tall * 0.75, seed)];
 }
 
-// A low shrub: one worn lump of grey-green, half a meter across.
+// A low shrub: a tangle of leaf cards, half a meter across.
 export function shrub(seed) {
-  const g = new THREE.IcosahedronGeometry(0.3, 1);
-  const at = g.attributes.position;
-  const p = v(0, 0, 0);
-  const s = seed * 1.9;
-  for (let k = 0; k < at.count; k++) {
-    p.fromBufferAttribute(at, k);
-    p.multiplyScalar(1 + 0.35 * Math.sin(p.x * 5.1 + s) * Math.sin(p.z * 4.7 - s)).multiply(v(1.3, 0.62, 1.3)).add(v(0, 0.16, 0));
-    at.setXYZ(k, p.x, p.y, p.z);
-  }
-  g.computeVertexNormals();
-  return [plain(g, 0.9, 0.02)];
+  return [crown(14, 0.32, 0.5, 0.3, 0.18, seed)];
 }
 
 // A boulder fallen from the walls: broken along flat faces, worn at the edges.
@@ -189,6 +193,8 @@ export function boulder(detail, seed) {
   const g = new THREE.IcosahedronGeometry(1, detail);
   const next = random(seed);
   const cuts = Array.from({ length: 9 }, () => [v(next() - 0.5, (next() - 0.5) * 0.9, next() - 0.5).normalize(), 0.55 + 0.3 * next()]);
+  // one squash for the whole stone, or the vertices tear the faces apart
+  const squash = v(0.9 + 0.3 * next(), 0.55 + 0.2 * next(), 0.9 + 0.3 * next());
   const at = g.attributes.position;
   const p = v(0, 0, 0);
   for (let k = 0; k < at.count; k++) {
@@ -198,7 +204,7 @@ export function boulder(detail, seed) {
       const c = p.dot(n);
       if (c > 0.05) r = Math.min(r, d / c);
     }
-    p.multiplyScalar(r).multiply(v(0.9 + 0.3 * next(), 0.55 + 0.2 * next(), 0.9));
+    p.multiplyScalar(r).multiply(squash);
     at.setXYZ(k, p.x, p.y, p.z);
   }
   g.computeVertexNormals();
