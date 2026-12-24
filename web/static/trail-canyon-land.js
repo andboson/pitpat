@@ -141,9 +141,10 @@ export function triangles(rows, width) {
   return index;
 }
 
-// The land is drawn as a mesh: a column of points for each of COLUMNS meters right of the path and a row for each of
-// ROWS meters into the lap, closer together near the path, where the walls are.
-export const COLUMNS = [0, ...Array.from({ length: 15 }, (_, k) => 0.6 * 1.34 ** k).flatMap((o) => [-o, o])];
+// The land is drawn as a mesh: a column of points for each of COLUMNS meters off the path and a row for each of
+// ROWS meters into the lap, closer together near the path, where the walls are. Columns run far-right to far-left:
+// triangles() winds every quad toward the sky only while consecutive columns descend.
+export const COLUMNS = [...Array.from({ length: 15 }, (_, k) => 0.6 * 1.34 ** (14 - k)), 0, ...Array.from({ length: 15 }, (_, k) => -0.6 * 1.34 ** k)];
 export const ROWS = [];
 for (let s = 0; s < LENGTH_M - 0.6; s += 1.2) ROWS.push(s);
 export const landPoint = (s, off) => beside(s, off);
