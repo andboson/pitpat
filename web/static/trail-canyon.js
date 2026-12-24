@@ -200,13 +200,16 @@ export function looks(manager, anisotropy, time) {
 }
 
 export function shapes(look) {
+  // Every tree the engine switches on has near, mid and far: the walker's own view, and the simpler one the mirror
+  // and the distance use.
   const juniperNear = juniper(11, 1);
+  const juniperMid = juniper(11, 0)[1];
   const shapes = {
-    juniper: { near: [[juniperNear[0], look.juniper], [juniperNear[1], look.juniper]], mid: [[juniper(11, 0)[1], look.juniper]] },
-    shrub: { near: [[shrub(21)[0], look.shrub]] },
-    saguaro: { near: saguaro(31, 2).map((g) => [g, look.cactus]) },
-    barrel: { near: [[barrel(41)[0], look.cactus]] },
-    pear: { near: pear(51).map((g) => [g, look.cactus]) },
+    juniper: { near: [[juniperNear[0], look.juniper], [juniperNear[1], look.juniper]], mid: [[juniperMid, look.juniper]], far: [[juniperMid, look.juniper]] },
+    shrub: { near: [[shrub(21)[0], look.shrub]], mid: [[shrub(22)[0], look.shrub]], far: [[shrub(22)[0], look.shrub]] },
+    saguaro: { near: saguaro(31, 2).map((g) => [g, look.cactus]), mid: [[saguaro(32, 1)[0], look.cactus]], far: [[saguaro(32, 1)[0], look.cactus]] },
+    barrel: { near: [[barrel(41)[0], look.cactus]], mid: [[barrel(42)[0], look.cactus]], far: [[barrel(42)[0], look.cactus]] },
+    pear: { near: pear(51).map((g) => [g, look.cactus]), mid: [[pear(52)[0], look.cactus]], far: [[pear(52)[0], look.cactus]] },
     pebble: { near: [[boulder(1, 9)[0], look.rock]] },
   };
   for (let k = 0; k < 4; k++) shapes[`rock${k}`] = { near: [[boulder(2, 20 + k)[0], look.rock]], mid: [[boulder(1, 20 + k)[0], look.rock]] };
