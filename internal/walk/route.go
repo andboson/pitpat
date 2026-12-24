@@ -3,6 +3,7 @@ package walk
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/andboson/pitpat/internal/mapillary"
 	"github.com/andboson/pitpat/internal/osm"
@@ -18,8 +19,15 @@ const (
 	Trail     Kind = "trail"     // round the hand-designed trail, which is nowhere on Earth
 )
 
-// TrailM is the length of a lap of the hand-designed trail in meters; web/static/trail-land.js is as long.
+// TrailM is the length of a lap of a hand-designed trail in meters; the land modules in web/static are as long.
 const TrailM = 1000.0
+
+// TrailNames are the hand-designed trails by name, in the order the start screen offers them. Each is a lap of
+// TrailM meters, and web/static draws it from its own trail-<name> module.
+var TrailNames = []string{"lake", "canyon"}
+
+// TrailKnown reports whether name is one of the TrailNames.
+func TrailKnown(name string) bool { return slices.Contains(TrailNames, name) }
 
 //go:generate mockgen -source=$GOFILE -destination=mock_route_test.go -package=walk
 

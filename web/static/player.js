@@ -40,6 +40,7 @@ let picked = null; // branch sequence chosen at the current junction
 let session = 0; // bumps on each start so a replaced walk's loops stop
 let generated = false; // a walk along mapped paths, shown in 3D
 let trail = false; // a walk along the hand-designed trail, in 3D only
+let trailName = 'lake'; // which hand-designed trail
 let want3d = false; // the walker asked for the 3D view; a Photo walk keeps its photo until the view is ready
 let in3d = false; // the 3D view is on screen
 let world = null; // the 3D view, of a Generated walk or one a Photo walk switched to
@@ -113,13 +114,13 @@ function renderMetrics() {
 }
 
 // The phone's remote shows what this page shows, and its commands act through the same handlers as the buttons here.
-const lastStart = { trail: { trail: true } }; // the body of the last walk started in each mode, to start again from the remote
+const lastStart = { trail: { trail: 'lake' } }; // the body of the last walk started in each mode, to start again from the remote
 const modeNow = () => document.querySelector('input[name=mode]:checked').value;
 let reported = '';
 
 function reportUI() {
   const body = JSON.stringify({
-    mode: player.hidden ? modeNow() : trail ? 'trail' : (want3d ? 'generated' : 'photo'), speedUp, canStart: Boolean(lastStart[modeNow()]),
+    mode: player.hidden ? modeNow() : trail ? 'trail' : (want3d ? 'generated' : 'photo'), trail: trailName, speedUp, canStart: Boolean(lastStart[modeNow()]),
     turns: choosingTurns() ? junction.branches.map((b) => ({ branch: b.sequence, label: label(b), picked: b.sequence === picked })) : [],
     speed: mm('m-speed').textContent, pace: mm('m-pace').textContent, distance: mm('m-dist').textContent, time: mm('m-time').textContent,
   });
@@ -276,7 +277,8 @@ async function start(body, replacing = false) {
     notice.textContent = '';
     generated = onMap;
     trail = Boolean(body.trail);
-    if (!body.continue && !trail) lastStart[onMap ? 'generated' : 'photo'] = { ...body, heading: undefined };
+    if (trail) { trailName = body.trail; lastStart.trail = { trail: trailName }; }
+    else if (!body.continue) lastStart[onMap ? 'generated' : 'photo'] = { ...body, heading: undefined };
     begin(answer);
     return true;
   } catch {
@@ -333,6 +335,7 @@ events.addEventListener('command', (e) => {
   // A walk has its own view button; the start screen's choice is only for the next walk.
   if (cmd === 'mode' && live) { if ((value === 'generated') !== want3d && !viewBtn.hidden) viewBtn.click(); }
   else if (cmd === 'mode') document.dispatchEvent(new CustomEvent('pitpat:set-mode', { detail: value }));
+  else if (cmd === 'trail') document.dispatchEvent(new CustomEvent('pitpat:set-trail', { detail: value }));
   else if (cmd === 'speed') setSpeedUp(Number(value));
   else if (cmd === 'start' && !live && lastStart[modeNow()]) start(lastStart[modeNow()]);
   else if (cmd === 'end' && live) document.getElementById('hud-end').click();
@@ -344,6 +347,9 @@ events.addEventListener('command', (e) => {
 document.addEventListener('pitpat:cancel-walk', () => {
   if (startingOnMap) starting?.abort();
 });
+
+// The trail the start screen's menu or the phone's trail list picks is the trail the next Trail walk walks round.
+document.addEventListener('pitpat:set-trail', (e) => { trailName = e.detail; lastStart.trail = { trail: trailName }; reportUI(); });
 
 function begin(view) {
   session++;
@@ -385,7 +391,7 @@ async function openWorld(id) {
   try {
     const canvas = document.getElementById('world');
     const { createWorld, createTrail } = await (trail ? import('./trail.js') : import('./world.js'));
-    if (id === session && want3d && !world) world = trail ? createTrail(canvas) : createWorld(canvas, steps[0]);
+    if (id === session && want3d && !world) world = trail ? await createTrail(canvas, trailName) : createWorld(canvas, steps[0]);
   } catch (err) {
     console.error(err);
     if (id === session && want3d) {

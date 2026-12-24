@@ -213,7 +213,8 @@ func Test_remote_uiReachesTheStream(t *testing.T) {
 
 	require.Equal(t, http.StatusNoContent, remoteDo(t, http.HandlerFunc(rm.ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", body}).Code)
 
-	require.Equal(t, http.StatusNoContent, remoteDo(t, http.HandlerFunc(newRemote(NewEvents()).ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", `{"mode":"trail","speedUp":1}`}).Code)
+	require.Equal(t, http.StatusNoContent, remoteDo(t, http.HandlerFunc(newRemote(NewEvents()).ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", `{"mode":"trail","trail":"canyon","speedUp":1}`}).Code)
+	require.Equal(t, http.StatusBadRequest, remoteDo(t, http.HandlerFunc(newRemote(NewEvents()).ui), hostReq{http.MethodPut, "/api/ui", "127.0.0.1:1", `{"mode":"trail","trail":"x","speedUp":1}`}).Code)
 
 	select { // a connected phone is told at once
 	case msg := <-ch:
@@ -349,6 +350,8 @@ func Test_validCommand(t *testing.T) {
 		{"mode", "photo"},
 		{"mode", "generated"},
 		{"mode", "trail"},
+		{"trail", "lake"},
+		{"trail", "canyon"},
 		{"speed", "1"},
 		{"speed", "2"},
 		{"speed", "3"},
@@ -366,6 +369,8 @@ func Test_validCommand(t *testing.T) {
 		{"end", "1"},
 		{"mode", ""},
 		{"mode", "x"},
+		{"trail", ""},
+		{"trail", "x"},
 		{"speed", ""},
 		{"speed", "0"},
 		{"speed", "5"},

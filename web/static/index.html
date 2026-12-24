@@ -37,6 +37,11 @@
     #mode { margin: .25rem 0 0; border: 0; }
     #mode label { margin-right: 1rem; }
     #mode p { margin: .25rem 0 0; font-size: .85rem; }
+    #trail-menu { display: grid; gap: .4rem; margin: .5rem 0; }
+    #trail-menu button { display: flex; align-items: center; gap: .6rem; width: 100%; padding: .35rem .5rem; font: inherit; text-align: left; border: 2px solid #ccc; border-radius: .5rem; background: none; color: inherit; box-shadow: none; }
+    #trail-menu button[aria-pressed=true] { border-color: #05cb63; }
+    #trail-menu img { width: 4.5rem; height: 3rem; object-fit: cover; border-radius: .3rem; }
+    #trail-menu span:last-child { margin-left: auto; opacity: .7; }
     #history-link { margin: .25rem 0 0; }
     .card p { margin: 0 0 .4rem; }
     #places:empty { display: none; }
@@ -121,6 +126,10 @@
         <label><input type="radio" name="mode" value="generated"> Generated</label>
         <label><input type="radio" name="mode" value="trail"> Trail</label>
         <p id="mode-hint"></p>
+        <div id="trail-menu" hidden>
+          <button type="button" data-trail="lake" aria-pressed="true"><img src="trails/lake.webp" alt="A mountain lake with fir woods and peaks">Mountain lake<span>1 km</span></button>
+          <button type="button" data-trail="canyon" aria-pressed="false"><img src="trails/canyon.webp" alt="Red rock walls of a desert canyon">Desert canyon<span>1 km</span></button>
+        </div>
         <button type="button" id="trail-start" hidden>Start walking</button>
       </fieldset>
       <p id="notice" class="card" role="status"></p>

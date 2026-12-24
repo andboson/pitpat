@@ -241,7 +241,8 @@ func svg(modules [][]bool) string {
 	return b.String()
 }
 
-// command answers POST /api/remote/command: it passes mode, start, end, reverse, speed, turn and continue on to the main page.
+// command answers POST /api/remote/command: it passes mode, start, end, reverse, speed, turn, trail and continue on to
+// the main page.
 func (r *remote) command(w http.ResponseWriter, req *http.Request) {
 	var c struct {
 		Cmd   string `json:"cmd"`
@@ -283,6 +284,8 @@ func validCommand(cmd, value string) bool {
 		return value == ""
 	case "mode":
 		return validMode(value)
+	case "trail":
+		return walk.TrailKnown(value)
 	case "continue", "turn":
 		return value != "" // the id is checked against the history, the branch against the junction on the main page
 	case "speed":
@@ -303,6 +306,7 @@ type turn struct {
 func (r *remote) ui(w http.ResponseWriter, req *http.Request) {
 	var s struct {
 		Mode     string `json:"mode"`
+		Trail    string `json:"trail"`
 		SpeedUp  int    `json:"speedUp"`
 		CanStart bool   `json:"canStart"`
 		Speed    string `json:"speed"`
@@ -313,7 +317,7 @@ func (r *remote) ui(w http.ResponseWriter, req *http.Request) {
 	}
 
 	err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxBody)).Decode(&s)
-	if err != nil || !validMode(s.Mode) || s.SpeedUp < 1 || s.SpeedUp > 4 {
+	if err != nil || !validMode(s.Mode) || (s.Trail != "" && !walk.TrailKnown(s.Trail)) || s.SpeedUp < 1 || s.SpeedUp > 4 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request"})
 
 		return
