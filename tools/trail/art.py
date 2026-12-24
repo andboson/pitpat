@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 OUT = Path(__file__).resolve().parents[2] / "web/static/trail"
 CACHE = Path(sys.argv[1]) if len(sys.argv) > 1 else sys.exit(__doc__)
@@ -66,6 +66,85 @@ def ground():
         for key, kind, quality in [(diffuse, "", 82), ("nor_gl", "_n", 80)]:
             im = Image.open(haven(asset, key, "1k", "jpg")).convert("RGB").resize((px, px), Image.LANCZOS)
             save(im, f"{name}{kind}.webp", quality)
+
+
+def canyon():
+    """The canyon's photographs: weathered red rock for the walls and boulders, red sand for the path and floor."""
+    for asset, name in [("cliff_side", "canyon-rock"), ("red_sand", "canyon-sand")]:
+        for key, kind, quality in [("Diffuse", "", 82), ("nor_gl", "_n", 80)]:
+            im = Image.open(haven(asset, key, "1k", "jpg")).convert("RGB").resize((1024, 1024), Image.LANCZOS)
+            if kind == "":  # muted and weathered, not intense
+                im = ImageEnhance.Color(im).enhance(0.85)
+            save(im, f"{name}{kind}.webp", quality)
+
+
+# The picker's thumbnails, in web/static/trails, beside the textures they stand for.
+THUMBS = OUT.parent / "trails"
+
+
+def thumbs():
+    import random
+
+    w, h = 240, 160
+    random.seed(7)
+
+    def vgrad(width, height, top, bottom):
+        im = Image.new("RGB", (width, height))
+        for y in range(height):
+            t = y / (height - 1)
+            im.paste(tuple(int(a + (b - a) * t) for a, b in zip(top, bottom)), (0, y, width, y + 1))
+        return im
+
+    # Lake: sky gradient, ridge cutout from the trail's own mountains.webp, water band.
+    lake = vgrad(w, h, (0x8F, 0xB8, 0xDD), (0xE8, 0xEF, 0xF2))
+    ridge = Image.open(OUT / "mountains.webp").convert("RGBA").crop((4600, 60, 6600, 720))
+    ridge = ridge.resize((w, int(h * 0.55)), Image.LANCZOS)
+    lake.paste(ridge, (0, int(h * 0.34)), ridge)
+    lake.paste(vgrad(w, h - 118, (0x5F, 0x84, 0xA2), (0x86, 0xA6, 0xBE)), (0, 118))
+    for _ in range(60):
+        x, y = random.randrange(w), random.randrange(120, h)
+        lake.paste((0xD8, 0xE6, 0xEE), (x, y, x + random.randrange(6, 18), y + 1))
+    THUMBS.mkdir(parents=True, exist_ok=True)
+    lake.save(THUMBS / "lake.webp", quality=82)
+
+    # Canyon: warm sky, hazy mesas, layered walls left and right, sandy path between.
+    can = vgrad(w, h, (0x6F, 0xA3, 0xCF), (0xF2, 0xC8, 0x8F))
+    d = ImageDraw.Draw(can)
+    for x0, x1, hgt, col in [(0, 90, 46, (0xB5, 0x77, 0x57)), (150, 240, 38, (0xBA, 0x7D, 0x5C)), (60, 200, 30, (0xC0, 0x86, 0x66))]:
+        d.polygon([(x0, 100), (x0 + 14, 100 - hgt), (x1 - 10, 100 - hgt), (x1, 100)], fill=col)
+    can.paste(vgrad(w, 60, (0xF2, 0xC8, 0x8F), (0xF6, 0xD8, 0xA8)), (0, 100))
+    d = ImageDraw.Draw(can)
+    d.polygon([(100, 160), (112, 104), (128, 104), (140, 160)], fill=(0xDB, 0xB9, 0x8A))  # path
+    # Walls: one mass per side, jagged inner edge, strata clipped inside it.
+    mask = Image.new("L", (w, h), 0)
+    for side in (0, 1):
+        x = 0 if side == 0 else w
+        top = 66 if side == 0 else 60
+        edge = 86 if side == 0 else 154
+        wall = Image.new("L", (w, h), 0)
+        wd = ImageDraw.Draw(wall)
+        pts, y = [(x, top)], top
+        while y < h:
+            edge += (2 if side == 0 else -2) + random.randrange(-4, 5)
+            pts.append((edge, y))
+            y += random.randrange(9, 18)
+        pts += [(edge, h), (x, h)]
+        wd.polygon(pts, fill=255)
+        mass = vgrad(w, h, (0xC4, 0x7C, 0x50), (0x6E, 0x38, 0x28))
+        md = ImageDraw.Draw(mass)
+        for i in range(9):  # strata
+            y0 = 58 + i * 12
+            md.line([(0, y0), (w, y0)], fill=(0x8A, 0x4A, 0x30) if i % 2 else (0xB0, 0x66, 0x40), width=5)
+        can.paste(mass, (0, 0), wall)
+        mask = Image.composite(Image.new("L", (w, h), 255), mask, wall)
+    d = ImageDraw.Draw(can)
+    d.polygon([(100, 160), (112, 104), (128, 104), (140, 160)], fill=(0xDB, 0xB9, 0x8A))
+    for _ in range(700):  # grain
+        x, y = random.randrange(w), random.randrange(52, h)
+        if 96 < x < 144 and y > 104 or not mask.getpixel((x, y)):
+            continue
+        d.point((x, y), fill=(random.randrange(80, 120), random.randrange(45, 75), random.randrange(28, 50)))
+    can.save(THUMBS / "canyon.webp", quality=82)
 
 
 # Where each twig stands in the fir model's texture, as shares of its side: its box, and its foot.
@@ -232,5 +311,5 @@ def mountains():
     save(bleed(im).resize((cols, rows)), "mountains.webp", 82)
 
 
-for job in sys.argv[2:] or ["sky", "ground", "boughs", "leaves", "mountains"]:
+for job in sys.argv[2:] or ["sky", "ground", "canyon", "boughs", "leaves", "mountains", "thumbs"]:
     globals()[job]()
